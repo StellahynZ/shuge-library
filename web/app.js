@@ -479,7 +479,8 @@
       if (!q) return GROUP_ORDER.map(function (g) { return { group: g, items: SCHEMA[g].slice() }; });
       return GROUP_ORDER.map(function (g) {
         var items = SCHEMA[g].filter(function (f) {
-          var hay = (f.label + ' ' + f.desc + ' ' + (f.keywords || '')).toLowerCase();
+          var extra = (f.options || []).map(function (o) { return Array.isArray(o) ? o[1] : o; }).join(' ');
+          var hay = (f.label + ' ' + f.desc + ' ' + (f.keywords || '') + ' ' + extra).toLowerCase();
           return hay.indexOf(q) >= 0;
         });
         return { group: g, items: items };
@@ -2929,7 +2930,8 @@ function scFilter(q) {
       } else {
         const sch = SC.SCHEMA[g];
         f = sch ? sch.find(x => x.key === it.dataset.key) : null;
-        hay = f ? (f.label + ' ' + f.desc + ' ' + (f.keywords || '')).toLowerCase() : '';
+        const extra = f && f.options ? f.options.map(o => Array.isArray(o) ? o[1] : o).join(' ') : '';
+        hay = f ? (f.label + ' ' + f.desc + ' ' + (f.keywords || '') + ' ' + extra).toLowerCase() : '';
       }
       const show = !q || hay.indexOf(q) >= 0;
       it.style.display = show ? '' : 'none';

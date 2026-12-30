@@ -156,6 +156,10 @@ async def browser_checks():
         await pg.wait_for_timeout(120)
         vis3 = await pg.eval_on_selector_all("#sc-groups .sc-item", "els => els.filter(e => e.style.display !== 'none').map(e => (e.dataset.key || e.dataset.feat))")
         ok("英文关键词 font 命中字体项", "ff" in vis3, vis3)
+        await pg.fill("#sc-search", "每天首次启动")
+        await pg.wait_for_timeout(120)
+        vis4 = await pg.eval_on_selector_all("#sc-groups .sc-item", "els => els.filter(e => e.style.display !== 'none').map(e => (e.dataset.key || e.dataset.feat))")
+        ok("搜索命中设置项里的选项文案（每天首次启动→自动备份时机）", "backupWhen" in vis4, vis4)
         await pg.fill("#sc-search", "备份")
         await pg.wait_for_timeout(150)
         sr = await pg.evaluate("""() => {
