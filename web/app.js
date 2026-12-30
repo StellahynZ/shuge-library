@@ -62,7 +62,7 @@
       { key: 'layout', label: '书架视图', desc: '封面墙网格或列表行', keywords: 'layout grid list 视图 网格 列表 封面墙', type: 'seg', options: [['grid', '网格'], ['list', '列表']], def: 'grid', clean: function (v) { return str(v, 'grid', ['grid', 'list']); } },
       { key: 'cardSize', label: '卡片尺寸', desc: '书架卡片封面大小', keywords: 'card size cover 卡片 尺寸 封面 大小', type: 'seg', options: [['small', '小'], ['normal', '标准'], ['large', '大']], def: 'normal', clean: function (v) { return str(v, 'normal', ['small', 'normal', 'large']); } },
       { key: 'density', label: '卡片密度', desc: '卡片之间的疏密程度', keywords: 'density compact loose 密度 紧凑 疏松', type: 'seg', options: [['compact', '紧凑'], ['normal', '标准'], ['loose', '疏松']], def: 'normal', clean: function (v) { return str(v, 'normal', ['compact', 'normal', 'loose']); } },
-      { key: 'pageSize', label: '每页数量', desc: '书架一次加载显示的册数（60 / 100 / 200）', keywords: 'page size limit per page 每页 数量 加载', type: 'select', options: [['60', '60 本'], ['100', '100 本'], ['200', '200 本']], def: 60, advanced: true, clean: function (v) { return int(v, 60, 60, 200); } },
+      { key: 'pageSize', label: '每页数量', desc: '书架一次加载显示的册数（60 / 100 / 200）', keywords: 'page size limit per page 每页 数量 加载', type: 'select', options: [['60', '60 本'], ['100', '100 本'], ['200', '200 本']], def: 100, advanced: true, clean: function (v) { return int(v, 100, 60, 200); } },
       { key: 'sort', label: '默认排序', desc: '书架默认按什么排序', keywords: 'sort order 默认排序 最近 书名 大小 进度', type: 'select', options: [['recent', '最近阅读'], ['added', '最近入库'], ['title', '书名'], ['size', '大小'], ['progress', '进度'], ['author', '作者'], ['words', '字数']], def: 'recent', clean: function (v) { return str(v, 'recent', ['recent', 'added', 'title', 'size', 'progress', 'author', 'words']); } },
       { key: 'view', label: '启动默认视图', desc: '打开星流书阁时进入的页面', keywords: 'default view home startup 启动 默认 页面 视图', type: 'select', options: [['shelf', '书架'], ['reading', '在读'], ['fav', '收藏'], ['notes', '批注笔记']], def: 'shelf', advanced: true, clean: function (v) { return str(v, 'shelf', ['shelf', 'reading', 'fav', 'notes']); } },
       { key: 'rememberPos', label: '记住上次位置', desc: '返回书架时恢复上次滚动位置', keywords: 'remember scroll position 记住 位置 滚动', type: 'toggle', def: true, advanced: true, clean: function (v) { return bool(v, true); } },
@@ -70,26 +70,26 @@
       { key: 'showAuthor', label: '显示作者', desc: '卡片上显示作者名', keywords: 'show author 作者 显示', type: 'toggle', def: true, clean: function (v) { return bool(v, true); } },
       { key: 'showSeries', label: '显示系列', desc: '卡片上显示所属系列', keywords: 'show series 系列 显示', type: 'toggle', def: true, advanced: true, clean: function (v) { return bool(v, true); } },
       { key: 'showProgress', label: '显示进度', desc: '卡片上显示阅读进度', keywords: 'show progress 进度 显示', type: 'toggle', def: true, clean: function (v) { return bool(v, true); } },
-      { key: 'showTags', label: '显示标签', desc: '卡片上显示标签', keywords: 'show tags 标签 显示', type: 'toggle', def: false, advanced: true, clean: function (v) { return bool(v, false); } },
+      { key: 'showTags', label: '显示标签', desc: '卡片上显示标签', keywords: 'show tags 标签 显示', type: 'toggle', def: true, advanced: true, clean: function (v) { return bool(v, true); } },
       { key: 'zoom', label: '界面缩放', desc: '整体界面大小（90%–120%）', keywords: 'zoom scale font size 缩放 界面 大小', type: 'slider', min: 90, max: 120, step: 5, def: 100, clean: function (v) { return int(v, 100, 90, 120); } },
-      { key: 'theme', label: '外观主题', desc: '浅色 / 深色 / 跟随系统', keywords: 'theme light dark system 主题 浅色 深色 跟随系统', type: 'seg', options: [['dark', '深色'], ['light', '浅色'], ['system', '跟随系统']], def: 'dark', clean: function (v) { return str(v, 'dark', ['dark', 'light', 'system']); } },
+      { key: 'theme', label: '外观主题', desc: '浅色 / 深色 / 跟随系统', keywords: 'theme light dark system 主题 浅色 深色 跟随系统', type: 'seg', options: [['dark', '深色'], ['light', '浅色'], ['system', '跟随系统']], def: 'system', clean: function (v) { return str(v, 'system', ['dark', 'light', 'system']); } },
       { key: 'reduceMotion', label: '减少动效', desc: '尽量关闭界面过渡动画', keywords: 'reduce motion animation 动效 动画 减少', type: 'toggle', def: false, clean: function (v) { return bool(v, false); } }
     ],
     library: [
-      { key: 'autoScan', label: '启动自动扫描', desc: '打开程序时自动整理书库文件夹', keywords: 'auto scan startup 启动 扫描 整理', type: 'toggle', def: false, clean: function (v) { return bool(v, false); } },
+      { key: 'autoScan', label: '启动自动扫描', desc: '打开程序时自动整理书库文件夹', keywords: 'auto scan startup 启动 扫描 整理', type: 'toggle', def: true, clean: function (v) { return bool(v, true); } },
       { key: 'autoExtract', label: '导入自动解压', desc: '导入压缩包时自动解压并入库', keywords: 'auto extract archive 解压 压缩包 导入', type: 'toggle', def: true, clean: function (v) { return bool(v, true); } },
       { key: 'authorFromName', label: '按文件名补作者', desc: '文件名含「作者 - 书名」时自动拆分作者', keywords: 'author filename 作者 文件名 拆分 补全', type: 'toggle', def: true, clean: function (v) { return bool(v, true); } },
       { key: 'coverPlaceholder', label: '自动生成封面占位', desc: '没有封面时用书名生成渐变占位封面', keywords: 'cover placeholder 封面 占位 生成', type: 'toggle', def: true, clean: function (v) { return bool(v, true); } },
-      { key: 'backupWhen', label: '自动备份时机', desc: '什么时候自动创建完整备份', keywords: 'backup auto when 备份 时机 自动 每日 关闭', type: 'seg', options: [['scan', '每次扫描前'], ['daily', '每天首次启动'], ['close', '关闭程序时']], def: 'daily', clean: function (v) { return str(v, 'daily', ['scan', 'daily', 'close']); } },
-      { key: 'backupKeep', label: '备份保留份数', desc: '自动备份最多保留份数（3–30）', keywords: 'backup keep copies 备份 保留 份数', type: 'number', min: 3, max: 30, step: 1, def: 14, clean: function (v) { return int(v, 14, 3, 30); } },
+      { key: 'backupWhen', label: '自动备份时机', desc: '什么时候自动创建完整备份', keywords: 'backup auto when 备份 时机 自动 每日 关闭', type: 'seg', options: [['scan', '每次扫描前'], ['daily', '每天首次启动'], ['close', '关闭程序时']], def: 'scan', clean: function (v) { return str(v, 'scan', ['scan', 'daily', 'close']); } },
+      { key: 'backupKeep', label: '备份保留份数', desc: '自动备份最多保留份数（1–30）', keywords: 'backup keep copies 备份 保留 份数', type: 'number', min: 1, max: 30, step: 1, def: 7, clean: function (v) { return int(v, 7, 1, 30); } },
       { key: 'fts', label: '自动全文索引', desc: '扫描后后台建立正文索引，供顶部「全文」搜索', keywords: 'fulltext index fts 全文 索引 搜索', type: 'toggle', def: true, clean: function (v) { return bool(v, true); } }
     ],
     network: [
       { key: 'port', label: '服务端口', desc: '局域网访问端口（1024–65535），改后需重启程序生效', keywords: 'port 端口 局域网 访问', type: 'number', min: 1024, max: 65535, step: 1, def: 8765, clean: function (v) { return int(v, 8765, 1024, 65535); } }
     ],
-    assistant: [
-      { key: 'allowWrite', label: '允许本机豆包整理', desc: '关闭时只读；开启后允许本机自动化工具做低风险整理（每批可撤销）', keywords: 'assistant write organize 本机豆包 整理 只读 写操作', type: 'toggle', def: false, clean: function (v) { return bool(v, false); } }
-    ]
+    /* 本机豆包没有前端 prefs 项：开关由 /api/assistant/settings 专用接口驱动，
+       避免出现「界面能点、后端没动」的假开关；本组只渲染 scLegacyHtml 的真实控制区。 */
+    assistant: []
   };
 
   var GROUP_ORDER = ['reading', 'shelf', 'library', 'network', 'assistant'];
@@ -287,7 +287,7 @@
       shelf: toServerGroup('shelf', state.shelf),
       library: toServerGroup('library', state.library),
       network: { port: (state.network && state.network.port === 8765 ? 0 : (state.network && state.network.port)) || 0,
-                 assistantEnabled: !!(state.assistant && state.assistant.allowWrite) },
+                 assistantEnabled: !!(typeof S !== 'undefined' && S.config ? S.config.assistant_enabled : (state.assistant && state.assistant.allowWrite)) },
       features: cleanFeatures(state.features)
     };
   }
@@ -512,12 +512,22 @@ const fmtDur = s => { s = Math.round(+s || 0); if (s < 60) return s + ' 秒'; co
 const roleLabel = r => ({admin: '管理员', user: '普通用户', guest: '访客（只读）'}[r] || r || '—');
 
 /* ---------- 请求 ---------- */
+const THEME_PREF_KEY = 'shuge_theme_pref';
+let themePref = (function () {
+  try {
+    const raw = localStorage.getItem(THEME_PREF_KEY);
+    if (raw === 'dark' || raw === 'light' || raw === 'system') return raw;
+    const cur = localStorage.getItem('shuge_theme');
+    if (cur === 'light' || cur === 'dark') return cur;
+  } catch (e) {}
+  return 'system';
+})();
 const S = {
   books: [], total: 0, loading: false, view: 'shelf', tag: null, author: '', series: '', shelfId: null,
   q: '', fmt: 'all', status: 'all', sort: 'recent',
   ftsSearch: localStorage.getItem('shuge_fts_search') === '1',
   layout: localStorage.getItem('shuge_layout') || 'grid',
-  theme: localStorage.getItem('shuge_theme') === 'light' ? 'light' : 'dark',
+  theme: resolveThemePref(themePref),
   scan: null, arc: {}, curate: null,
   meta: {counts: {}, tags: [], shelves: []}, auth: {}, config: {}, settings: {},
   csrf: '', setup: false, lib_dir: '', tools: {}, version: '',
@@ -2597,6 +2607,14 @@ function resolveThemePref(t) {
   }
   return t === 'light' ? 'light' : 'dark';
 }
+function normalizeThemePref(v) { return (v === 'light' || v === 'dark' || v === 'system') ? v : 'system'; }
+function setThemePreference(v, doApply) {
+  themePref = normalizeThemePref(v);
+  try { localStorage.setItem(THEME_PREF_KEY, themePref); } catch (e) {}
+  S.theme = resolveThemePref(themePref);
+  try { localStorage.setItem('shuge_theme', S.theme); } catch (e) {}
+  if (doApply !== false) applyTheme();
+}
 function applyZoomPref(z) {
   const el = document.documentElement;
   z = Math.max(90, Math.min(120, +z || 100));
@@ -2608,7 +2626,7 @@ function applyMotionPref(reduce) {
 function shelfPrefGet(key) {
   if (key === 'layout') return S.layout;
   if (key === 'sort') return S.sort;
-  if (key === 'theme') return S.theme === 'light' ? 'light' : 'dark';
+  if (key === 'theme') return themePref;
   return undefined;
 }
 function shelfPrefSet(key, v) {
@@ -2619,9 +2637,7 @@ function shelfPrefSet(key, v) {
     S.sort = v; const se = $('#sort'); if (se) se.value = v;
     if (!S.q && ['shelf', 'reading', 'fav', 'tag', 'custom', 'author', 'series'].includes(S.view)) reloadBooks(false, renderToken);
   } else if (key === 'theme') {
-    S.theme = resolveThemePref(v);
-    try { localStorage.setItem('shuge_theme', S.theme); } catch (e) {}
-    applyTheme();
+    setThemePreference(v);
   }
 }
 
@@ -2656,6 +2672,7 @@ const SC_BRIDGE = {
     if (group === 'reading') { applyReaderSettings({ keepAnchor: true }); }
     else if (group === 'shelf') {
       const p = SC.state.shelf;
+      if (p && p.theme !== themePref) setThemePreference(p.theme);
       applyZoomPref(p.zoom); applyMotionPref(p.reduceMotion);
       const v = $('#view'); if (v) { v.dataset.density = p.density; v.dataset.cardsize = p.cardSize; }
       if (['shelf', 'reading', 'fav', 'tag', 'custom', 'author', 'series'].includes(S.view)) renderBooks($('#view'));
@@ -2670,7 +2687,8 @@ const SC_BRIDGE = {
       S.layout = 'grid'; try { localStorage.setItem('shuge_layout', 'grid'); } catch (e) {}
       S.sort = 'recent'; try { localStorage.setItem('shuge_ui', JSON.stringify({ sort: 'recent' })); } catch (e) {}
       applyZoomPref(100); applyMotionPref(false);
-      applyTheme(); syncSide(); if (['shelf', 'reading', 'fav', 'tag', 'custom', 'author', 'series'].includes(S.view)) renderBooks($('#view'));
+      setThemePreference('system');
+      syncSide(); if (['shelf', 'reading', 'fav', 'tag', 'custom', 'author', 'series'].includes(S.view)) renderBooks($('#view'));
     }
   },
   resetAll: function () {
@@ -2808,7 +2826,7 @@ function renderSettingsCenter() {
       '<header class="sc-group-h"><div class="sc-gh-main"><b>' + esc(SC.GROUP_TITLES[g.group]) + '</b>' +
       (desc ? '<div class="sc-gh-desc">' + esc(desc) + '</div>' : '') + '</div>' +
       '<div class="sc-gh-right"><span class="sc-gmod" data-gmod="' + g.group + '"></span>' +
-      '<button type="button" class="btn ghost sc-grp-reset" data-group="' + g.group + '">恢复默认</button></div></header>' +
+      ((SC.SCHEMA[g.group] || []).length ? '<button type="button" class="btn ghost sc-grp-reset" data-group="' + g.group + '">恢复默认</button>' : '') + '</div></header>' +
       '<div class="sc-items">' + basics.map(f => scItemHtml(g.group, f)).join('') + '</div>' +
       (adv.length ? '<details class="sc-more"><summary>更多选项</summary><div class="sc-items">' + adv.map(f => scItemHtml(g.group, f)).join('') + '</div></details>' : '') +
       scLegacyHtml(g.group) + '</section>';
@@ -2817,9 +2835,9 @@ function renderSettingsCenter() {
   const navItems = SC.GROUPS.map(g => '<button type="button" class="sc-nav-item' + (g === active ? ' on' : '') + '" data-scnav="' + g + '"><span class="sc-nav-label">' + esc(SC.GROUP_TITLES[g]) + '</span><span class="sc-nav-count" data-navcount="' + g + '"></span></button>').join('') +
     '<button type="button" class="sc-nav-item' + (active === 'features' ? ' on' : '') + '" data-scnav="features"><span class="sc-nav-label">功能开关</span><span class="sc-nav-count" data-navcount="features"></span></button>';
   const html =
-    '<div class="sc-head"><b>设置</b><span>改完立即生效 · 只保存在本机</span></div>' +
+    '<div class="sc-head"><b>设置</b><span>改完立即生效 · 只保存在本机</span><span class="sc-saved" id="sc-saved" role="status" aria-live="polite"></span></div>' +
     '<div class="sc-wrap"><nav class="sc-nav" id="sc-nav" aria-label="设置分类">' + navItems + '</nav><div class="sc-body">' +
-      '<div class="sc-toolbar"><div class="sc-search-wrap"><input id="sc-search" type="search" placeholder="搜索设置：字号、主题、备份" autocomplete="off" aria-label="搜索设置"><button type="button" class="sc-search-clear" id="sc-search-clear" aria-label="清除搜索" hidden>✕</button></div>' +
+      '<div class="sc-toolbar"><div class="sc-search-wrap"><input id="sc-search" type="search" placeholder="搜索设置：字号、主题、备份" autocomplete="off" aria-label="搜索设置" aria-keyshortcuts="/"><button type="button" class="sc-search-clear" id="sc-search-clear" aria-label="清除搜索" hidden>✕</button></div>' +
       '<span class="sc-tb-btns"><button type="button" class="btn ghost" id="sc-export">导出设置</button>' +
       '<button type="button" class="btn ghost" id="sc-import">导入设置</button>' +
       '<button type="button" class="btn ghost" id="sc-reset-all">全部恢复默认</button></span></div>' +
@@ -2842,6 +2860,14 @@ function scGroupModCount(group) {
   if (group === 'features') return SC.FEATURES.filter(f => !SC.featureOn(f.key)).length;
   return (SC.SCHEMA[group] || []).filter(f => SC.isModified(group, f.key)).length;
 }
+let scSavedTimer = null;
+function flashScSaved(txt) {
+  const el = $('#sc-saved'); if (!el) return;
+  el.textContent = txt || '已保存';
+  el.classList.add('show');
+  clearTimeout(scSavedTimer);
+  scSavedTimer = setTimeout(() => { el.classList.remove('show'); }, 1500);
+}
 function refreshScBadges() {
   $$('#sc-groups .sc-item').forEach(el => {
     if (el.dataset.feat) return;
@@ -2859,7 +2885,18 @@ function refreshScBadges() {
   $$('[data-gmod]').forEach(el => {
     const g = el.dataset.gmod, n = scGroupModCount(g);
     el.textContent = n ? (g === 'features' ? '已关闭 ' + n + ' 项' : '已修改 ' + n + ' 项') : '';
+    const reset = el.parentElement && el.parentElement.querySelector('.sc-grp-reset');
+    if (reset) {
+      reset.disabled = n === 0;
+      reset.title = n ? '恢复本组默认设置' : '当前已是默认设置';
+    }
   });
+  const featAll = $('#sc-feat-on');
+  if (featAll) {
+    const off = scGroupModCount('features');
+    featAll.disabled = off === 0;
+    featAll.title = off ? '开启全部功能开关' : '所有功能均已开启';
+  }
 }
 function scControlClick(ctl) {
   const g = ctl.dataset.group, k = ctl.dataset.key, type = ctl.dataset.scctl;
@@ -2867,12 +2904,12 @@ function scControlClick(ctl) {
     const cur = !!SC.get(g, k), next = !cur;
     SC.set(g, k, next);
     ctl.classList.toggle('on', next); ctl.setAttribute('aria-checked', String(next));
-    refreshScBadges();
+    refreshScBadges(); flashScSaved();
   } else if (type === 'seg' || type === 'theme') {
     SC.set(g, k, ctl.dataset.val);
     const wrap = ctl.closest('.opt');
     if (wrap) wrap.querySelectorAll('button').forEach(b => b.classList.toggle('on', b === ctl));
-    refreshScBadges();
+    refreshScBadges(); flashScSaved();
   }
 }
 
@@ -2956,7 +2993,7 @@ function scImportPrefsFile(file) {
     try {
       await SC.applyImport(obj);
       toast('设置已导入并应用');
-      renderSettingsCenter();
+      renderSettingsCenter(); flashScSaved('已导入并应用');
     } catch (e) {
       const errs = (e && e.errors) || [(e && e.message) || '导入失败'];
       toast('导入被拒绝：' + errs.join('；') + '（当前设置未改动）');
@@ -5666,9 +5703,10 @@ function bindStatic() {
       SC.featureSet(k, next);
       featBtn.classList.toggle('on', next); featBtn.setAttribute('aria-checked', String(next));
       const row = featBtn.closest('.sc-item'); const m = row && row.querySelector('.sc-mod'); if (m) m.classList.toggle('off', next);
+      refreshScBadges(); flashScSaved(next ? '已开启' : '已关闭');
       return;
     }
-    if (e.target.closest('#sc-feat-on')) { SC.resetFeatures(); renderSettingsCenter(); return; }
+    if (e.target.closest('#sc-feat-on')) { SC.resetFeatures(); renderSettingsCenter(); flashScSaved('已全部开启'); return; }
     // 设置中心导航 / 恢复 / 导入导出 / 控件
     if (e.target.closest('#sc-search-clear') || e.target.closest('#sc-search-clear2') || e.target.closest('#sc-empty-clear')) {
       const s = $('#sc-search'); if (s) { s.value = ''; try { s.focus(); } catch (err) {} }
@@ -5684,10 +5722,10 @@ function bindStatic() {
       return;
     }
     const scReset = e.target.closest('.sc-grp-reset');
-    if (scReset) { SC.resetGroup(scReset.dataset.group).then(() => renderSettingsCenter()); return; }
+    if (scReset) { SC.resetGroup(scReset.dataset.group).then(() => { renderSettingsCenter(); flashScSaved('已恢复默认'); }); return; }
     if (e.target.closest('#sc-reset-all')) {
       if (!confirm('全部恢复默认设置吗？本机当前设置将回到默认值。')) return;
-      SC.resetAll().then(() => renderSettingsCenter()); return;
+      SC.resetAll().then(() => { renderSettingsCenter(); flashScSaved('已全部恢复默认'); }); return;
     }
     if (e.target.closest('#sc-export')) { scExportPrefs(); return; }
     if (e.target.closest('#sc-import')) { const f = $('#sc-import-file'); if (f) { f.value = ''; f.click(); } return; }
@@ -5707,14 +5745,14 @@ function bindStatic() {
     if (s && e.target === s) { scFilter(s.value); return; }
     const ctl = e.target.closest('[data-scctl]'); if (!ctl) return;
     const g = ctl.dataset.group, k = ctl.dataset.key, type = ctl.dataset.scctl;
-    if (type === 'slider') { SC.set(g, k, +ctl.value); const val = ctl.parentElement.querySelector('.sc-val'); if (val) val.textContent = ctl.value; refreshScBadges(); }
-    else if (type === 'number') { SC.set(g, k, ctl.value); refreshScBadges(); }
-    else if (type === 'color') { SC.set(g, k, ctl.value); refreshScBadges(); }
+    if (type === 'slider') { SC.set(g, k, +ctl.value); const val = ctl.parentElement.querySelector('.sc-val'); if (val) val.textContent = ctl.value; refreshScBadges(); flashScSaved(); }
+    else if (type === 'number') { SC.set(g, k, ctl.value); refreshScBadges(); flashScSaved(); }
+    else if (type === 'color') { SC.set(g, k, ctl.value); refreshScBadges(); flashScSaved(); }
   });
   $('#modal').addEventListener('change', e => {
     const ctl = e.target.closest('[data-scctl]'); if (!ctl) return;
     const g = ctl.dataset.group, k = ctl.dataset.key, type = ctl.dataset.scctl;
-    if (type === 'select') { SC.set(g, k, ctl.value); refreshScBadges(); }
+    if (type === 'select') { SC.set(g, k, ctl.value); refreshScBadges(); flashScSaved(); }
     else if (type === 'number') {
       const f = (SC.SCHEMA[g] || []).find(x => x.key === k);
       const raw = ctl.value.trim();
@@ -5725,9 +5763,9 @@ function bindStatic() {
         ctl.value = SC.get(g, k);
         return;
       }
-      SC.set(g, k, ctl.value); ctl.value = SC.get(g, k); refreshScBadges();
+      SC.set(g, k, ctl.value); ctl.value = SC.get(g, k); refreshScBadges(); flashScSaved();
     }
-    else if (type === 'colorclear') { SC.set(g, k, ''); renderSettingsCenter(); }
+    else if (type === 'colorclear') { SC.set(g, k, ''); renderSettingsCenter(); flashScSaved('已清除颜色'); }
   });
   const scImpFile = $('#sc-import-file');
   if (scImpFile) scImpFile.addEventListener('change', e => { scImportPrefsFile(e.target.files && e.target.files[0]); });
@@ -6057,6 +6095,14 @@ function bindStatic() {
       if ($('#modal').classList.contains('on')) return closeModal();
       if (R.open) { if ($('#r-notebox').classList.contains('on')) { hideNotebox(); return; } const had = $('#r-panel').classList.contains('open') || $('#r-set').classList.contains('open') || $('#r-selbar').classList.contains('on'); $('#r-panel').classList.remove('open'); $('#r-set').classList.remove('open'); hideSelbar(); if (!had) toggleChrome(false); return; }
     }
+    if (e.key === '/' && !e.ctrlKey && !e.metaKey && !e.altKey && $('#modal').classList.contains('on') && $('#modal .sc-card')) {
+      const ae = document.activeElement;
+      const typing = ae && (/^(INPUT|TEXTAREA|SELECT)$/.test(ae.tagName) || ae.isContentEditable);
+      if (!typing) {
+        const s = $('#sc-search');
+        if (s) { e.preventDefault(); s.focus(); if (s.select) s.select(); return; }
+      }
+    }
     // 阅读器快捷键（无输入焦点、非弹窗时）
     if (R.open && !e.ctrlKey && !e.metaKey && !e.altKey) {
       const ae = document.activeElement;
@@ -6102,7 +6148,7 @@ function bindStatic() {
       if (nav) nav.click();
       return;
     }
-    if (e.key === '/' && !R.open) { e.preventDefault(); if ($('#q')) $('#q').focus(); return; }
+    if (e.key === '/' && !R.open && !$('#modal').classList.contains('on')) { e.preventDefault(); if ($('#q')) $('#q').focus(); return; }
     if (!R.open) return;
     if (e.key === 'ArrowLeft') gotoChapter(R.idx - 1);
     else if (e.key === 'ArrowRight') gotoChapter(R.idx + 1);
@@ -6124,7 +6170,19 @@ function applyTheme() {
   const ic = $('#ic-theme');
   if (ic) ic.innerHTML = S.theme === 'dark' ? '<path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/>' : '<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/>';
 }
-function toggleTheme() { S.theme = S.theme === 'dark' ? 'light' : 'dark'; localStorage.setItem('shuge_theme', S.theme); applyTheme(); }
+function toggleTheme() {
+  const next = S.theme === 'dark' ? 'light' : 'dark';
+  if (window.SC && SC.state && typeof window.SC.set === 'function') window.SC.set('shelf', 'theme', next);
+  else setThemePreference(next);
+}
+try {
+  if (window.matchMedia) {
+    const mq = window.matchMedia('(prefers-color-scheme: dark)');
+    const onSysTheme = () => { if (themePref === 'system') { S.theme = resolveThemePref('system'); try { localStorage.setItem('shuge_theme', S.theme); } catch (e) {} applyTheme(); } };
+    if (mq.addEventListener) mq.addEventListener('change', onSysTheme);
+    else if (mq.addListener) mq.addListener(onSysTheme);
+  }
+} catch (e) {}
 
 /* 扫描状态 */
 let scanTimer = null;

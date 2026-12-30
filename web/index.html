@@ -208,6 +208,7 @@ select.sel{
 .btn.gold:hover{background:var(--gold2);color:#18130b}
 .btn.ghost{color:var(--tx2)}
 .btn:disabled{opacity:.45;cursor:default}
+.sc-grp-reset:disabled{opacity:.35}
 
 /* ========== 整理中心 ========== */
 .stat-row{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:12px;margin-bottom:26px}
@@ -1220,6 +1221,8 @@ kbd{font-family:var(--sans);font-size:10px;line-height:1.4;padding:1px 5px;borde
 .sc-head{display:flex;align-items:baseline;gap:12px;margin:0 0 14px;padding-right:46px;flex:none}
 .sc-head b{font-family:var(--serif);font-size:21px;line-height:1.2;letter-spacing:.04em}
 .sc-head span{font-size:12px;color:var(--tx3)}
+.sc-head .sc-saved{margin-left:auto;color:var(--gold2);font-size:12px;letter-spacing:.02em;opacity:0;transform:translateY(1px);transition:opacity .18s ease,transform .18s ease;pointer-events:none;white-space:nowrap}
+.sc-head .sc-saved.show{opacity:1;transform:none}
 .sc-wrap{display:flex;gap:24px;flex:1;min-height:0;letter-spacing:.015em}
 .sc-nav{flex:0 0 168px;display:flex;flex-direction:column;gap:6px;overflow:auto;padding:2px 4px 4px 0}
 .sc-nav-item{display:flex;align-items:center;justify-content:space-between;gap:8px;min-height:44px;text-align:left;padding:10px 12px;border-radius:10px;border:1px solid transparent;background:none;color:var(--tx2);font-size:14px;line-height:1.45;letter-spacing:.02em;cursor:pointer;transition:background .15s,color .15s,border-color .15s}

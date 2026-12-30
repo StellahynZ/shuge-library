@@ -120,6 +120,19 @@ async def browser_checks():
         await pg.click('[data-scnav="shelf"]'); await pg.wait_for_timeout(120)
         vis_groups2 = await pg.eval_on_selector_all("#sc-groups .sc-group", "els => els.filter(e => getComputedStyle(e).display !== 'none').map(e => e.dataset.group)")
         ok("点击左侧分类直接切换页面", vis_groups2 == ["shelf"], vis_groups2)
+        # ---- 全新实例：默认口径一致、无假修改、主题默认跟随系统 ----
+        fresh = await pg.evaluate("""() => ({
+          mods: SC.GROUPS.map(g => scGroupModCount(g)),
+          featOff: scGroupModCount('features'),
+          theme: SC.get('shelf','theme'),
+          assistantItems: SC.SCHEMA.assistant.length
+        })""")
+        ok("全新实例各分组默认无已修改", all(x == 0 for x in fresh["mods"]) and fresh["featOff"] == 0, fresh)
+        ok("外观主题默认真正为跟随系统", fresh["theme"] == "system", fresh["theme"])
+        ok("本机豆包不再有无效假开关", fresh["assistantItems"] == 0, fresh["assistantItems"])
+        await pg.click('[data-scnav="shelf"]'); await pg.wait_for_timeout(120)
+        theme_on = await pg.eval_on_selector('.sc-item[data-group="shelf"][data-key="theme"] .opt button.on', "e => e.dataset.val")
+        ok("设置界面选中「跟随系统」而非被解析后的深浅色", theme_on == "system", theme_on)
         await pg.click('[data-scnav="reading"]'); await pg.wait_for_timeout(120)
         sizes = await pg.evaluate("""() => {
           const nav = document.querySelector('#sc-nav .sc-nav-item').getBoundingClientRect();
@@ -167,6 +180,12 @@ async def browser_checks():
         await pg.wait_for_timeout(150)
         after = await pg.eval_on_selector('.sc-item[data-group="reading"][data-key="dp"] .sc-mod', "e => !e.classList.contains('off')")
         ok("改动后出现「已修改」标记", before and after, "before=%s after=%s" % (before, after))
+        saved = await pg.eval_on_selector('#sc-saved', "e => ({txt: e.textContent, show: e.classList.contains('show')})")
+        ok("改动后页头显示已保存反馈", saved["show"] and "保存" in saved["txt"], saved)
+        await pg.evaluate("() => document.activeElement && document.activeElement.blur()")
+        await pg.keyboard.press('/'); await pg.wait_for_timeout(120)
+        focused = await pg.evaluate("() => document.activeElement && document.activeElement.id")
+        ok("设置页按 / 聚焦搜索框", focused == "sc-search", focused)
         # 恢复阅读组默认
         await pg.click('.sc-group[data-group="reading"] .sc-grp-reset')
         await pg.wait_for_timeout(300)
