@@ -50,6 +50,8 @@ import shuge_fts as FTS
 import shuge_ext as EXT
 import shuge_formats as FORMATS
 import shuge_qr as QR
+import shuge_offline as OFF
+import shuge_errors as ERR
 
 try:
     sys.stdout.reconfigure(encoding="utf-8", errors="replace")
@@ -58,7 +60,7 @@ except Exception:
     pass
 
 APP = "shuge"
-VERSION = "V2.5.20261230.3"
+VERSION = "V2.5.20261230.4"
 BASE = os.path.dirname(os.path.abspath(__file__))
 
 
@@ -78,6 +80,7 @@ _data_arg = _cli("data-dir", os.environ.get("SHUGE_DATA_DIR", "")).strip()
 DATA_DIR = os.path.abspath(_data_arg) if _data_arg else os.path.join(BASE, "data")
 COVERS_DIR = os.path.join(DATA_DIR, "covers")
 DB_PATH = os.path.join(DATA_DIR, "library.db")
+FTS_DB_PATH = os.path.join(DATA_DIR, "fulltext.db")
 LOGS_DIR = os.path.join(DATA_DIR, "logs")
 LOG_PATH = os.path.join(LOGS_DIR, "shuge.log")
 RUNTIME_PATH = os.path.join(DATA_DIR, "runtime.json")
@@ -125,6 +128,7 @@ _SELF_MOD = sys.modules[__name__]
 AUTH.CORE = _SELF_MOD
 FTS.CORE = _SELF_MOD
 EXT.CORE = _SELF_MOD
+OFF.CORE = _SELF_MOD
 
 
 def _safe_int(v, default=0, lo=None, hi=None):
@@ -368,10 +372,86 @@ if not TOOLS["unrar"]:
 DB_LOCK = threading.RLock()
 
 
+_DB_POOL = []
+_DB_POOL_LOCK = threading.Lock()
+_DB_POOL_MAX = 8
+
+
+class _PooledConn(object):
+    """连接池包装：close() 把连接还回池里，而不是每次请求重新打开 SQLite 文件。
+    一次只被一个线程借出；归还和借出时都会清理残留事务。"""
+
+    __slots__ = ("_conn", "_pool")
+
+    def __init__(self, conn, pool):
+        object.__setattr__(self, "_conn", conn)
+        object.__setattr__(self, "_pool", pool)
+
+    def close(self):
+        c = object.__getattribute__(self, "_conn")
+        if c is None:
+            return
+        object.__setattr__(self, "_conn", None)
+        try:
+            if c.in_transaction:
+                c.rollback()
+        except Exception:
+            pass
+        pool = object.__getattribute__(self, "_pool")
+        with _DB_POOL_LOCK:
+            if len(pool) < _DB_POOL_MAX:
+                pool.append(c)
+                return
+        try:
+            c.close()
+        except Exception:
+            pass
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, et, ev, tb):
+        c = object.__getattribute__(self, "_conn")
+        try:
+            if c is not None:
+                if et:
+                    c.rollback()
+                else:
+                    c.commit()
+        except Exception:
+            pass
+        self.close()
+        return False
+
+    def __getattr__(self, name):
+        c = object.__getattribute__(self, "_conn")
+        if c is None:
+            raise sqlite3.ProgrammingError("connection already closed")
+        return getattr(c, name)
+
+    def __setattr__(self, name, value):
+        setattr(object.__getattribute__(self, "_conn"), name, value)
+
+
 def db():
-    conn = sqlite3.connect(DB_PATH, timeout=30)
-    conn.row_factory = sqlite3.Row
-    return conn
+    conn = None
+    with _DB_POOL_LOCK:
+        if _DB_POOL:
+            conn = _DB_POOL.pop()
+    if conn is None:
+        conn = sqlite3.connect(DB_PATH, timeout=30, check_same_thread=False)
+        conn.row_factory = sqlite3.Row
+        try:
+            conn.execute("PRAGMA busy_timeout=15000")
+        except Exception:
+            pass
+    else:
+        try:
+            if conn.in_transaction:
+                conn.rollback()
+        except Exception:
+            pass
+    return _PooledConn(conn, _DB_POOL)
 
 
 SCHEMA_VERSION = 5
@@ -580,11 +660,29 @@ def init_db():
             conn.execute("PRAGMA user_version=%d" % SCHEMA_VERSION)
             log("database migrated to schema v%d" % SCHEMA_VERSION)
         AUTH.ensure_default_user(conn)
-        FTS.ensure_tables(conn)
         EXT.ensure_kosync_tables(conn)
         conn.commit()
+        # v2.6：全文索引搬到独立 fulltext.db；老库里的全文表删除并 VACUUM，让库体积和备份立刻瘦下来
+        try:
+            legacy = conn.execute(
+                "SELECT COUNT(*) AS c FROM sqlite_master WHERE type='table' AND name IN ('fulltext_fts','fts_state')").fetchone()["c"]
+            if legacy:
+                conn.execute("DROP TABLE IF EXISTS fulltext_fts")
+                conn.execute("DROP TABLE IF EXISTS fts_state")
+                conn.commit()
+                try:
+                    conn.execute("VACUUM")
+                except Exception:
+                    pass
+                log("migrated fulltext index out of library.db (VACUUM done)")
+        except Exception as e:
+            log("fts migrate skipped: %s" % e)
     finally:
         conn.close()
+    try:
+        FTS.ensure_tables()
+    except Exception as e:
+        log("fts ensure failed: %s" % e)
 
 
 BOOK_SELECT = (
@@ -1630,6 +1728,43 @@ def _comic_page(path, ext, idx):
     return data, _img_mime(name)
 
 
+_FN_AUTHOR_RES = [
+    re.compile(r"^(.+?)\s*作者\s*[:：]\s*(.+)$"),
+    re.compile(r"^《(.+?)》\s*[-—–_]?\s*(?:作者\s*[:：]\s*)?(.*)$"),
+    re.compile(r"^\[(?:作者)?\s*(.+?)\]\s*(.+)$"),
+    re.compile(r"^(.+?)\s*[（(]\s*(?:作者\s*[:：]\s*)?([^（()）]{1,24})\s*[）)]\s*$"),
+    re.compile(r"^(.+?)\s+[-—–]\s+(.{1,24})$"),
+]
+
+
+def parse_filename_meta(stem):
+    """从文件名里认出「书名 + 作者」。只做保守解析：认不出就原样保留。返回 (title, author)。"""
+    s = (stem or "").strip()
+    if not s:
+        return "", ""
+    for i, rx in enumerate(_FN_AUTHOR_RES):
+        m = rx.match(s)
+        if not m:
+            continue
+        if i == 0:
+            title, author = m.group(1).strip(), m.group(2).strip()
+        elif i == 1:
+            title, author = m.group(1).strip(), (m.group(2) or "").strip()
+        elif i == 2:
+            author, title = m.group(1).strip(), m.group(2).strip()
+        elif i == 3:
+            title, author = m.group(1).strip(), m.group(2).strip()
+        else:
+            title, author = m.group(1).strip(), m.group(2).strip()
+        author = re.sub(r"\s+", " ", author).strip(" -—–_·")
+        title = title.strip(" -—–_·")
+        if title and len(author) <= 24 and author and not re.search(r"[\d]{4,}", author):
+            return title[:200], author[:100]
+        if i in (0, 1) and title:
+            return title[:200], ""
+    return s[:200], ""
+
+
 def parse_book_item(bid, path, relpath, size, mtime):
     name = os.path.basename(path)
     ext = file_ext(name)
@@ -1700,6 +1835,18 @@ def parse_book_item(bid, path, relpath, size, mtime):
                 info["chapters"] = len(pages)
             except Exception as e:
                 info["meta"] = json.dumps({"format_error": str(e)[:300]}, ensure_ascii=False)
+    except Exception:
+        pass
+    # 文件名里常带「书名 作者：某某」：只补空着的字段，不覆盖格式内部读到的元数据
+    try:
+        stem = os.path.splitext(name)[0]
+        cur_title = (info.get("title") or "").strip()
+        if not (info.get("author") or "").strip():
+            t2, a2 = parse_filename_meta(stem)
+            if a2:
+                info["author"] = a2
+            if t2 and (not cur_title or cur_title == stem):
+                info["title"] = t2
     except Exception:
         pass
     return info
@@ -3329,17 +3476,54 @@ class Handler(BaseHTTPRequestHandler):
         pass
 
     # ---------------- 响应工具 ----------------
-    def _sec_headers(self):
-        self.send_header("X-Content-Type-Options", "nosniff")
-        self.send_header("Referrer-Policy", "no-referrer")
-        self.send_header("X-Frame-Options", "SAMEORIGIN")
-        self.send_header(
-            "Content-Security-Policy",
-            "default-src 'self'; script-src 'self' 'unsafe-inline' 'unsafe-eval'; style-src 'self' 'unsafe-inline'; "
-            "img-src 'self' data: blob:; font-src 'self' data:; media-src 'self' blob:; connect-src 'self'; "
-            "worker-src 'self' blob:; frame-src 'self' blob: data:; object-src 'none'; base-uri 'self'; frame-ancestors 'self'")
+    def _sec_headers(self, override=()):
+        over = set(k.lower() for k in (override or ()))
+        if "x-content-type-options" not in over:
+            self.send_header("X-Content-Type-Options", "nosniff")
+        if "referrer-policy" not in over:
+            self.send_header("Referrer-Policy", "no-referrer")
+        if "x-frame-options" not in over:
+            self.send_header("X-Frame-Options", "SAMEORIGIN")
+        if "content-security-policy" not in over:
+            self.send_header(
+                "Content-Security-Policy",
+                "default-src 'self'; script-src 'self' 'unsafe-inline' 'unsafe-eval'; style-src 'self' 'unsafe-inline'; "
+                "img-src 'self' data: blob:; font-src 'self' data:; media-src 'self' blob:; connect-src 'self'; "
+                "worker-src 'self' blob:; frame-src 'self' blob: data:; object-src 'none'; base-uri 'self'; frame-ancestors 'self'")
 
     def send_json(self, obj, code=200):
+        # 统一错误出口：所有 4xx/5xx 响应都带唯一错误码 + 用户人话 + 请求编号（rid）。
+        # 老的接口只传了 {"error": "..."}，这里集中归类并脱敏：技术细节只写日志，不给用户看。
+        if isinstance(obj, dict) and (code >= 400 or "code" in obj and str(obj.get("code", "")).startswith("SH-")):
+            try:
+                dev_msg = str(obj.get("error") or obj.get("message") or "")
+                ec = obj.get("code") if str(obj.get("code", "")).startswith("SH-") else ERR.classify(code, dev_msg, self.path)
+                ent = ERR.lookup(ec) or ERR.lookup("SH-SYSTEM-001")
+                if ent is None:
+                    ent = {"code": "SH-SYSTEM-001", "message": "书阁遇到了一点小问题，已经记录下来", "dev": "", "http": 500, "log": True}
+                ec = ent["code"]
+                rid = getattr(self, "_rid", "") or ERR.new_rid()
+                user_msg = ent["message"]
+                obj = dict(obj)
+                obj.pop("code", None)
+                # 只有调用方明确给了 code 且附带了自定义 message 才保留（仍需人话）；否则一律用目录里的用户文案
+                if dev_msg and obj.get("message") and not ERR.looks_technical(obj.get("message")) and str(obj.get("code", "")).startswith("SH-"):
+                    user_msg = str(obj.get("message"))[:160]
+                obj["error"] = user_msg
+                obj["message"] = user_msg
+                obj["code"] = ec
+                obj["rid"] = rid
+                if ent.get("log", True) and code >= 500 or (ent.get("log", True) and code in (401, 403, 429)):
+                    detail = dev_msg if dev_msg and dev_msg != user_msg else ent.get("dev", "")
+                    try:
+                        log("ERR %s rid=%s http=%s path=%s dev=%s" % (ec, rid, code, self.path.split("?")[0][:120], str(detail)[:300]))
+                    except Exception:
+                        pass
+                code = int(ent.get("http") or code) if code >= 400 else code
+                if code == 0:
+                    code = 400
+            except Exception:
+                pass
         data = json.dumps(obj, ensure_ascii=False, default=_json_default).encode("utf-8")
         self.send_response(code)
         self.send_header("Content-Type", "application/json; charset=utf-8")
@@ -3353,12 +3537,13 @@ class Handler(BaseHTTPRequestHandler):
             self.close_connection = True
 
     def send_bytes(self, data, ctype="application/octet-stream", code=200, cache="no-cache", extra_headers=None):
+        extra_headers = extra_headers or {}
         self.send_response(code)
         self.send_header("Content-Type", ctype)
         self.send_header("Content-Length", str(len(data)))
         self.send_header("Cache-Control", cache)
-        self._sec_headers()
-        for k, v in (extra_headers or {}).items():
+        self._sec_headers(extra_headers.keys())
+        for k, v in extra_headers.items():
             self.send_header(k, v)
         self.end_headers()
         try:
@@ -3404,9 +3589,27 @@ class Handler(BaseHTTPRequestHandler):
                     code = 206
                 except (ValueError, OverflowError):
                     pass
+        # 静态文件 ETag：命中 If-None-Match 时回 304，避免每次启动重传整份前端
+        etag = None
+        try:
+            st = os.stat(path)
+            etag = '"%x-%x"' % (int(st.st_mtime_ns), int(st.st_size))
+        except OSError:
+            etag = None
+        inm = (self.headers.get("If-None-Match") or "").strip()
+        if etag and code == 200 and inm and (inm == etag or etag in [x.strip() for x in inm.split(",")]):
+            self.send_response(304)
+            self.send_header("ETag", etag)
+            self.send_header("Cache-Control", cache)
+            self.send_header("Content-Length", "0")
+            self._sec_headers()
+            self.end_headers()
+            return
         self.send_response(code)
         self.send_header("Content-Type", ctype)
         self.send_header("Accept-Ranges", "bytes")
+        if etag:
+            self.send_header("ETag", etag)
         # (Range 支持)
         self.send_header("Content-Length", str(max(0, end - start + 1)))
         if code == 206:
@@ -3685,6 +3888,7 @@ class Handler(BaseHTTPRequestHandler):
         return self.send_file(full, ctype, cache=cache)
 
     def do_GET(self):
+        self._rid = ERR.new_rid()
         u = urllib.parse.urlparse(self.path)
         path = u.path
         qs = urllib.parse.parse_qs(u.query)
@@ -3697,8 +3901,7 @@ class Handler(BaseHTTPRequestHandler):
             if path == "/join":
                 return self._serve_join_page(qs)
             if path in ("/", "/index.html"):
-                with open(os.path.join(WEB_DIR, "index.html"), "rb") as f:
-                    return self.send_bytes(f.read(), "text/html; charset=utf-8")
+                return self._serve_web_static("index.html", "text/html; charset=utf-8")
             if path == "/favicon.ico":
                 icon = os.path.join(WEB_DIR, "icons", "icon-192.png")
                 if os.path.isfile(icon):
@@ -3720,6 +3923,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self.handle_opds(path, qs)
             if path.startswith("/kosync/"):
                 return self.handle_kosync("GET", path, qs, {})
+            if path == "/api/errors/catalog":
+                return self.send_json({"items": ERR.public_catalog(), "version": VERSION})
             if path == "/api/ping":
                 return self.send_json({"app": APP, "version": VERSION, "share_mode": share_mode()})
             if path == "/api/health":
@@ -3831,6 +4036,9 @@ class Handler(BaseHTTPRequestHandler):
                 m = re.match(r"^/api/book/([0-9a-f]{6,16})/cover$", path)
                 if m:
                     return self.api_book_cover(m.group(1))
+                m = re.match(r"^/api/book/([0-9a-f]{6,16})/offline/(html|epub|info)$", path)
+                if m:
+                    return self.api_book_offline(m.group(1), m.group(2), qs)
                 m = re.match(r"^/api/book/([0-9a-f]{6,16})/toc$", path)
                 if m:
                     return self.api_book_toc(m.group(1))
@@ -3891,6 +4099,7 @@ class Handler(BaseHTTPRequestHandler):
 
     # ---------------- POST ----------------
     def do_POST(self):
+        self._rid = ERR.new_rid()
         u = urllib.parse.urlparse(self.path)
         path = u.path
         qs = urllib.parse.parse_qs(u.query)
@@ -3932,6 +4141,14 @@ class Handler(BaseHTTPRequestHandler):
                 return
             if self.role == "guest":
                 return self.send_json({"error": "访客账号只能阅读，不能修改"}, 403)
+            if path == "/api/offline/sync/import":
+                try:
+                    _cl = int(self.headers.get("Content-Length") or 0)
+                except Exception:
+                    _cl = 0
+                if _cl > 64 * 1024:
+                    self.close_connection = True
+                    return self.send_json({"code": "SH-OFFLINE-013", "error": "阅读记录文件太大了"}, 413)
             body = self.read_json()
             if self._check_body_error():
                 return
@@ -4008,6 +4225,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self.api_dupes_ignore(body)
             if path == "/api/dupes/unignore":
                 return self.api_dupes_unignore(body)
+            if path == "/api/offline/sync/import":
+                return self.api_offline_sync_import(body)
             if path == "/api/fts/index":
                 if not self._need_admin(): return
                 ok = FTS.start_index(bool(body.get("force")))
@@ -4834,6 +5053,110 @@ class Handler(BaseHTTPRequestHandler):
         }.get(b["ext"]) or mimetypes.guess_type(full)[0] or "application/octet-stream"
         return self.send_file(full, ctype)
 
+    def api_book_offline(self, bid, fmt, qs):
+        """生成「缓存到手机」的离线包：html=自包含单文件（安卓主力），epub=标准电子书（苹果/跨平台兜底）。"""
+        conn = db()
+        try:
+            b = get_book(conn, bid, self.uid)
+            if not b:
+                return self.send_json({"code": "SH-OFFLINE-003", "error": "书籍不存在"}, 404)
+            if fmt == "info":
+                return self.send_json({
+                    "book_id": bid, "title": b.get("title") or b.get("name") or "",
+                    "html_bytes": OFF.estimate_bytes(b, "html"), "epub_bytes": OFF.estimate_bytes(b, "epub"),
+                })
+            ext = (b.get("ext") or "").lower()
+            if ext != "epub" and ext not in TEXT_READ_EXTS:
+                return self.send_json({"code": "SH-OFFLINE-001", "error": "这种格式暂时不能缓存到手机（支持 TXT、EPUB 等文字书）"}, 400)
+            if b.get("broken"):
+                return self.send_json({"code": "SH-OFFLINE-004", "error": "这本书的文件不完整或已损坏，无法缓存"}, 400)
+            snapshot = OFF.snapshot_for(conn, bid, self.uid)
+        finally:
+            conn.close()
+        try:
+            chapters, total = OFF.export_chapters(b, self.uid)
+        except Exception as e:
+            log("offline package error: %s" % str(e)[:300])
+            return self.send_json({"code": "SH-OFFLINE-004", "error": "生成离线包失败"}, 500)
+        if not chapters:
+            return self.send_json({"code": "SH-OFFLINE-002", "error": "这本书没有可缓存的正文"}, 400)
+        title = b.get("title") or os.path.splitext(b.get("name") or "")[0] or "未命名"
+        if fmt == "html":
+            data = OFF.build_html(b, chapters, snapshot)
+            ctype = "text/html; charset=utf-8"
+            fname = OFF.safe_download_name(title, ".html")
+            headers = {"Content-Disposition": OFF.download_disposition(fname),
+                       "Content-Security-Policy": OFF.PACK_CSP, "X-Content-Type-Options": "nosniff"}
+        else:
+            data = OFF.build_epub(b, chapters, snapshot)
+            ctype = "application/epub+zip"
+            fname = OFF.safe_download_name(title, ".epub")
+            headers = {"Content-Disposition": OFF.download_disposition(fname), "X-Content-Type-Options": "nosniff"}
+        log("offline package %s for book %s (%d bytes)" % (fmt, bid, len(data)))
+        return self.send_bytes(data, ctype, cache="no-store", extra_headers=headers)
+
+    def api_offline_sync_import(self, body):
+        """导入手机离线包里导出的阅读记录（同步文件或同步码）。严格校验，只认书阁自己的格式。"""
+        if not isinstance(body, dict) or body.get("shuge_offline_sync") != 1:
+            return self.send_json({"code": "SH-OFFLINE-010", "error": "这不是书阁导出的阅读记录文件"}, 400)
+        bid = str(body.get("book_id") or "").strip()
+        if not re.fullmatch(r"[0-9a-f]{6,16}", bid):
+            return self.send_json({"code": "SH-OFFLINE-011", "error": "阅读记录里的书籍编号无效"}, 400)
+        fp = str(body.get("fingerprint") or "")[:64]
+        chapter = _safe_int(body.get("chapter"), 0, 0, 1_000_000)
+        pct = _safe_float(body.get("pct"), 0.0, 0.0, 100.0)
+        raw_marks = body.get("bookmarks")
+        if raw_marks is None:
+            raw_marks = []
+        if not isinstance(raw_marks, list) or len(raw_marks) > 200:
+            return self.send_json({"code": "SH-OFFLINE-012", "error": "阅读记录里的书签数量异常"}, 400)
+        marks = []
+        for m in raw_marks:
+            if not isinstance(m, dict):
+                continue
+            marks.append({
+                "chapter": _safe_int(m.get("chapter"), 0, 0, 1_000_000),
+                "pct": _safe_float(m.get("pct"), 0.0, 0.0, 100.0),
+                "snippet": str(m.get("snippet") or "")[:80],
+                "note": str(m.get("note") or "")[:500],
+                "created": _safe_float(m.get("created"), 0.0, 0.0, 4_000_000_000.0),
+            })
+        conn = db()
+        try:
+            b = get_book(conn, bid, self.uid)
+            if not b:
+                return self.send_json({"code": "SH-OFFLINE-003", "error": "书阁里没有这本书（可能被移动或删除了）"}, 404)
+            bfp = str(b.get("fp") or "")
+            if fp and bfp and fp != bfp:
+                return self.send_json({"code": "SH-OFFLINE-014", "error": "这本书在电脑上已经变了"}, 409)
+            now = time.time()
+            st = state_get(conn, self.uid, bid)
+            status = st.get("status") or "unread"
+            if status == "unread" and (pct > 0.2 or chapter > 0):
+                status = "reading"
+            if pct >= 99.5:
+                status = "done"
+            state_update(conn, self.uid, bid, cur=chapter, pct=round(pct, 2), last_read=now, status=status)
+            added = 0
+            for m in marks:
+                ex = conn.execute(
+                    "SELECT 1 FROM bookmarks WHERE book_id=? AND user_id=? AND chapter=? AND COALESCE(snippet,'')=?",
+                    (bid, self.uid, m["chapter"], m["snippet"])).fetchone()
+                if ex:
+                    continue
+                conn.execute("INSERT INTO bookmarks (user_id, book_id, chapter, pct, snippet, note, created) VALUES (?,?,?,?,?,?,?)",
+                             (self.uid, bid, m["chapter"], round(m["pct"], 2), m["snippet"], m["note"], m["created"] or now))
+                added += 1
+            conn.commit()
+            add_oplog(conn, self.uid, "offline_import", "导入手机离线阅读记录：《%s》第 %d 章" % (b.get("title") or bid, chapter + 1))
+            conn.commit()
+            return self.send_json({"ok": True, "title": b.get("title") or b.get("name") or "", "chapter": chapter,
+                                   "pct": round(pct, 2), "bookmarks_added": added,
+                                   "message": "已导入：看到第 %d 章（%s%%）%s" % (
+                                       chapter + 1, round(pct, 1), ("，新增 %d 个书签" % added) if added else "")})
+        finally:
+            conn.close()
+
     def api_update_progress(self, bid, body):
         chapter = _safe_int(body.get("chapter"), 0, 0, 10_000_000)
         pct = _safe_float(body.get("pct"), 0.0, 0.0, 100.0)
@@ -5223,6 +5546,9 @@ class Handler(BaseHTTPRequestHandler):
                 books = [b for b in books if (b.get("ext") or "").lower() == fmt.lower()]
             if status != "all":
                 books = [b for b in books if (b.get("status") or "unread") == status]
+        if g("new") in ("1", "true"):
+            _cut = time.time() - 86400
+            books = [b for b in books if (b.get("added") or 0) >= _cut]
         if q:
             books = [b for b in books if q in ((b.get("title") or "") + " " + (b.get("author") or "") + " " +
                                                b.get("name", "") + " " + (b.get("series") or "") + " " +
@@ -5249,6 +5575,11 @@ class Handler(BaseHTTPRequestHandler):
                 b["remaining_minutes"] = remaining_minutes_for(b, _spd)
         except Exception:
             pass
+        if g("slim") in ("1", "true"):
+            # 列表只需要展示字段；简介/出版社等详情再取，减小首屏 JSON
+            for b in page:
+                for k in ("description", "publisher", "language", "relpath", "fp", "mtime"):
+                    b.pop(k, None)
         return self.send_json({"items": page, "total": total, "offset": offset, "limit": limit, "facets": facets})
 
     def _continue_items(self, conn):
@@ -5533,7 +5864,7 @@ class Handler(BaseHTTPRequestHandler):
         try:
             c2 = db()
             try:
-                health["indexed_fts"] = c2.execute("SELECT COUNT(*) AS c FROM fts_state").fetchone()["c"]
+                health["indexed_fts"] = FTS.count_indexed()
             finally:
                 c2.close()
         except Exception:
@@ -5576,17 +5907,26 @@ class Handler(BaseHTTPRequestHandler):
     def api_fts_status(self):
         st = FTS.status()
         try:
+            fts_map = FTS.state_map()
+            st["indexed_books"] = fts_map.get("__count__", 0)
             conn = db()
             try:
-                st["indexed_books"] = conn.execute("SELECT COUNT(*) AS c FROM fts_state").fetchone()["c"]
                 _ph = ",".join("?" for _ in FTS_EXTS)
-                st["total_books"] = conn.execute("SELECT COUNT(*) AS c FROM books WHERE COALESCE(missing,0)=0 AND kind='book' AND ext IN (%s)" % _ph, FTS_EXTS).fetchone()["c"]
-                pend = conn.execute(
-                    "SELECT COUNT(*) AS c FROM books b WHERE COALESCE(b.missing,0)=0 AND b.kind='book' AND b.ext IN (%s) "
-                    "AND b.size < 52428800 AND NOT EXISTS (SELECT 1 FROM fts_state f WHERE f.book_id=b.id AND ABS(COALESCE(f.mtime,0)-b.mtime)<1.0 AND f.size=b.size)" % _ph, FTS_EXTS).fetchone()["c"]
+                rows = conn.execute("SELECT id, mtime, size FROM books WHERE COALESCE(missing,0)=0 AND kind='book' AND ext IN (%s)" % _ph, FTS_EXTS).fetchall()
+                total = len(rows)
+                pend = 0
+                for r in rows:
+                    if (r["size"] or 0) > 50 * 1024 * 1024:
+                        continue
+                    hit = fts_map.get(r["id"])
+                    if not hit or abs((hit[0] or 0) - (r["mtime"] or 0)) >= 1.0 or hit[1] != r["size"]:
+                        pend += 1
+                st["total_books"] = total
                 st["pending_books"] = pend
             finally:
                 conn.close()
+            st["db_bytes"] = FTS.db_size()
+            st["main_db_bytes"] = os.path.getsize(DB_PATH) if os.path.isfile(DB_PATH) else 0
         except Exception:
             pass
         return self.send_json(st)
@@ -7540,6 +7880,12 @@ class Handler(BaseHTTPRequestHandler):
                         pass
                 with open(DB_PATH, "wb") as f:
                     f.write(z.read("data/library.db"))
+                for fx in (FTS_DB_PATH, FTS_DB_PATH + "-wal", FTS_DB_PATH + "-shm"):
+                    try:
+                        if os.path.exists(fx):
+                            os.remove(fx)
+                    except OSError:
+                        pass
                 for nm in names:
                     if nm.startswith("data/covers/") and nm.lower().endswith((".jpg", ".jpeg", ".png", ".gif", ".webp", ".bmp")) and ".." not in nm:
                         with open(os.path.join(COVERS_DIR, os.path.basename(nm)), "wb") as f:

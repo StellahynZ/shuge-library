@@ -2,7 +2,7 @@
 <html lang="zh-CN" data-theme="dark">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>书阁 · 本地书库</title>
 <link rel="manifest" href="/manifest.webmanifest">
 <meta name="theme-color" content="#1b1813">
@@ -296,7 +296,7 @@ select.sel{
   word-break:break-word;overflow-wrap:anywhere;
 }
 [data-rtheme="night"] #r-content img{filter:brightness(.86)}
-#r-content p{margin:0 0 .82em;text-indent:2em;text-align:justify}
+#r-content p{margin:0 0 var(--rds,.95em);text-indent:var(--rind,2em);text-align:justify}
 #r-content h1,#r-content h2,#r-content h3{text-align:center;font-weight:700;margin:.6em 0 1em;line-height:1.45}
 #r-content h1{font-size:1.35em}
 #r-content h2{font-size:1.2em}
@@ -1070,6 +1070,47 @@ kbd{font-family:var(--sans);font-size:10px;line-height:1.4;padding:1px 5px;borde
   .card,.cmdk-box,.sk-cover,.sk-line{animation:none!important}
   .cover,.cover img,.card,.continue-card,.ov-kpi,.facet-card,.chip{transition:none!important}
 }
+
+/* ===== v2.6 打磨：触屏可达性 / 手机基础适配 ===== */
+@media (hover:none),(pointer:coarse){
+  .cover .more{opacity:1!important;width:44px!important;height:44px!important;background:rgba(12,10,7,.72)}
+  .cover .more svg{width:20px;height:20px}
+  .card:active{transform:scale(.985)}
+}
+@media (max-width:700px){
+  html{-webkit-text-size-adjust:100%}
+  #top{padding-top:calc(8px + env(safe-area-inset-top))}
+  #side{padding-top:env(safe-area-inset-top);padding-bottom:calc(10px + env(safe-area-inset-bottom))}
+  #q{font-size:16px!important;height:40px!important}
+  #q:focus{font-size:16px!important}
+  .top-btn,.icon-btn,#menu-btn{min-width:44px;min-height:44px}
+  input,select,textarea{font-size:16px!important}
+  .sel{min-height:40px}
+  .chip{min-height:36px}
+  .search .qfull{display:inline-flex;align-items:center;min-height:32px}
+  #view{padding-bottom:calc(28px + env(safe-area-inset-bottom))}
+  body{overscroll-behavior-y:contain}
+  .card,.row,.continue-card{touch-action:manipulation}
+  .grid{grid-template-columns:repeat(auto-fill,minmax(140px,1fr))}
+  .top-tools{flex-wrap:nowrap;min-width:0}
+  #app,#main{max-width:100vw;overflow-x:hidden}
+}
+@media (max-width:700px){
+  #top{flex-wrap:wrap;row-gap:6px}
+  .top-tools{width:100%;flex-wrap:wrap;row-gap:6px}
+  .search{flex:1 1 160px;min-width:0}
+  #q{width:100%!important}
+  #q:focus{width:100%!important}
+}
+
+/* v2.6 打磨新增：toast 动作按钮 / 详情上一本下一本 / 阅读器新增变量 */
+#toast{display:flex;align-items:center;gap:10px;pointer-events:auto}
+.toast-act{pointer-events:auto;background:transparent;border:1px solid currentColor;border-radius:8px;padding:4px 10px;font-size:12.5px;color:inherit;cursor:pointer;white-space:nowrap}
+.mprev,.mnext{position:absolute;top:10px;z-index:5;background:var(--panel);border:1px solid var(--line2);border-radius:8px;padding:6px 10px;font-size:12px;color:var(--tx2);cursor:pointer;min-height:36px}
+.mprev{left:10px}.mnext{right:52px}
+.mprev:disabled,.mnext:disabled{opacity:.35;cursor:default}
+#mcard{position:relative}
+@media (max-width:700px){.mprev,.mnext{min-height:44px;padding:8px 12px;font-size:13px}#r-set button{min-height:44px}}
 </style>
 </head>
 <body>
@@ -1218,7 +1259,7 @@ kbd{font-family:var(--sans);font-size:10px;line-height:1.4;padding:1px 5px;borde
 <div id="dropzone" aria-hidden="true"><div class="dz-inner"><b>松开鼠标，导入到书阁</b><span>支持 EPUB / TXT / PDF / MOBI / AZW3 / 漫画 / 压缩包等；文件会复制到书库 _上传</span></div></div>
 <div id="toast" role="status" aria-live="polite"></div>
 
-<script src="/i18n.js"></script>
-<script src="/app.js"></script>
+<script src="/i18n.js?v=2.5.20261230.4"></script>
+<script src="/app.js?v=2.5.20261230.4"></script>
 </body>
 </html>

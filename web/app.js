@@ -42,19 +42,38 @@ const S = {
 
 function setCsrf(v) { S.csrf = v || ''; }
 
+function mkErr(code, msg, rid, extra) {
+  // 统一错误对象：message 是人话，code 供用户复制给开发者（界面以小字/括号附后）
+  const e = new Error((msg || '书阁遇到了一点小问题') + (code ? '（' + code + '）' : ''));
+  e.code = code || ''; e.rid = rid || ''; e.human = msg || ''; e.extra = extra || null;
+  return e;
+}
 async function api(path, opt) {
   opt = opt || {};
   const headers = Object.assign({}, opt.headers || {});
   if (opt.method && opt.method !== 'GET' && S.csrf) headers['X-CSRF-Token'] = S.csrf;
   opt.headers = headers;
-  const r = await fetch(path, opt);
+  let r;
+  try { r = await fetch(path, opt); }
+  catch (netErr) {
+    // 断网/电脑关机/服务没起来：本地错误码 SH-NET-001
+    throw mkErr('SH-NET-001', '连不上书阁了，可能是电脑关掉了或 Wi-Fi 断了', '', null);
+  }
   if (r.status === 401) {
     let j = {}; try { j = await r.json(); } catch (e) {}
     if (j.need_login) { showLogin(S.auth || {share_mode: true, need_login: true}); }
-    throw new Error(j.error || '需要登录');
+    throw mkErr(j.code || 'SH-AUTH-001', j.message || '登录状态已过期，请重新登录', j.rid);
   }
-  if (!r.ok) { let t = ''; try { t = (await r.json()).error || ''; } catch (e) {} throw new Error(t || ('HTTP ' + r.status)); }
+  if (!r.ok) {
+    let j = {}; try { j = await r.json(); } catch (e) {}
+    throw mkErr(j.code || ('SH-SYSTEM-002'), j.message || ('请求没有成功（HTTP ' + r.status + '）'), j.rid);
+  }
   return r.json();
+}
+function errToast(e, prefix) {
+  const msg = (e && e.human) ? e.human : ((e && e.message) || '出了点问题');
+  const code = (e && e.code) ? ('（' + e.code + '）') : '';
+  toast((prefix || '') + msg + code);
 }
 const post = (path, body) => api(path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body || {}) });
 
@@ -70,7 +89,20 @@ function resetBrowseState() {
   const qi = $('#q'); if (qi) qi.value = '';
   const qc = $('#q-clear'); if (qc) qc.style.display = 'none';
 }
-function toast(msg) { const el = $('#toast'); el.textContent = msg; el.classList.add('on'); clearTimeout(toastTimer); toastTimer = setTimeout(() => el.classList.remove('on'), 2400); }
+function toast(msg, opt) {
+  const el = $('#toast'); if (!el) return;
+  clearTimeout(toastTimer);
+  const o = (opt && typeof opt === 'object') ? opt : null;
+  el.textContent = msg;
+  if (o && o.act) {
+    const b = document.createElement('button');
+    b.type = 'button'; b.className = 'toast-act'; b.textContent = o.act;
+    b.onclick = () => { el.classList.remove('on'); try { if (o.fn) o.fn(); } catch (e) {} };
+    el.appendChild(b);
+  }
+  el.classList.add('on');
+  toastTimer = setTimeout(() => el.classList.remove('on'), o && o.ms ? o.ms : (o && o.act ? 8000 : 2400));
+}
 function downloadUrl(url) { const a = document.createElement('a'); a.href = url; a.download = ''; document.body.appendChild(a); a.click(); a.remove(); }
 
 /* ---------- 登录 ---------- */
@@ -128,7 +160,56 @@ async function logout() {
 /* ============================================================
    启动 / 数据刷新
 ============================================================ */
+function buildBooksQuery(append, viewOpt) {
+  const qs = new URLSearchParams();
+  let view = viewOpt || S.view;
+  if (view === 'authors' || view === 'seriesidx') view = 'shelf';
+  qs.set('view', view);
+  if (view === 'tag') qs.set('tag', S.tag || '');
+  if (view === 'author') qs.set('author', S.author || '');
+  if (view === 'series') qs.set('series', S.series || '');
+  if (view === 'custom') qs.set('shelf_id', S.shelfId || '');
+  if (S.fmt !== 'all') qs.set('fmt', S.fmt);
+  if (S.status !== 'all') qs.set('status', S.status);
+  if (S.newOnly) qs.set('new', '1');
+  qs.set('sort', S.sort);
+  qs.set('offset', append ? S.books.length : 0);
+  qs.set('limit', 60);
+  qs.set('slim', '1');
+  return qs.toString();
+}
+function saveUiState() {
+  try {
+    const st = { view: S.view, tag: S.tag, author: S.author, series: S.series, shelfId: S.shelfId,
+      fmt: S.fmt, status: S.status, sort: S.sort, newOnly: !!S.newOnly };
+    localStorage.setItem('shuge_ui', JSON.stringify(st));
+  } catch (e) {}
+}
+function restoreUiState() {
+  try {
+    const u = JSON.parse(localStorage.getItem('shuge_ui') || '{}');
+    if (!u || typeof u !== 'object') return;
+    const okViews = ['shelf', 'reading', 'fav', 'tag', 'custom', 'author', 'series'];
+    if (okViews.includes(u.view)) {
+      if (u.view === 'tag' && u.tag) { S.view = 'tag'; S.tag = String(u.tag); }
+      else if (u.view === 'author' && u.author) { S.view = 'author'; S.author = String(u.author); }
+      else if (u.view === 'series' && u.series) { S.view = 'series'; S.series = String(u.series); }
+      else if (u.view === 'custom' && u.shelfId) { S.view = 'custom'; S.shelfId = +u.shelfId; }
+      else if (['shelf', 'reading', 'fav'].includes(u.view)) { S.view = u.view; }
+    }
+    if (u.fmt && typeof u.fmt === 'string') S.fmt = u.fmt;
+    if (u.status && ['all', 'unread', 'reading', 'done'].includes(u.status)) S.status = u.status;
+    if (u.sort && ['recent', 'added', 'title', 'size', 'progress', 'author', 'words'].includes(u.sort)) S.sort = u.sort;
+    S.newOnly = !!u.newOnly;
+    const se = $('#sort'); if (se) se.value = S.sort;
+  } catch (e) {}
+}
 async function refreshData(keepScroll) {
+  // 首屏并发：bootstrap 与第一页书籍同时发出，省掉一次串行等待
+  let preBooks = null;
+  if (!S.q && !S.batchMode && ['shelf', 'reading', 'fav', 'tag', 'custom', 'author', 'series'].includes(S.view)) {
+    preBooks = api('/api/books?' + buildBooksQuery(false, S.view)).catch(() => null);
+  }
   const d = await api('/api/bootstrap');
   S.auth = d.auth || {}; setCsrf(S.auth.csrf); S.config = d.config || {}; S.version = d.version || '';
   S.lib_dir = d.lib_dir || ''; S.tools = d.tools || {}; S.scan = d.scan || {}; S.settings = d.settings || {};
@@ -146,7 +227,7 @@ async function refreshData(keepScroll) {
   const lp = $('#libpath'); if (lp) { lp.textContent = S.lib_dir + (S.auth.share_mode && S.auth.user ? ' · ' + S.auth.user.username : ''); lp.title = S.lib_dir; }
   updateAuthUi();
   syncSide();
-  await renderView(keepScroll);
+  await renderView(keepScroll, preBooks);
   // 新版后端已把「继续阅读」并入 bootstrap，首屏只渲染一次；旧缓存/旧后端仍可回退单独请求。
   if (d.continue_books === undefined && S.view === 'shelf' && !S.q) {
     api('/api/continue_reading').then(d2 => { S.continueBooks = d2.items || []; if (S.view === 'shelf' && !S.q && !S.batchMode) renderBooks($('#view')); }).catch(() => {});
@@ -277,15 +358,17 @@ function updateTop() {
 ============================================================ */
 let renderToken = 0;
 let booksSeq = 0;
-async function renderView(keepScroll) {
+async function renderView(keepScroll, preBooks) {
   const v = $('#view');
-  const st = keepScroll === true ? v.scrollTop : 0;
+  const st = keepScroll === true ? v.scrollTop : (S._restoreScroll != null ? S._restoreScroll : 0);
+  S._restoreScroll = null;
   const token = ++renderToken;
   booksSeq++;
+  saveUiState();
   updateTop();
   try {
     if (S.q) { await renderSearch(v, token); }
-    else if (['shelf', 'reading', 'fav', 'tag', 'custom', 'author', 'series'].includes(S.view)) { await reloadBooks(false, token); }
+    else if (['shelf', 'reading', 'fav', 'tag', 'custom', 'author', 'series'].includes(S.view)) { await reloadBooks(false, token, preBooks); }
     else if (S.view === 'archives') renderArchives(v);
     else if (S.view === 'notes') await renderNotes(v, token);
     else if (S.view === 'stats') await renderStats(v, token);
@@ -299,7 +382,7 @@ function skeletonHtml() {
     Array.from({ length: 12 }).map(() => '<div class="sk-card"><div class="sk-cover"></div><div class="sk-line"></div><div class="sk-line short"></div></div>').join('') +
     '</div><div class="hint" style="text-align:center">正在整理书架…</div>';
 }
-async function reloadBooks(append, token) {
+async function reloadBooks(append, token, preBooks) {
   const seq = ++booksSeq;
   const reqToken = (token === undefined || token === null) ? renderToken : token;
   const viewAtStart = S.view;
@@ -308,20 +391,8 @@ async function reloadBooks(append, token) {
     S.books = []; S.total = 0; S.bookFacets = null; $('#view').innerHTML = skeletonHtml();
   }
   try {
-    const qs = new URLSearchParams();
-    let view = viewAtStart;
-    if (view === 'authors' || view === 'seriesidx') view = 'shelf';
-    qs.set('view', view);
-    if (view === 'tag') qs.set('tag', S.tag || '');
-    if (view === 'author') qs.set('author', S.author || '');
-    if (view === 'series') qs.set('series', S.series || '');
-    if (view === 'custom') qs.set('shelf_id', S.shelfId || '');
-    if (S.fmt !== 'all') qs.set('fmt', S.fmt);
-    if (S.status !== 'all') qs.set('status', S.status);
-    qs.set('sort', S.sort);
-    qs.set('offset', append ? S.books.length : 0);
-    qs.set('limit', 60);
-    const d = await api('/api/books?' + qs.toString());
+    const query = buildBooksQuery(append, viewAtStart);
+    const d = (append ? null : preBooks) || await api('/api/books?' + query);
     if (seq !== booksSeq || reqToken !== renderToken || S.view !== viewAtStart || S.q) return;
     S.books = append ? S.books.concat(d.items || []) : (d.items || []);
     S.total = d.total || 0;
@@ -1461,6 +1532,13 @@ function renderModal() {
   const localMode = !S.auth.share_mode;
   const m = '<div class="mcard" id="mcard">' +
     '<button class="mclose" data-mact="close">✕</button>' +
+    (function () {
+      const list = S.books || []; const i = list.findIndex(x => x.id === b.id);
+      if (i < 0 || list.length < 2) return '';
+      const prev = list[i - 1], next = list[i + 1];
+      return '<button class="mprev" data-mact="prev" data-id="' + (prev ? prev.id : '') + '"' + (prev ? '' : ' disabled') + '>‹ 上一本</button>' +
+             '<button class="mnext" data-mact="next" data-id="' + (next ? next.id : '') + '"' + (next ? '' : ' disabled') + '>下一本 ›</button>';
+    })() +
     '<div class="mcover">' + ph + cover + '</div>' +
     '<div class="minfo">' +
       '<h2>' + esc(b.title || b.name) + '</h2>' +
@@ -1485,6 +1563,8 @@ function renderModal() {
         })() +
       '</div>' +
       '<div class="mrow"><span class="lab">位置</span><span style="font-size:11.5px;color:var(--tx3);word-break:break-all">' + esc(b.relpath) + '</span></div>' +
+      '<div class="mrow" style="flex-wrap:wrap"><span class="lab">手机离线</span><button class="btn ghost" data-mact="offline" data-v="html">缓存到手机</button><button class="btn ghost" data-mact="offline" data-v="epub">导出 EPUB</button><button class="btn ghost" data-mact="offlineimport">导入阅读记录</button>' +
+        '<div class="hint" style="margin:4px 0 0;width:100%">缓存后手机断网也能看这本书：安卓用 Chrome 打开下载的 .html；苹果把它存到「图书」。不会把你整个书库都缓存。</div></div>' +
       (b.broken ? '<div class="mrow" style="color:var(--red);font-size:12px">⚠ 这个文件不完整或已损坏（通常是下载没下完），无法打开阅读。</div>' : '') +
       '<div class="mact">' +
         '<button class="btn gold" data-mact="read">' + (b.pct > 0 ? '继续阅读' : '开始阅读') + '</button>' +
@@ -1517,7 +1597,43 @@ async function modalAction(act, v, el) {
   if (!d || !d.book) return;
   const b = d.book;
   try {
-    if (act === 'read') { closeModal(); return openReader(b.id); }
+    if (act === 'prev' || act === 'next') { if (v) { return openDetail(v); } return; }
+  if (act === 'read') { closeModal(); return openReader(b.id); }
+  if (act === 'offline') {
+    try {
+      const info = await api('/api/book/' + b.id + '/offline/info');
+      const bytes = v === 'epub' ? info.epub_bytes : info.html_bytes;
+      toast('开始下载《' + (b.title || b.name) + '》（约 ' + fmtSize(bytes) + '）');
+      const a = document.createElement('a');
+      a.href = '/api/book/' + b.id + '/offline/' + (v === 'epub' ? 'epub' : 'html');
+      a.download = ''; document.body.appendChild(a); a.click(); a.remove();
+      setTimeout(() => { toast(v === 'epub' ? '已下载 EPUB：苹果可存到「图书」打开；安卓用支持 EPUB 的阅读器打开' : '已下载离线包：在手机的“下载”里点它，选择用 Chrome 打开', { ms: 5000 }); }, 800);
+    } catch (e) { errToast(e); }
+    return;
+  }
+  if (act === 'offlineimport') {
+    const html = '<h3>导入手机上的阅读记录</h3>' +
+      '<div class="hint" style="margin:0 0 8px">在手机离线阅读页点“复制同步码”或“导出阅读记录文件”，把内容粘贴到下面，或选择那个文件。</div>' +
+      '<textarea id="ofi-text" placeholder="粘贴同步码…" style="width:100%;min-height:110px;font-size:13px"></textarea>' +
+      '<div class="mrow"><input type="file" id="ofi-file" accept=".json,application/json"><button class="btn gold" data-mact="offlineimport-go">导入</button></div>' +
+      '<div class="hint" id="ofi-msg" style="margin:6px 0 0"></div>';
+    modalCard(html);
+    const fi = $('#ofi-file');
+    if (fi) fi.addEventListener('change', () => { const f = fi.files && fi.files[0]; if (!f) return; if (f.size > 64 * 1024) { $('#ofi-msg').textContent = '文件太大了（最多 64 KB）'; return; } const rd = new FileReader(); rd.onload = () => { $('#ofi-text').value = String(rd.result || ''); }; rd.readAsText(f, 'utf-8'); });
+    return;
+  }
+  if (act === 'offlineimport-go') {
+    let obj = null;
+    try { obj = JSON.parse(($('#ofi-text') && $('#ofi-text').value || '').trim()); }
+    catch (e) { const m = $('#ofi-msg'); if (m) m.textContent = '同步码格式不对：请完整复制手机上的同步码，或选择导出的文件'; return; }
+    try {
+      const r = await post('/api/offline/sync/import', obj);
+      toast(r.message || '已导入阅读记录');
+      closeModal();
+      refreshData(true);
+    } catch (e) { const m = $('#ofi-msg'); if (m) m.textContent = e.message; errToast(e); }
+    return;
+  }
     if (act === 'epubedit') { closeModal(); return openEpubEditor(b.id); }
     if (act === 'txtrule') { closeModal(); return openTxtRule(b.id); }
     if (act === 'txt2epub') {
@@ -2768,7 +2884,7 @@ const RFF = {
   kai: '"Kaiti SC","STKaiti","KaiTi","楷体",serif',
 };
 function cleanReaderSettings(v) {
-  const d = { fs: 20, lh: 1.9, w: 720, th: 'paper', ff: 'serif', dp: false, goal: 30 };
+  const d = { fs: 20, lh: 1.9, w: 720, th: 'paper', ff: 'serif', dp: false, goal: 30, ds: 0.95, ind: 1 };
   if (!v || typeof v !== 'object' || Array.isArray(v)) return d;
   const num = (x, f, lo, hi) => { x = +x; return Number.isFinite(x) ? Math.max(lo, Math.min(hi, x)) : f; };
   d.fs = Math.round(num(v.fs, 20, 14, 32));
@@ -2778,6 +2894,8 @@ function cleanReaderSettings(v) {
   d.ff = Object.prototype.hasOwnProperty.call(RFF, v.ff) ? v.ff : 'serif';
   d.dp = !!v.dp;
   d.goal = Math.round(num(v.goal, 30, 1, 1440));
+  d.ds = Math.round(num(v.ds, 0.95, 0.4, 1.8) * 100) / 100;
+  d.ind = Math.round(num(v.ind, 1, 0, 1));
   return d;
 }
 const R = {
@@ -2810,6 +2928,8 @@ function applyReaderSettings() {
   rd.style.setProperty('--rbg', th.bg); rd.style.setProperty('--rtx', th.tx); rd.style.setProperty('--rline', th.line);
   rd.style.setProperty('--rfs', R.settings.fs + 'px'); rd.style.setProperty('--rlh', R.settings.lh);
   rd.style.setProperty('--rw', R.settings.w + 'px'); rd.style.setProperty('--rff', RFF[R.settings.ff] || RFF.serif);
+  rd.style.setProperty('--rds', (R.settings.ds != null ? R.settings.ds : 0.95) + 'em');
+  rd.style.setProperty('--rind', (R.settings.ind ? '2em' : '0'));
   const c = $('#r-content'); if (c) c.classList.toggle('dp', !!R.settings.dp && (R.kind === 'epub' || R.kind === 'txt'));
   const set = $('#r-set');
   if (set) {
@@ -2818,6 +2938,9 @@ function applyReaderSettings() {
     $$('#r-set [data-w]').forEach(x => x.classList.toggle('on', +x.dataset.w === +R.settings.w));
     $$('#r-set [data-ff]').forEach(x => x.classList.toggle('on', x.dataset.ff === R.settings.ff));
     $$('#r-set [data-dp]').forEach(x => x.classList.toggle('on', (x.dataset.dp === '1') === !!R.settings.dp));
+    $$('#r-set [data-ds]').forEach(x => x.classList.toggle('on', Math.abs(+x.dataset.ds - (+R.settings.ds || 0.95)) < 0.05));
+    $$('#r-set [data-ind]').forEach(x => x.classList.toggle('on', (+x.dataset.ind === 1) === !!R.settings.ind));
+    $$('#r-set [data-th]').forEach(x => x.textContent = (x.dataset.th === 'night' ? '🌙 夜间' : (x.dataset.th === 'paper' ? '☀ 白天' : RTHEMES[x.dataset.th].label)));
     const fv = $('#fs-val'); if (fv) fv.textContent = R.settings.fs;
   }
 }
@@ -2826,6 +2949,8 @@ function buildSettingsPanel() {
   $('#r-set').innerHTML =
     '<div class="set-row"><span class="lab">字号</span><div class="opt" style="align-items:center"><button data-fs="-1">A-</button><span class="fs-val" id="fs-val">' + R.settings.fs + '</span><button data-fs="1">A+</button></div></div>' +
     '<div class="set-row"><span class="lab">行距</span><div class="opt"><button data-lh="1.65">紧</button><button data-lh="1.9">标准</button><button data-lh="2.2">松</button></div></div>' +
+    '<div class="set-row"><span class="lab">段距</span><div class="opt"><button data-ds="0.6">紧凑</button><button data-ds="0.95">标准</button><button data-ds="1.35">宽松</button></div></div>' +
+    '<div class="set-row"><span class="lab">首行缩进</span><div class="opt"><button data-ind="1">缩进两字</button><button data-ind="0">不缩进</button></div></div>' +
     '<div class="set-row"><span class="lab">版心</span><div class="opt"><button data-w="600">窄</button><button data-w="720">中</button><button data-w="880">宽</button></div></div>' +
     '<div class="set-row"><span class="lab">字体</span><div class="opt"><button data-ff="serif">宋体</button><button data-ff="sans">黑体</button><button data-ff="kai">楷体</button></div></div>' +
     '<div class="set-row"><span class="lab">底色</span><div class="opt">' + thBtns + '</div></div>' +
@@ -2843,6 +2968,7 @@ async function openReader(id, opt) {
   if (b.broken) { toast('这个文件是残缺的（没下载完整），无法阅读'); return; }
   R.book = b; R.open = true; R.kind = ''; R.idx = 0; R.pct = b.pct || 0; R.frac = 0;
   R.chapters = []; R.total = 0; R.bookmarks = []; R.annotations = []; R.searchHits = []; R.searchQuery = '';
+  if (R.cacheBook !== b.id) { R.cache = new Map(); R.cacheBook = b.id; }
   R.pendingChapter = opt && opt.chapter != null ? opt.chapter : null;
   R.pendingSnip = opt && opt.snip ? opt.snip : '';
   R.pendingAnchor = opt && opt.anchor != null && !isNaN(+opt.anchor) && +opt.anchor >= 0 ? +opt.anchor : null;
@@ -2865,6 +2991,10 @@ async function openReader(id, opt) {
   if (b.ext === 'pdf') { R.kind = 'pdf'; return openPdfReader(b); }
   markReading(b);
   try {
+    // 目录与第一页正文同时请求，先到先用；正文进章节缓存，切章/重开秒出
+    const guessIdx = (R.pendingChapter != null) ? Math.max(0, R.pendingChapter) : Math.max(0, b.cur || 0);
+    let firstP = null;
+    if (b.ext === 'epub' || TEXT_EXT_LIST.includes(b.ext)) firstP = api('/api/book/' + id + '/content/' + guessIdx).catch(() => null);
     const toc = await api('/api/book/' + id + '/toc');
     if (!R.open || R.book !== b) return;
     R.kind = toc.kind;
@@ -2876,6 +3006,10 @@ async function openReader(id, opt) {
     let frac = Math.max(0, Math.min(0.999, ((b.pct || 0) / 100) * R.total - cur));
     if (R.pendingChapter != null) { cur = Math.min(Math.max(0, R.pendingChapter), R.total - 1); frac = 0; }
     R.idx = cur; R.pct = b.pct || 0;
+    if (firstP && cur === guessIdx) {
+      const fd = await firstP;
+      if (fd && !fd.error) chapterCachePut(id, cur, fd);
+    }
     await loadChapter(cur, frac, true);
     api('/api/book/' + id + '/annotations').then(d => {
       if (R.book === b) { R.annotations = d.items || []; applyAnnotations(); if (R.panelTab === 'ann' && $('#r-panel').classList.contains('open')) renderPanelList(); }
@@ -2887,6 +3021,24 @@ async function openReader(id, opt) {
 }
 
 let chapterReq = 0;
+function chapterCachePut(bid, i, data) {
+  if (!bid || !data) return;
+  if (R.cacheBook !== bid) { R.cacheBook = bid; R.cache = new Map(); }
+  R.cache.set(i, data);
+  while (R.cache.size > 12) { const k = R.cache.keys().next().value; R.cache.delete(k); }
+}
+function chapterCacheGet(bid, i) {
+  return (R.cacheBook === bid && R.cache && R.cache.has(i)) ? R.cache.get(i) : null;
+}
+function prefetchChapters(from) {
+  if (!R.book || (R.kind !== 'epub' && R.kind !== 'txt')) return;
+  const bid = R.book.id;
+  [from + 1, from - 1].forEach(i => {
+    if (i < 0 || i >= R.total) return;
+    if (chapterCacheGet(bid, i)) return;
+    api('/api/book/' + bid + '/content/' + i).then(d => { if (R.book && R.book.id === bid && d && !d.error) chapterCachePut(bid, i, d); }).catch(() => {});
+  });
+}
 async function loadChapter(i, frac, first) {
   if (!R.book || i < 0 || i >= R.total) return;
   const b = R.book;
@@ -2903,9 +3055,10 @@ async function loadChapter(i, frac, first) {
     highlightToc();
     return;
   }
-  if (!first) el.innerHTML = '<div class="r-loading">载入中…</div>';
+  let data = chapterCacheGet(b.id, i);
+  if (!data && !first) el.innerHTML = '<div class="r-loading">载入中…</div>';
   try {
-    const data = await api('/api/book/' + b.id + '/content/' + i);
+    if (!data) { data = await api('/api/book/' + b.id + '/content/' + i); if (data && !data.error) chapterCachePut(b.id, i, data); }
     if (req !== chapterReq || R.book !== b) return;
     if (R.kind === 'epub') el.innerHTML = data.html || '<p>（本章无内容）</p>';
     else {
@@ -2928,6 +3081,7 @@ async function loadChapter(i, frac, first) {
     });
     highlightToc();
     if (R.panelTab === 'ann' && $('#r-panel').classList.contains('open')) renderPanelList();
+    setTimeout(() => { if (req === chapterReq) prefetchChapters(i); }, 120);
   } catch (e) { if (req === chapterReq) el.innerHTML = '<div class="r-loading">章节加载失败：' + esc(e.message) + '</div>'; }
 }
 
@@ -3668,7 +3822,14 @@ function bindStatic() {
       S.q = val; S.searchRes = null;
       if (val && S.batchMode) { S.batchMode = false; S.selected.clear(); syncSide(); }
       renderView();
-    }, 220);
+    }, 100);
+  });
+  $('#q').addEventListener('keydown', e => {
+    if (e.key === 'Escape' && $('#q').value) {
+      e.preventDefault(); e.stopPropagation();
+      clearSearchTimer();
+      const qel = $('#q'); qel.value = ''; S.q = ''; S.searchRes = null; syncSearchClear(); renderView();
+    }
   });
   $('#qfull').addEventListener('click', () => {
     S.ftsSearch = !S.ftsSearch; localStorage.setItem('shuge_fts_search', S.ftsSearch ? '1' : '0'); syncSide();
@@ -3682,8 +3843,14 @@ function bindStatic() {
     if (['shelf', 'reading', 'fav', 'tag', 'custom', 'author', 'series'].includes(S.view)) renderBooks($('#view'));
   });
   // 自动加载下一页
+  let viewScrollSave = 0;
   $('#view').addEventListener('scroll', () => {
     const v = $('#view');
+    const now = Date.now();
+    if (now - viewScrollSave > 300) {
+      viewScrollSave = now;
+      try { localStorage.setItem('shuge_scroll_' + S.view, String(v.scrollTop)); } catch (e) {}
+    }
     if (v.scrollTop + v.clientHeight > v.scrollHeight - 400) {
       if (!S.q && ['shelf', 'reading', 'fav', 'tag', 'custom', 'author', 'series'].includes(S.view) && S.books.length < S.total && !window._loadingMore) {
         window._loadingMore = true;
@@ -3823,7 +3990,14 @@ function bindStatic() {
 
   // 阅读器
   $('#r-back').addEventListener('click', closeReader);
-  $('#r-scroll').addEventListener('scroll', () => { if (R.open && (R.kind === 'epub' || R.kind === 'txt')) { updatePct(); saveProgress(); } }, { passive: true });
+  $('#r-scroll').addEventListener('scroll', () => {
+    if (!R.open || (R.kind !== 'epub' && R.kind !== 'txt')) return;
+    if (!R._rafScroll) {
+      R._rafScroll = requestAnimationFrame(() => { R._rafScroll = 0; updatePct(); });
+    }
+    const now = Date.now();
+    if (now - (R._lastSaveReq || 0) > 350) { R._lastSaveReq = now; saveProgress(); }
+  }, { passive: true });
   $('#r-prev').addEventListener('click', () => gotoChapter(R.idx - 1));
   $('#r-next').addEventListener('click', () => gotoChapter(R.idx + 1));
   $('#r-toc-btn').addEventListener('click', () => { const p = $('#r-panel'); p.classList.toggle('open'); if (p.classList.contains('open')) switchPanelTab('toc'); });
@@ -3866,6 +4040,8 @@ function bindStatic() {
     if (t.dataset.fs) s.fs = Math.max(14, Math.min(32, s.fs + (+t.dataset.fs)));
     if (t.dataset.lh) s.lh = +t.dataset.lh;
     if (t.dataset.w) s.w = +t.dataset.w;
+    if (t.dataset.ds) s.ds = +t.dataset.ds;
+    if (t.dataset.ind != null) s.ind = +t.dataset.ind;
     if (t.dataset.ff) s.ff = t.dataset.ff;
     if (t.dataset.th) s.th = t.dataset.th;
     if (t.dataset.dp !== undefined) s.dp = t.dataset.dp === '1';
@@ -3935,6 +4111,28 @@ function bindStatic() {
       if ($('#editor').classList.contains('on')) return closeEditor();
       if ($('#modal').classList.contains('on')) return closeModal();
       if (R.open) { $('#r-panel').classList.remove('open'); $('#r-set').classList.remove('open'); hideSelbar(); return; }
+    }
+    // 阅读器快捷键（无输入焦点、非弹窗时）
+    if (R.open && !e.ctrlKey && !e.metaKey && !e.altKey) {
+      const ae = document.activeElement;
+      const typing = ae && (ae.tagName === 'INPUT' || ae.tagName === 'TEXTAREA' || ae.isContentEditable);
+      if (!typing) {
+        if (e.key === ' ' || e.key === 'PageDown') {
+          if (e.key === ' ' && !e.shiftKey && R.kind !== 'pdf') { e.preventDefault(); const sc = $('#r-scroll'); const atEnd = sc.scrollTop + sc.clientHeight >= sc.scrollHeight - 60; if (atEnd) gotoChapter(R.idx + 1); else sc.scrollBy({ top: sc.clientHeight * 0.9, behavior: 'auto' }); return; }
+          if (e.key === 'PageDown' && R.kind !== 'pdf') { gotoChapter(R.idx + 1); return; }
+        }
+        if (e.key === 'PageUp' && R.kind !== 'pdf') { e.preventDefault(); gotoChapter(R.idx - 1); return; }
+        if (e.key === 'Home' && R.kind !== 'pdf') { e.preventDefault(); const sc = $('#r-scroll'); if (sc.scrollTop > 10) sc.scrollTop = 0; else gotoChapter(0); return; }
+        if (e.key === 'End' && R.kind !== 'pdf') { e.preventDefault(); const sc = $('#r-scroll'); if (sc.scrollTop + sc.clientHeight < sc.scrollHeight - 10) sc.scrollTop = sc.scrollHeight; else gotoChapter(R.total - 1); return; }
+        if (e.key === '+' || e.key === '=') { R.settings.fs = Math.min(32, R.settings.fs + 1); applyReaderSettings(); saveReaderSettings(); return; }
+        if (e.key === '-' || e.key === '_') { R.settings.fs = Math.max(14, R.settings.fs - 1); applyReaderSettings(); saveReaderSettings(); return; }
+      }
+      if ((e.ctrlKey || e.metaKey)) {
+        const k = e.key.toLowerCase();
+        if (k === 'f') { e.preventDefault(); openSearchPanel(); return; }
+        if (k === 't' && R.kind !== 'pdf') { e.preventDefault(); $('#r-panel').classList.add('open'); switchPanelTab('toc'); return; }
+        if (k === 'b' && R.kind !== 'pdf' && R.kind !== 'cbz' && R.kind !== 'ext') { e.preventDefault(); addBookmark(); return; }
+      }
     }
     if (e.key === 'Tab' && $('#modal').classList.contains('on')) {
       const m = $('#modal');
@@ -4014,6 +4212,8 @@ async function doScan() {
 /* 启动 */
 (async function init() {
   applyTheme();
+  restoreUiState();
+  try { const sc = localStorage.getItem('shuge_scroll_' + S.view); if (sc && +sc > 50 && !S.q) S._restoreScroll = +sc; } catch (e) {}
   bindStatic();
   if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost' || location.hostname === '127.0.0.1')) {
     try { navigator.serviceWorker.register('/sw.js').catch(() => {}); } catch (e) {}

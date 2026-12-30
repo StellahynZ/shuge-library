@@ -1,0 +1,215 @@
+# -*- coding: utf-8 -*-
+"""书阁 · 统一错误目录（单源）。
+
+规范：
+- 每个错误码唯一：SH-<领域>-<3位序号>。
+- 每条包含：code / http / dev（给开发者：含义与触发条件） / message（给普通读者：短文案） /
+  action（用户下一步） / retryable（是否可重试） / log（是否记日志）。
+- 服务端响应统一附带 code + message + rid（请求编号），日志用 code + rid 定位；不向用户泄露堆栈/SQL/异常原文。
+- 前端用 /api/errors/catalog 或内置兜底表，把 code 以小字附在人话后面，可复制给开发者。
+"""
+import time
+import uuid
+
+# 领域前缀：AUTH 登录与会话 / LAN 局域网边界 / ORIGIN 来源 / CSRF / RATE 限流 / BOOK 书籍 / UPLOAD 上传 /
+# OFFLINE 手机离线 / NET 网络 / IO 文件 / SEARCH 搜索 / VALIDATION 输入校验 / TASK 后台任务 / STORAGE 存储 / PORT 端口 / SYSTEM 系统
+C = []
+
+
+def _add(code, http, dev, message, action, retryable=False, log=True):
+    C.append({"code": code, "http": http, "dev": dev, "message": message,
+              "action": action, "retryable": bool(retryable), "log": bool(log)})
+
+
+# ---------- AUTH ----------
+_add("SH-AUTH-001", 401, "未登录 / 会话 Cookie 缺失或失效", "登录状态已过期，请重新登录", "点“确定”回到登录页重新输入账号密码", False, True)
+_add("SH-AUTH-002", 401, "用户名或密码错误（登录接口）", "账号或密码不对，请再试一次", "检查用户名和密码是否输错（注意大小写）", False, True)
+_add("SH-AUTH-003", 403, "权限不足：当前角色不是管理员", "这个操作需要管理员账号", "请用管理员账号登录后再操作", False, True)
+_add("SH-AUTH-004", 403, "访客（只读）账号尝试写操作", "访客账号只能看书，不能修改", "如需修改，请换成管理员或普通用户账号", False, False)
+_add("SH-AUTH-005", 401, "需要登录才能访问该接口", "请先登录书阁", "在登录页输入账号密码", False, True)
+_add("SH-AUTH-006", 400, "首次创建管理员：用户名/密码不符合规则", "用户名或密码不符合要求（至少 4 位）", "换一个更长的用户名或密码", False, False)
+_add("SH-AUTH-007", 409, "首次创建管理员：管理员已存在", "书阁已经创建过管理员账号", "直接登录即可", False, False)
+_add("SH-AUTH-008", 400, "修改密码：旧密码错误或新密码过短", "原密码不对，或新密码太短（至少 4 位）", "重新输入原密码和新密码", False, False)
+
+# ---------- LAN ----------
+_add("SH-LAN-001", 403, "_lan_guard 拒绝：来源 IP 不是私网/回环（公网地址被拒）", "为保护你的书库，只有同一 Wi-Fi / 家庭网络里的设备能访问", "把手机和电脑连到同一个 Wi-Fi，不要用流量访问", False, True)
+_add("SH-LAN-002", 403, "_host_ok 拒绝：Host 头不在允许列表（DNS 重绑定防护）", "这个网址不被书阁信任", "请用书阁窗口里显示的地址访问", False, True)
+_add("SH-LAN-003", 403, "局域网共享未开启时从非本机访问", "电脑上没有开启“手机访问”", "在电脑上的书阁窗口里打开“手机访问”，或扫码接入", False, True)
+_add("SH-LAN-004", 403, "扫码 token 无效/过期/已用（pair token 校验失败）", "这个二维码已过期或已经用过了", "在电脑上重新点“手机扫码接入”刷新二维码再扫", False, False)
+_add("SH-LAN-005", 403, "配对会话已撤销或重启失效", "手机接入已失效", "重新扫一次电脑上的二维码", False, False)
+_add("SH-LAN-006", 403, "仅允许本机执行的操作被远程调用（选择文件夹/本机自救等）", "这个操作只能在书阁所在的电脑上做", "请到电脑上操作", False, True)
+
+# ---------- ORIGIN / CSRF ----------
+_add("SH-ORIGIN-001", 403, "_origin_ok 拒绝：Origin 为 null（file:///content:// 页面直连）或非法", "出于安全考虑，这个来源的请求被拦下了", "请通过书阁的正常网址操作，不要用保存到本地的页面直接写数据", False, True)
+_add("SH-ORIGIN-002", 403, "跨站请求：Sec-Fetch-Site 不是 same-origin/none", "请求来源不是书阁页面，已被拦截", "刷新书阁页面后再试", False, True)
+_add("SH-CSRF-001", 403, "缺少或错误的 X-CSRF-Token", "页面已过期，请刷新后再试", "按 F5（手机下拉刷新）后重试", True, True)
+_add("SH-CSRF-002", 415, "Content-Type 不是 application/json（写接口要求 JSON）", "请求格式不正确", "刷新页面后重试", False, False)
+_add("SH-RATE-001", 429, "请求频率超限（限流中间件）", "操作太频繁了，休息一下再试", "等几秒钟再点一次", True, True)
+
+# ---------- VALIDATION ----------
+_add("SH-VALIDATION-001", 400, "请求体不是合法 JSON 对象或 JSON 常量非法", "发过来的内容看不懂，请求已取消", "刷新页面后重试", False, False)
+_add("SH-VALIDATION-002", 400, "Content-Length 非法 / 负数", "请求内容长度不对", "刷新页面后重试", False, False)
+_add("SH-VALIDATION-003", 400, "数值/时间/枚举等字段校验失败", "填写的内容不符合要求，请检查一下", "按提示修正后重试", False, False)
+_add("SH-VALIDATION-004", 413, "请求体超过接口上限", "文件或内容太大了", "换小一点的文件或分成几步操作", False, False)
+_add("SH-VALIDATION-005", 400, "缺少必填参数", "缺少必要的信息", "回到上一步重新填写", False, False)
+
+# ---------- BOOK ----------
+_add("SH-BOOK-001", 404, "按 id 找不到书（不存在/已删除/已移动/不属于当前用户）", "书阁里找不到这本书了", "回到书架重新选择；如果刚移动过文件，点“重新整理书库”", False, False)
+_add("SH-BOOK-002", 400, "书籍格式不支持直接阅读（如不支持的扩展名/漫画页越界）", "这种格式暂时不能在书阁里直接打开", "可以用系统自带的程序打开，或先转换成 EPUB", False, False)
+_add("SH-BOOK-003", 400, "书籍文件损坏 / 残缺（broken）", "这本书的文件不完整或已损坏", "重新下载或换一个来源的副本放进书库", False, False)
+_add("SH-BOOK-004", 400, "文件受 DRM 加密，无法解析正文", "这本书带有版权保护（加密），不能转换或缓存", "请用购买它的官方阅读器打开", False, False)
+_add("SH-BOOK-005", 400, "章节/页码越界", "要打开的位置超出了这本书的范围", "回到目录重新选择一章", False, False)
+_add("SH-BOOK-006", 409, "书籍内容指纹与导入记录不一致（书被修改/替换过）", "这本书在电脑上已经变过了", "重新点“缓存到本机”，再导入阅读记录", False, False)
+_add("SH-BOOK-007", 400, "阅读进度/书签/批注内容校验失败", "阅读记录里的内容不符合要求", "重新导出阅读记录再导入", False, False)
+_add("SH-BOOK-008", 404, "书籍封面不存在或生成失败", "这本书没有封面", "忽略即可，不影响阅读", False, False)
+
+# ---------- UPLOAD ----------
+_add("SH-UPLOAD-001", 413, "上传文件超过单文件大小上限", "这个文件太大了，上传不了", "请压缩或换一个更小的文件", False, False)
+_add("SH-UPLOAD-002", 400, "上传文件名非法/为空/包含危险路径", "文件名有问题，上传被取消", "把文件名改成普通的名字（去掉特殊符号）后重试", False, False)
+_add("SH-UPLOAD-003", 415, "上传的文件类型不在支持列表", "书阁不认识这种文件类型", "支持的格式：EPUB、TXT、PDF、MOBI、AZW3、漫画、压缩包等", False, False)
+_add("SH-UPLOAD-004", 500, "保存上传文件失败（磁盘/权限/IO）", "文件没能保存进书库", "检查书库文件夹是否可写、磁盘是否还有空间后重试", True, True)
+_add("SH-UPLOAD-005", 500, "上传后解析入库失败（parse_book_item 异常）", "文件已保存，但读取内容时出了问题", "在整理中心对这本书点一次“重新解析”，仍失败就检查文件是否完整", True, True)
+
+# ---------- OFFLINE ----------
+_add("SH-OFFLINE-001", 400, "离线包导出的书籍格式不支持（非 EPUB/文本类）", "这种格式暂时不能缓存到手机（支持 TXT、EPUB 等文字书）", "选择 TXT 或 EPUB 的书缓存；PDF、漫画可以导出 EPUB 后再试", False, False)
+_add("SH-OFFLINE-002", 400, "书籍损坏或缺少可导出的正文", "这本书没有可以缓存的正文", "先确认电脑上这本书能正常打开", False, False)
+_add("SH-OFFLINE-003", 404, "缓存请求的书籍不存在", "找不到要缓存的书", "回到书架重新选择", False, False)
+_add("SH-OFFLINE-004", 500, "离线包生成过程异常（打包/内存/临时文件失败）", "生成离线包时出了点问题", "稍后重试；如果一直失败，改用 EPUB 格式下载", True, True)
+_add("SH-OFFLINE-005", 413, "离线包超过单本大小上限（30MB 正文 / 20000 章）", "这本书太大了，超出一个离线包的容量", "联系开发者或先把书拆分成上下册再缓存", False, True)
+_add("SH-OFFLINE-006", 400, "离线包过期：包版本号与当前书阁不一致", "这个离线包是旧版本的，可能和现在不一样", "重新点“缓存到本机”下载新包", False, False)
+_add("SH-OFFLINE-010", 400, "导入同步记录：不是书阁导出的 JSON（shuge_offline_sync != 1）", "这不是书阁导出的阅读记录文件", "请在离线阅读页点“复制同步码”或“导出阅读记录文件”重新生成", False, False)
+_add("SH-OFFLINE-011", 400, "导入同步记录：book_id 格式非法", "阅读记录里的书籍编号不对", "重新导出阅读记录再导入", False, False)
+_add("SH-OFFLINE-012", 400, "导入同步记录：书签数组过多或格式非法", "阅读记录里的书签数量异常", "删除部分书签或重新导出", False, False)
+_add("SH-OFFLINE-013", 413, "导入同步记录：请求体超过 64KB", "阅读记录文件太大了（最多 64 KB）", "重新点“导出阅读记录文件”，不要手工修改", False, False)
+_add("SH-OFFLINE-014", 409, "导入同步记录：书指纹不匹配（书已变）", "这本书在电脑上已经变了（被修改或替换过）", "重新缓存这本书后再导入阅读记录", False, False)
+_add("SH-OFFLINE-015", 400, "导入同步记录：字段类型/范围非法（章节/进度）", "阅读记录里的进度数字不对", "重新导出阅读记录再导入", False, False)
+
+# ---------- SEARCH / TASK / STORAGE / IO / NET / SYSTEM ----------
+_add("SH-SEARCH-001", 400, "搜索关键词为空或过长/非法", "搜索内容不太对", "输入更短、更简单的关键词再搜", False, False)
+_add("SH-SEARCH-002", 500, "全文索引异常（FTS 表缺失/损坏）", "搜索正文时出了点问题", "到“整理中心 → 全文搜索索引”点一次“重建索引”", True, True)
+_add("SH-TASK-001", 409, "已有扫描/整理任务在运行，不能重复启动", "书阁正在整理书库，请稍等", "等当前整理完成后再操作", True, False)
+_add("SH-TASK-002", 500, "后台任务执行失败（扫描/批量/转换/重建索引）", "任务没有成功完成", "稍后重试；如果反复失败，查看整理中心里的失败清单", True, True)
+_add("SH-STORAGE-001", 507, "磁盘空间不足（备份/缓存/保存失败）", "电脑磁盘空间不够了", "清理磁盘空间后重试", True, True)
+_add("SH-STORAGE-002", 400, "备份文件缺失/校验未通过/无法恢复", "这个备份不能用或已经损坏", "换一个更早的备份试试", False, True)
+_add("SH-IO-001", 404, "请求的文件/资源不存在", "找不到这个文件", "确认文件还在原来的位置", False, False)
+_add("SH-IO-002", 400, "文件路径非法（路径穿越 / 非法字符 / 不在书库内）", "这个文件路径不被允许", "请通过书阁界面选择书库里的文件", False, True)
+_add("SH-IO-003", 500, "文件读写失败（权限/占用/IO 错误）", "读写文件时出错了", "检查文件是否被其他程序占用，或稍后重试", True, True)
+_add("SH-NET-001", 0, "前端 fetch 失败：服务不可达/断网/超时（客户端本地码）", "连不上书阁了，可能是电脑关掉了或 Wi-Fi 断了", "确认电脑上的书阁还在运行、手机和电脑在同一个 Wi-Fi，然后点重试", True, False)
+_add("SH-NET-002", 0, "前端：请求被浏览器拦截（混合内容/CORS）", "浏览器拦住了这次请求", "请用书阁窗口里显示的网址打开", True, False)
+_add("SH-PORT-001", 409, "端口被占用，服务无法监听", "书阁要用的端口被别的程序占了", "关闭占用端口的程序，或让书阁换一个端口启动", True, True)
+_add("SH-SYSTEM-001", 500, "未归类的服务端内部异常（兜底，必须看日志排查）", "书阁遇到了一点小问题，已经记录下来", "刷新页面重试；如果反复出现，把下面的编号发给开发者", True, True)
+_add("SH-SYSTEM-002", 405, "HTTP 方法不允许 / 路径未注册", "这个操作书阁不支持", "回到书架刷新页面", False, False)
+_add("SH-SYSTEM-003", 503, "服务正在启动/书库未就绪", "书阁还在准备中，请稍等几秒", "等几秒后刷新页面", True, False)
+
+_BY_CODE = {x["code"]: x for x in C}
+
+
+def lookup(code):
+    return _BY_CODE.get(code)
+
+
+def all_codes():
+    return list(_BY_CODE.keys())
+
+
+def user_message(code):
+    e = _BY_CODE.get(code)
+    return e["message"] if e else "书阁遇到了一点小问题，已经记录下来"
+
+
+def new_rid():
+    return time.strftime("%m%d") + "-" + uuid.uuid4().hex[:10]
+
+
+_LEAK_PAT = ("traceback", "sqlite", "errno", "exception", "stack", "no such ", "operationalerror", "keyerror", "typeerror", "valueerror", "attributeerror", "indexerror", "filenotfound", "permissionerror", "oserror", "内存", "<class", " at 0x")
+
+
+def looks_technical(msg):
+    m = str(msg or "").lower()
+    return any(k in m for k in _LEAK_PAT)
+
+
+def classify(status, msg="", path=""):
+    """给老代码里的 send_json({"error": ...}) 兜底归类：优先按状态码+关键字映射到唯一错误码。
+    新代码请直接调用指定 code；这里只用于存量接口，避免出现没有 code 的错误返回。"""
+    m = str(msg or "")
+    p = str(path or "")
+    s = int(status or 0)
+    if s == 401:
+        if "登录" in m or "need_login" in m:
+            return "SH-AUTH-005" if "需要登录" in m or "登录" in m else "SH-AUTH-001"
+        if "密码" in m or "账号" in m or "用户名" in m:
+            return "SH-AUTH-002"
+        return "SH-AUTH-001"
+    if s == 403:
+        if "管理员" in m:
+            return "SH-AUTH-003"
+        if "访客" in m:
+            return "SH-AUTH-004"
+        if "origin" in m.lower() or "来源" in m:
+            return "SH-ORIGIN-001"
+        if "csrf" in m.lower() or "校验" in m and "页" in m:
+            return "SH-CSRF-001"
+        if "本机" in m:
+            return "SH-LAN-006"
+        if "同源" in m or "跨站" in m:
+            return "SH-ORIGIN-002"
+        if "局域网" in m or "私网" in m or "wifi" in m.lower() or "wi-fi" in m.lower():
+            return "SH-LAN-001"
+        if "二维码" in m or "扫码" in m or "token" in m.lower() or "配对" in m:
+            return "SH-LAN-004"
+        return "SH-LAN-001"
+    if s == 404:
+        if "/api/book/" in p or "书籍" in m or "书不存在" in m:
+            return "SH-BOOK-001"
+        return "SH-IO-001"
+    if s == 413:
+        if "离线" in p or "offline" in p:
+            return "SH-OFFLINE-013"
+        if "上传" in p or "upload" in p:
+            return "SH-UPLOAD-001"
+        return "SH-VALIDATION-004"
+    if s == 415:
+        return "SH-CSRF-002"
+    if s == 429:
+        return "SH-RATE-001"
+    if s == 405:
+        return "SH-SYSTEM-002"
+    if s == 507:
+        return "SH-STORAGE-001"
+    if s == 503:
+        return "SH-SYSTEM-003"
+    if s == 409:
+        if "整理" in m or "扫描" in m:
+            return "SH-TASK-001"
+        return "SH-BOOK-006"
+    if s == 400:
+        if "json" in m.lower() or "格式" in m or "内容看不懂" in m:
+            return "SH-VALIDATION-001"
+        if "content-length" in m.lower():
+            return "SH-VALIDATION-002"
+        if "损坏" in m or "残缺" in m:
+            return "SH-BOOK-003"
+        if "不支持" in m or "格式" in m or "越界" in m:
+            return "SH-BOOK-002"
+        if "备份" in m:
+            return "SH-STORAGE-002"
+        if "路径" in m or "穿越" in m:
+            return "SH-IO-002"
+        return "SH-VALIDATION-003"
+    return "SH-SYSTEM-001"
+
+
+def to_payload(code, rid=None, **extra):
+    e = _BY_CODE.get(code) or _BY_CODE["SH-SYSTEM-001"]
+    out = {"error": e["message"], "message": e["message"], "code": e["code"]}
+    if rid:
+        out["rid"] = rid
+    out.update(extra)
+    return out
+
+
+def public_catalog():
+    """给前端/文档用的精简目录（不含内部实现细节超出 dev 文案）。"""
+    return [{"code": x["code"], "http": x["http"], "dev": x["dev"], "message": x["message"],
+             "action": x["action"], "retryable": x["retryable"]} for x in C]

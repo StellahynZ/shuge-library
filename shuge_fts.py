@@ -17,7 +17,25 @@ _LOCK = threading.Lock()
 _STOP = False
 
 
-def ensure_tables(conn):
+def ensure_tables(conn=None):
+    own = conn is None
+    if own:
+        conn = _get_conn()
+    try:
+        _ensure_tables(conn)
+    finally:
+        if own:
+            try:
+                conn.close()
+            except Exception:
+                pass
+
+
+def _ensure_tables(conn):
+    try:
+        conn.execute("PRAGMA journal_mode=WAL")
+    except Exception:
+        pass
     conn.executescript(
         """
         CREATE TABLE IF NOT EXISTS fts_state (
@@ -45,8 +63,60 @@ def ensure_tables(conn):
     conn.commit()
 
 
+def _fts_path():
+    return getattr(CORE, "FTS_DB_PATH", os.path.join(os.path.dirname(getattr(CORE, "DB_PATH", "library.db")), "fulltext.db"))
+
+
 def _get_conn():
-    return CORE.db()
+    """全文索引独立库：不跟书库主库抢锁，删掉/重建都不影响进度、标签、备份体积。"""
+    conn = sqlite3.connect(_fts_path(), timeout=30)
+    conn.row_factory = sqlite3.Row
+    try:
+        # 注意：不在每次连接时设 journal_mode=WAL（切档要独占锁，后台建索引时会互相 database is locked）
+        conn.execute("PRAGMA busy_timeout=15000")
+        conn.execute("PRAGMA synchronous=NORMAL")
+    except Exception:
+        pass
+    return conn
+
+
+def db_size():
+    total = 0
+    base = _fts_path()
+    for suffix in ("", "-wal", "-shm"):
+        try:
+            if os.path.isfile(base + suffix):
+                total += os.path.getsize(base + suffix)
+        except OSError:
+            pass
+    return total
+
+
+def count_indexed():
+    try:
+        conn = _get_conn()
+        try:
+            return conn.execute("SELECT COUNT(*) AS c FROM fts_state").fetchone()["c"]
+        finally:
+            conn.close()
+    except Exception:
+        return 0
+
+
+def state_map():
+    """返回 {book_id: (mtime, size)}，并在 "__count__" 放已索引数量，供状态接口跨库比对。"""
+    out = {"__count__": 0}
+    try:
+        conn = _get_conn()
+        try:
+            for r in conn.execute("SELECT book_id, mtime, size FROM fts_state").fetchall():
+                out[r["book_id"]] = (r["mtime"] or 0, r["size"] or 0)
+            out["__count__"] = max(0, len(out) - 1)
+        finally:
+            conn.close()
+    except Exception:
+        pass
+    return out
 
 
 def invalidate_book(bid):
@@ -62,15 +132,50 @@ def invalidate_book(bid):
         pass
 
 
+_VAC_LOCK = threading.Lock()
+
+
+def _vacuum_bg():
+    """清空后后台收缩文件，避免“一键释放”把请求卡几十秒。与建索引互斥，避免 database is locked。"""
+    with _VAC_LOCK:
+        if FTS.get("running"):
+            return  # 正在建索引时不收缩，避免抢锁；下次清空再释放
+        try:
+            conn = _get_conn()
+            try:
+                conn.execute("VACUUM")
+                conn.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+            except Exception:
+                pass
+            finally:
+                conn.close()
+        except Exception:
+            pass
+
+
 def clear_index():
     try:
+        # 如果正在建索引，先让它停下来，避免清空和写入互相抢锁
+        if FTS.get("running"):
+            stop()
+            for _ in range(100):
+                if not FTS.get("running"):
+                    break
+                time.sleep(0.05)
         conn = _get_conn()
         try:
             conn.execute("DELETE FROM fulltext_fts")
             conn.execute("DELETE FROM fts_state")
             conn.commit()
+            try:
+                conn.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+            except Exception:
+                pass
+            FTS["indexed_books"] = 0
         finally:
             conn.close()
+        import threading as _th
+        _th.Thread(target=_vacuum_bg, daemon=True).start()
         return True
     except Exception:
         return False
@@ -130,34 +235,60 @@ def _extract_chapters(book):
     return out
 
 
-def _index_one(conn, book, force=False):
+def _index_one(conn, book, force=False, chunk=8):
+    """按章分批提交，每批让出一点 CPU/IO 给前台请求，并可在章与章之间响应取消。"""
     st = conn.execute("SELECT mtime, size FROM fts_state WHERE book_id=?", (book["id"],)).fetchone()
     if st and not force and abs((st["mtime"] or 0) - (book["mtime"] or 0)) < 1.0 and st["size"] == book["size"]:
         return 0
     chapters = _extract_chapters(book)
     conn.execute("DELETE FROM fulltext_fts WHERE book_id=?", (book["id"],))
+    conn.commit()
     n = 0
+    pending = 0
+    aborted = False
     for (ci, title, text) in chapters:
+        if _STOP:
+            aborted = True
+            break
         if not text.strip():
             continue
         conn.execute("INSERT INTO fulltext_fts (book_id, chapter, ctitle, text) VALUES (?,?,?,?)",
                      (book["id"], ci, title or "", text))
         n += 1
+        pending += 1
+        if pending >= chunk:
+            conn.commit()
+            pending = 0
+            time.sleep(0.002)
+    if aborted:
+        conn.rollback()
+        return 0
     conn.execute("INSERT OR REPLACE INTO fts_state (book_id, mtime, size, chapters, indexed_at) VALUES (?,?,?,?,?)",
                  (book["id"], book["mtime"] or 0, book["size"] or 0, n, time.time()))
+    conn.commit()
     return n
 
 
 def _worker(force=False):
     conn = None
+    mconn = None
     try:
+        # 如果后台正在收缩空索引，先等它做完（最多 90 秒）
+        _VAC_LOCK.acquire(timeout=90)
         conn = _get_conn()
+        ensure_tables(conn)
+        mconn = CORE.db()
         _ex = list(getattr(CORE, "FTS_EXTS", ("epub", "txt")))
         _ph = ",".join("?" for _ in _ex)
-        rows = conn.execute(
+        rows = mconn.execute(
             "SELECT id, relpath, name, ext, size, mtime, kind FROM books "
             "WHERE COALESCE(missing,0)=0 AND kind='book' AND ext IN (%s) ORDER BY added DESC" % _ph, tuple(_ex)).fetchall()
         books = [dict(r) for r in rows]
+        try:
+            mconn.close()
+        except Exception:
+            pass
+        mconn = None
         indexed = set(r["book_id"] for r in conn.execute("SELECT book_id FROM fts_state").fetchall())
         pending = []
         for b in books:
@@ -180,7 +311,6 @@ def _worker(force=False):
             FTS["current"] = b["name"]
             try:
                 _index_one(conn, b, force=force)
-                conn.commit()
             except Exception as e:
                 try:
                     conn.rollback()
@@ -188,7 +318,7 @@ def _worker(force=False):
                     pass
                 FTS["error"] = (str(e)[:120])
             FTS["done"] += 1
-            time.sleep(0.01)
+            time.sleep(0.03)
         FTS["indexed_books"] = conn.execute("SELECT COUNT(*) AS c FROM fts_state").fetchone()["c"]
         FTS["phase"] = "完成"
     except Exception as e:
@@ -198,11 +328,17 @@ def _worker(force=False):
         FTS["running"] = False
         FTS["finished"] = time.time()
         FTS["current"] = ""
-        if conn is not None:
-            try:
-                conn.close()
-            except Exception:
-                pass
+        try:
+            if _VAC_LOCK.locked():
+                _VAC_LOCK.release()
+        except Exception:
+            pass
+        for _c in (conn, mconn):
+            if _c is not None:
+                try:
+                    _c.close()
+                except Exception:
+                    pass
 
 
 def start_index(force=False):
