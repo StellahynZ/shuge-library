@@ -2390,7 +2390,16 @@ function cmdkStaticList() {
     { kind: 'act', icon: '⚙', label: '打开设置 / 局域网 / 备份', hint: '', keywords: '设置 局域网 备份 扫码 settings lan backup', run: openSettings },
     { kind: 'act', icon: '↻', label: '重新整理书库', hint: '', keywords: '扫描 整理 刷新 rescan scan', run: doScan },
     { kind: 'act', icon: '↑', label: '上传书籍', hint: '', keywords: '上传 导入 upload import', feat: 'upload', run: pickUpload },
-    N('前往：书架', 'Alt+1', 'shelf'),
+    { kind: 'act', icon: '▧', label: '阅读壁纸：选择本机图片', hint: '本机图片', keywords: '壁纸 wallpaper 背景 换壁纸 图片 壁纸设置', feat: 'reader_wallpaper', run: () => { const f = $('#r-wp-file'); if (f) { f.value = ''; f.click(); } } },
+  { kind: 'act', icon: '▧', label: '阅读壁纸：恢复默认', hint: '', keywords: '壁纸 wallpaper 背景 恢复 默认 清除', feat: 'reader_wallpaper', run: () => { resetWallpaper(); } },
+  { kind: 'act', icon: '⚙', label: '打开阅读设置', hint: '字号 / 版心', keywords: '阅读设置 字号 字体 行距 版心 排版 reading settings', when: () => R.open, run: () => { const st = $('#r-set'); if (st) { st.classList.add('open'); buildSettingsPanel(); } } },
+  { kind: 'act', icon: '☰', label: '打开目录', hint: '', keywords: '目录 章节 toc', when: () => R.open, run: () => { const b = $('#r-toc-btn'); if (b) b.click(); } },
+  { kind: 'act', icon: '▷', label: '朗读 / 暂停（TTS）', hint: '', keywords: '朗读 tts 语音 播放 read aloud', feat: 'reader_tts', when: () => R.open, run: () => { if (SC.featureOn('reader_tts')) toggleTts(); } },
+  { kind: 'act', icon: '✎', label: '打开批注 / 笔记面板', hint: '', keywords: '批注 笔记 高亮 annotation notes', feat: 'reader_annot', when: () => R.open, run: () => { const pn = $('#r-panel'); if (pn) { pn.classList.add('open'); switchPanelTab('ann'); } } },
+  { kind: 'act', icon: '⌑', label: '添加书签', hint: '', keywords: '书签 bookmark', feat: 'reader_bookmark', when: () => R.open, run: () => { if (SC.featureOn('reader_bookmark')) addBookmark(); } },
+  { kind: 'act', icon: '⌕', label: '书内搜索', hint: '', keywords: '搜索 查找 书内 search', feat: 'reader_search', when: () => R.open, run: () => { if (SC.featureOn('reader_search')) openSearchPanel(); } },
+  { kind: 'act', icon: '↕', label: '切换 PDF 文本重排', hint: '', keywords: 'pdf 重排 reflow 排版', feat: 'reader_reflow', when: () => R.open && R.kind === 'pdf', run: () => { if (SC.featureOn('reader_reflow')) pdfAction('reflow'); } },
+  N('前往：书架', 'Alt+1', 'shelf'),
     N('前往：在读', 'Alt+2', 'reading'),
     N('前往：收藏', 'Alt+3', 'fav'),
     N('前往：批注笔记', 'Alt+4', 'notes', 'sidebar_notes'),
@@ -2400,7 +2409,7 @@ function cmdkStaticList() {
     N('前往：整理中心', 'Alt+8', 'curate', 'organizer'),
     N('前往：压缩包', 'Alt+9', 'archives', 'sidebar_archives'),
   ];
-  return list.filter(c => !c.feat || SC.featureOn(c.feat));
+  return list.filter(c => (!c.feat || SC.featureOn(c.feat)) && (!c.when || c.when()));
 }
 function cmdkBookItem(b) {
   return { kind: 'book', icon: '▸', label: '打开《' + (b.title || b.name) + '》', hint: (b.author || (b.ext || '').toUpperCase()), run: () => openReader(b.id) };
@@ -2439,7 +2448,7 @@ function closeCmdk() {
 function openCmdk() {
   if (!SC.featureOn('quick_cmd')) return;
   if (S.cmdkOpen) { closeCmdk(); return; }
-  if (R.open || document.body.classList.contains('setup-mode')) return;
+  if (document.body.classList.contains('setup-mode')) return;
   if ($('#modal').classList.contains('on') || $('#editor').classList.contains('on')) return;
   const el = $('#cmdk'); if (!el) return;
   S.cmdkPrevFocus = document.activeElement; S.cmdkOpen = true; S.cmdkIndex = 0;
