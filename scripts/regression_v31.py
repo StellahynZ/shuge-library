@@ -103,6 +103,11 @@ async def browser_checks():
         await wait_app(pg)
         ok("桌面首屏无 JS 报错", not perr, perr[:3])
 
+        async def open_features():
+            if not await pg.evaluate("() => document.querySelector('#modal').classList.contains('on')"):
+                await pg.click("#btn-settings"); await pg.wait_for_timeout(300)
+            await pg.click('[data-scnav="features"]'); await pg.wait_for_timeout(150)
+
         # ---- 设置中心可打开 ----
         await pg.click("#btn-settings")
         await pg.wait_for_timeout(400)
@@ -110,6 +115,20 @@ async def browser_checks():
         navs = await pg.eval_on_selector_all("#sc-nav .sc-nav-item", "els => els.map(e => e.textContent.trim())")
         for t in ["阅读", "书架与界面", "书库与备份", "局域网与共享", "本机豆包", "功能开关"]:
             ok("导航含「%s」" % t, any(t in n for n in navs), navs)
+        vis_groups = await pg.eval_on_selector_all("#sc-groups .sc-group", "els => els.filter(e => getComputedStyle(e).display !== 'none').map(e => e.dataset.group)")
+        ok("设置中心一次只显示一个分类", vis_groups == ["reading"], vis_groups)
+        await pg.click('[data-scnav="shelf"]'); await pg.wait_for_timeout(120)
+        vis_groups2 = await pg.eval_on_selector_all("#sc-groups .sc-group", "els => els.filter(e => getComputedStyle(e).display !== 'none').map(e => e.dataset.group)")
+        ok("点击左侧分类直接切换页面", vis_groups2 == ["shelf"], vis_groups2)
+        await pg.click('[data-scnav="reading"]'); await pg.wait_for_timeout(120)
+        sizes = await pg.evaluate("""() => {
+          const nav = document.querySelector('#sc-nav .sc-nav-item').getBoundingClientRect();
+          const tb = Math.min(...[...document.querySelectorAll('.sc-tb-btns button')].map(b => b.getBoundingClientRect().height));
+          const sw = [...document.querySelectorAll('.sc-item[data-key="th"] .opt button.swatch')].map(b => b.getBoundingClientRect().width);
+          const tog = document.querySelector('.sc-toggle').getBoundingClientRect();
+          return {nav: nav.height, tb: tb, sw: sw.length ? Math.min(...sw) : 0, togW: tog.width, togH: tog.height};
+        }""")
+        ok("设置页主要按钮触控尺寸足够", sizes["nav"] >= 44 and sizes["tb"] >= 40 and sizes["sw"] >= 32 and sizes["togW"] >= 44, sizes)
 
         # ---- 搜索：中文 / 英文关键词 ----
         await pg.fill("#sc-search", "字号")
@@ -124,8 +143,22 @@ async def browser_checks():
         await pg.wait_for_timeout(120)
         vis3 = await pg.eval_on_selector_all("#sc-groups .sc-item", "els => els.filter(e => e.style.display !== 'none').map(e => (e.dataset.key || e.dataset.feat))")
         ok("英文关键词 font 命中字体项", "ff" in vis3, vis3)
-        await pg.fill("#sc-search", "")
-        await pg.wait_for_timeout(120)
+        await pg.fill("#sc-search", "备份")
+        await pg.wait_for_timeout(150)
+        sr = await pg.evaluate("""() => {
+          const visLegacy = [...document.querySelectorAll('.sc-legacy')].filter(e => getComputedStyle(e).display !== 'none' && e.closest('.sc-group') && getComputedStyle(e.closest('.sc-group')).display !== 'none').map(e => e.closest('.sc-group').dataset.group);
+          const sid = document.querySelector('#sc-groups .sc-group[data-group="library"] .sc-item[data-key="backupWhen"]');
+          return {meta: (document.querySelector('#sc-search-count') || {}).textContent || '', legacy: visLegacy, backupItem: !!sid && sid.style.display !== 'none'};
+        }""")
+        ok("搜索「备份」覆盖设置项与后端备份区块", "找到" in sr["meta"] and "library" in sr["legacy"] and sr["backupItem"], sr)
+        await pg.fill("#sc-search", "不存在xyz")
+        await pg.wait_for_timeout(150)
+        empty = await pg.evaluate("() => !document.querySelector('#sc-empty').hidden && getComputedStyle(document.querySelector('#sc-empty')).display !== 'none'")
+        ok("搜索无结果显示空态", empty)
+        await pg.click('#sc-empty-clear'); await pg.wait_for_timeout(150)
+        cleared = await pg.evaluate("() => document.querySelector('#sc-search').value === '' && document.querySelector('#sc-search-meta').hidden && document.querySelector('#sc-empty').hidden")
+        ok("清除搜索后回到当前分类", cleared)
+        ok("清除搜索后默认显示阅读分类", await pg.eval_on_selector_all("#sc-groups .sc-group", "els => els.filter(e => getComputedStyle(e).display !== 'none').map(e => e.dataset.group)") == ["reading"])
 
         # ---- 已修改标记：改一个阅读项后出现，恢复默认后消失 ----
         await pg.eval_on_selector_all('.sc-group[data-group="reading"] [data-scctl="seg"]', "els => els")
@@ -193,6 +226,7 @@ async def browser_checks():
         await pg.evaluate("() => SC.set('shelf','theme','dark')")
 
         # ---- 功能开关：关侧栏笔记，立即隐藏；刷新保持；重开恢复 ----
+        await open_features()
         await pg.eval_on_selector_all('[data-scfeat="sidebar_notes"]', "els => els.length")
         await pg.click('[data-scfeat="sidebar_notes"]')
         await pg.wait_for_timeout(150)
@@ -210,7 +244,7 @@ async def browser_checks():
         ok("命令面板不含笔记入口", not any("批注笔记" in (x or "") for x in cmdk_items), cmdk_items[:6])
         await pg.evaluate("() => closeCmdk()")
         # 重开
-        await pg.click("#btn-settings"); await pg.wait_for_timeout(300)
+        await open_features()
         await pg.click('[data-scfeat="sidebar_notes"]')
         await pg.wait_for_timeout(150)
         ok("重开后笔记入口恢复", await pg.evaluate("() => !document.body.classList.contains('fo-sidebar_notes')") and
@@ -336,7 +370,7 @@ async def browser_checks():
             await pg.evaluate("() => closeReader()")
 
         # ---- 功能开关：阅读器 TTS 按钮隐藏不占位、不误触 ----
-        await pg.click("#btn-settings"); await pg.wait_for_timeout(300)
+        await open_features()
         await pg.click('[data-scfeat="reader_tts"]')
         await pg.wait_for_timeout(150)
         if BOOK_ID:
@@ -349,7 +383,7 @@ async def browser_checks():
             await pg.wait_for_timeout(150)
             ok("隐藏按钮点击不触发朗读", await pg.evaluate("() => R.tts.active === false"))
             await pg.evaluate("() => closeReader()")
-        await pg.click("#btn-settings"); await pg.wait_for_timeout(300)
+        await open_features()
         await pg.click('[data-scfeat="reader_tts"]')
         await pg.wait_for_timeout(150)
 

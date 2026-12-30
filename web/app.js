@@ -54,21 +54,21 @@
       { key: 'wpDim', label: '壁纸暗化', desc: '阅读壁纸压暗程度（0.15–0.8）', keywords: 'wallpaper dim 壁纸 暗化 压暗', type: 'slider', min: 0.15, max: 0.8, step: 0.05, def: 0.45, advanced: true, clean: function (v) { return Math.round(num(v, 0.45, 0.15, 0.8) * 100) / 100; } },
       { key: 'wpBlur', label: '壁纸模糊强度', desc: '阅读壁纸高斯模糊强度（0–12 px）', keywords: 'wallpaper blur 壁纸 模糊', type: 'slider', min: 0, max: 12, step: 1, def: 0, advanced: true, clean: function (v) { return int(v, 0, 0, 12); } },
       { key: 'autoHideChrome', label: '工具栏自动显隐', desc: '阅读时轻点正文隐藏工具栏，再点恢复', keywords: 'auto hide toolbar chrome 工具栏 自动 显隐 隐藏', type: 'toggle', def: true, clean: function (v) { return bool(v, true); } },
-      { key: 'autoMarkReading', label: '打开书自动标在读', desc: '打开一本书时自动把状态标为在读', keywords: 'auto mark reading 在读 自动 标记', type: 'toggle', def: true, clean: function (v) { return bool(v, true); } },
-      { key: 'autoMarkDone', label: '读完自动标已读', desc: '进度到末尾时自动标为已读', keywords: 'auto mark done 已读 读完 自动', type: 'toggle', def: true, clean: function (v) { return bool(v, true); } },
+      { key: 'autoMarkReading', label: '打开书自动标在读', desc: '打开一本书时自动把状态标为在读', keywords: 'auto mark reading 在读 自动 标记', type: 'toggle', def: true, advanced: true, clean: function (v) { return bool(v, true); } },
+      { key: 'autoMarkDone', label: '读完自动标已读', desc: '进度到末尾时自动标为已读', keywords: 'auto mark done 已读 读完 自动', type: 'toggle', def: true, advanced: true, clean: function (v) { return bool(v, true); } },
       { key: 'swipe', label: '翻章防误触灵敏度', desc: '低：更容易翻章；高：更不容易误触（不弱于默认安全阈值）', keywords: 'swipe sensitivity touch 翻章 滑动 误触 灵敏度', type: 'seg', options: [['low', '低'], ['mid', '中'], ['high', '高']], def: 'mid', clean: function (v) { return str(v, 'mid', ['low', 'mid', 'high']); } }
     ],
     shelf: [
       { key: 'layout', label: '书架视图', desc: '封面墙网格或列表行', keywords: 'layout grid list 视图 网格 列表 封面墙', type: 'seg', options: [['grid', '网格'], ['list', '列表']], def: 'grid', clean: function (v) { return str(v, 'grid', ['grid', 'list']); } },
       { key: 'cardSize', label: '卡片尺寸', desc: '书架卡片封面大小', keywords: 'card size cover 卡片 尺寸 封面 大小', type: 'seg', options: [['small', '小'], ['normal', '标准'], ['large', '大']], def: 'normal', clean: function (v) { return str(v, 'normal', ['small', 'normal', 'large']); } },
       { key: 'density', label: '卡片密度', desc: '卡片之间的疏密程度', keywords: 'density compact loose 密度 紧凑 疏松', type: 'seg', options: [['compact', '紧凑'], ['normal', '标准'], ['loose', '疏松']], def: 'normal', clean: function (v) { return str(v, 'normal', ['compact', 'normal', 'loose']); } },
-      { key: 'pageSize', label: '每页数量', desc: '书架一次加载显示的册数（60 / 100 / 200）', keywords: 'page size limit per page 每页 数量 加载', type: 'select', options: [['60', '60 本'], ['100', '100 本'], ['200', '200 本']], def: 60, clean: function (v) { return int(v, 60, 60, 200); } },
+      { key: 'pageSize', label: '每页数量', desc: '书架一次加载显示的册数（60 / 100 / 200）', keywords: 'page size limit per page 每页 数量 加载', type: 'select', options: [['60', '60 本'], ['100', '100 本'], ['200', '200 本']], def: 60, advanced: true, clean: function (v) { return int(v, 60, 60, 200); } },
       { key: 'sort', label: '默认排序', desc: '书架默认按什么排序', keywords: 'sort order 默认排序 最近 书名 大小 进度', type: 'select', options: [['recent', '最近阅读'], ['added', '最近入库'], ['title', '书名'], ['size', '大小'], ['progress', '进度'], ['author', '作者'], ['words', '字数']], def: 'recent', clean: function (v) { return str(v, 'recent', ['recent', 'added', 'title', 'size', 'progress', 'author', 'words']); } },
-      { key: 'view', label: '启动默认视图', desc: '打开星流书阁时进入的页面', keywords: 'default view home startup 启动 默认 页面 视图', type: 'select', options: [['shelf', '书架'], ['reading', '在读'], ['fav', '收藏'], ['notes', '批注笔记']], def: 'shelf', clean: function (v) { return str(v, 'shelf', ['shelf', 'reading', 'fav', 'notes']); } },
-      { key: 'rememberPos', label: '记住上次位置', desc: '返回书架时恢复上次滚动位置', keywords: 'remember scroll position 记住 位置 滚动', type: 'toggle', def: true, clean: function (v) { return bool(v, true); } },
+      { key: 'view', label: '启动默认视图', desc: '打开星流书阁时进入的页面', keywords: 'default view home startup 启动 默认 页面 视图', type: 'select', options: [['shelf', '书架'], ['reading', '在读'], ['fav', '收藏'], ['notes', '批注笔记']], def: 'shelf', advanced: true, clean: function (v) { return str(v, 'shelf', ['shelf', 'reading', 'fav', 'notes']); } },
+      { key: 'rememberPos', label: '记住上次位置', desc: '返回书架时恢复上次滚动位置', keywords: 'remember scroll position 记住 位置 滚动', type: 'toggle', def: true, advanced: true, clean: function (v) { return bool(v, true); } },
       { key: 'continueCard', label: '继续阅读卡片', desc: '书架顶部显示「继续阅读」横条', keywords: 'continue reading card 继续阅读 卡片 横条', type: 'toggle', def: true, clean: function (v) { return bool(v, true); } },
       { key: 'showAuthor', label: '显示作者', desc: '卡片上显示作者名', keywords: 'show author 作者 显示', type: 'toggle', def: true, clean: function (v) { return bool(v, true); } },
-      { key: 'showSeries', label: '显示系列', desc: '卡片上显示所属系列', keywords: 'show series 系列 显示', type: 'toggle', def: true, clean: function (v) { return bool(v, true); } },
+      { key: 'showSeries', label: '显示系列', desc: '卡片上显示所属系列', keywords: 'show series 系列 显示', type: 'toggle', def: true, advanced: true, clean: function (v) { return bool(v, true); } },
       { key: 'showProgress', label: '显示进度', desc: '卡片上显示阅读进度', keywords: 'show progress 进度 显示', type: 'toggle', def: true, clean: function (v) { return bool(v, true); } },
       { key: 'showTags', label: '显示标签', desc: '卡片上显示标签', keywords: 'show tags 标签 显示', type: 'toggle', def: false, advanced: true, clean: function (v) { return bool(v, false); } },
       { key: 'zoom', label: '界面缩放', desc: '整体界面大小（90%–120%）', keywords: 'zoom scale font size 缩放 界面 大小', type: 'slider', min: 90, max: 120, step: 5, def: 100, clean: function (v) { return int(v, 100, 90, 120); } },
@@ -2770,9 +2770,8 @@ function featItemHtml(f) {
 }
 function featureSectionHtml() {
   let h = '<section class="sc-group" data-group="features">' +
-    '<header class="sc-group-h"><b>功能开关</b>' +
-    '<button type="button" class="btn ghost" id="sc-feat-on">全部开启</button></header>' +
-    '<div class="v2-msg" style="margin:0 0 10px">默认全开；关闭后对应入口、按钮、快捷键与选菜单项立即隐藏，数据保留不删。核心阅读、书库基础管理、备份恢复与安全能力不可关闭。</div>';
+    '<header class="sc-group-h"><div class="sc-gh-main"><b>功能开关</b><div class="sc-gh-desc">' + esc(SC_GROUP_DESCS.features) + '</div></div>' +
+    '<div class="sc-gh-right"><span class="sc-gmod" data-gmod="features"></span><button type="button" class="btn ghost" id="sc-feat-on">全部开启</button></div></header>';
   SC.FEATURE_SECS.forEach(sec => {
     const items = SC.FEATURES.filter(f => f.sec === sec);
     if (!items.length) return;
@@ -2780,47 +2779,85 @@ function featureSectionHtml() {
   });
   return h + '</section>';
 }
+const SC_GROUP_DESCS = {
+  reading: '字体、排版、主题与翻页手感',
+  shelf: '书架外观、卡片密度、缩放与动效',
+  library: '入库、扫描、全文索引与备份',
+  network: '局域网共享、手机接入与账号',
+  assistant: '本机豆包自动化、令牌与审计',
+  features: '按需关闭不常用的模块；关闭后入口、按钮、快捷键与菜单一起隐藏，数据保留不删。核心阅读、书库管理、备份与安全能力不可关闭'
+};
+const SC_LEGACY_HAY = {
+  library: '全文索引 重建 释放 缓存 清理 回收站 备份 恢复 快照 自动备份',
+  network: '局域网 共享 手机 二维码 端口 登录 用户 管理员 访客 公网',
+  assistant: '豆包 自动化 令牌 审计 日志 用户管理 写操作 只读 运行日志'
+};
+function curScGroup() {
+  const g = S.scGroup || 'reading';
+  return (SC.GROUPS.indexOf(g) >= 0 || g === 'features') ? g : 'reading';
+}
 function renderSettingsCenter() {
   const groups = SC.search('');
+  const active = curScGroup();
   let body = '';
   groups.forEach(g => {
     const basics = g.items.filter(x => !x.advanced);
     const adv = g.items.filter(x => x.advanced);
+    const desc = SC_GROUP_DESCS[g.group] || '';
     body += '<section class="sc-group" data-group="' + g.group + '">' +
-      '<header class="sc-group-h"><b>' + esc(SC.GROUP_TITLES[g.group]) + '</b>' +
-      '<button type="button" class="btn ghost sc-grp-reset" data-group="' + g.group + '">恢复默认</button></header>' +
+      '<header class="sc-group-h"><div class="sc-gh-main"><b>' + esc(SC.GROUP_TITLES[g.group]) + '</b>' +
+      (desc ? '<div class="sc-gh-desc">' + esc(desc) + '</div>' : '') + '</div>' +
+      '<div class="sc-gh-right"><span class="sc-gmod" data-gmod="' + g.group + '"></span>' +
+      '<button type="button" class="btn ghost sc-grp-reset" data-group="' + g.group + '">恢复默认</button></div></header>' +
       '<div class="sc-items">' + basics.map(f => scItemHtml(g.group, f)).join('') + '</div>' +
       (adv.length ? '<details class="sc-more"><summary>更多选项</summary><div class="sc-items">' + adv.map(f => scItemHtml(g.group, f)).join('') + '</div></details>' : '') +
       scLegacyHtml(g.group) + '</section>';
   });
   body += featureSectionHtml();
-  const navItems = SC.GROUPS.map(g => '<button type="button" class="sc-nav-item" data-scnav="' + g + '">' + esc(SC.GROUP_TITLES[g]) + '</button>').join('') +
-    '<button type="button" class="sc-nav-item" data-scnav="features">功能开关</button>';
+  const navItems = SC.GROUPS.map(g => '<button type="button" class="sc-nav-item' + (g === active ? ' on' : '') + '" data-scnav="' + g + '"><span class="sc-nav-label">' + esc(SC.GROUP_TITLES[g]) + '</span><span class="sc-nav-count" data-navcount="' + g + '"></span></button>').join('') +
+    '<button type="button" class="sc-nav-item' + (active === 'features' ? ' on' : '') + '" data-scnav="features"><span class="sc-nav-label">功能开关</span><span class="sc-nav-count" data-navcount="features"></span></button>';
   const html =
-    '<div class="sc-wrap"><nav class="sc-nav" id="sc-nav">' + navItems +
-    '</nav><div class="sc-body">' +
-      '<div class="sc-toolbar"><input id="sc-search" placeholder="搜索设置（中文 / English）" autocomplete="off">' +
+    '<div class="sc-head"><b>设置</b><span>改完立即生效 · 只保存在本机</span></div>' +
+    '<div class="sc-wrap"><nav class="sc-nav" id="sc-nav" aria-label="设置分类">' + navItems + '</nav><div class="sc-body">' +
+      '<div class="sc-toolbar"><div class="sc-search-wrap"><input id="sc-search" type="search" placeholder="搜索设置：字号、主题、备份" autocomplete="off" aria-label="搜索设置"><button type="button" class="sc-search-clear" id="sc-search-clear" aria-label="清除搜索" hidden>✕</button></div>' +
       '<span class="sc-tb-btns"><button type="button" class="btn ghost" id="sc-export">导出设置</button>' +
       '<button type="button" class="btn ghost" id="sc-import">导入设置</button>' +
       '<button type="button" class="btn ghost" id="sc-reset-all">全部恢复默认</button></span></div>' +
-      '<div class="sc-groups" id="sc-groups">' + body + '</div>' +
-      '<div class="v2-msg" style="margin-top:14px">星流书阁 ' + esc(S.version || '') + ' · 本地优先 · 完全离线 · 零遥测。所有数据保存在程序 data 文件夹；仅私网地址可访问，公网来源请求返回 403，不主动向外连接。</div>' +
+      '<div class="sc-search-meta" id="sc-search-meta" hidden><span id="sc-search-count"></span><button type="button" class="btn ghost" id="sc-search-clear2">清除搜索</button></div>' +
+      '<div class="sc-groups" id="sc-groups">' + body +
+      '<div class="sc-empty" id="sc-empty" hidden><b>没有找到相关设置</b><span>换个关键词试试，比如“字号”“主题”“备份”</span><button type="button" class="btn ghost" id="sc-empty-clear">清除搜索</button></div></div>' +
+      '<div class="v2-msg sc-foot-note">星流书阁 ' + esc(S.version || '') + ' · 本地优先 · 完全离线 · 零遥测。所有数据保存在程序 data 文件夹；仅私网地址可访问，公网来源请求返回 403，不主动向外连接。</div>' +
     '</div></div>' +
     '<input type="file" id="sc-import-file" accept="application/json,.json" style="display:none">';
   modalCard(html, 'sc-card');
-  // 既有数据加载
   const a = S.auth || {};
   if (a.share_mode && a.user && a.user.role === 'admin') loadUsersIntoModal();
   loadBackupsIntoModal(); loadLanInfoIntoModal(); loadIndexInfoIntoModal();
+  S.scQuery = '';
+  scFilter('');
   refreshScBadges();
 }
 
+function scGroupModCount(group) {
+  if (group === 'features') return SC.FEATURES.filter(f => !SC.featureOn(f.key)).length;
+  return (SC.SCHEMA[group] || []).filter(f => SC.isModified(group, f.key)).length;
+}
 function refreshScBadges() {
   $$('#sc-groups .sc-item').forEach(el => {
     if (el.dataset.feat) return;
     const g = el.dataset.group, k = el.dataset.key;
     const mod = SC.isModified(g, k);
     const b = el.querySelector('.sc-mod'); if (b) b.classList.toggle('off', !mod);
+  });
+  $$('[data-navcount]').forEach(el => {
+    const g = el.dataset.navcount, n = scGroupModCount(g);
+    el.textContent = n ? (g === 'features' ? n + ' 关' : n + ' 改') : '';
+    el.title = n ? (g === 'features' ? '已关闭 ' + n + ' 项' : '已修改 ' + n + ' 项') : '';
+    el.classList.toggle('warn', g === 'features' && n > 0);
+  });
+  $$('[data-gmod]').forEach(el => {
+    const g = el.dataset.gmod, n = scGroupModCount(g);
+    el.textContent = n ? (g === 'features' ? '已关闭 ' + n + ' 项' : '已修改 ' + n + ' 项') : '';
   });
 }
 function scControlClick(ctl) {
@@ -2840,26 +2877,62 @@ function scControlClick(ctl) {
 
 function scFilter(q) {
   q = String(q || '').trim().toLowerCase();
+  S.scQuery = q;
+  const active = curScGroup();
+  let total = 0;
   $$('#sc-groups .sc-group').forEach(grp => {
-    let visible = 0;
+    const g = grp.dataset.group;
+    let hits = 0;
     grp.querySelectorAll('.sc-item').forEach(it => {
       let f = null, hay = '';
       if (it.dataset.feat) {
         f = SC.FEATURES.find(x => x.key === it.dataset.feat);
         hay = f ? (f.label + ' ' + f.desc + ' ' + (f.keywords || '')).toLowerCase() : '';
       } else {
-        const sch = SC.SCHEMA[grp.dataset.group];
+        const sch = SC.SCHEMA[g];
         f = sch ? sch.find(x => x.key === it.dataset.key) : null;
         hay = f ? (f.label + ' ' + f.desc + ' ' + (f.keywords || '')).toLowerCase() : '';
       }
       const show = !q || hay.indexOf(q) >= 0;
       it.style.display = show ? '' : 'none';
-      if (show) visible++;
+      if (show) hits++;
+    });
+    grp.querySelectorAll('.sc-leg-sec').forEach(h => {
+      const box = h.nextElementSibling;
+      const has = !!(box && Array.from(box.querySelectorAll('.sc-item')).some(x => x.style.display !== 'none'));
+      h.style.display = (!q || has) ? '' : 'none';
+    });
+    grp.querySelectorAll('.sc-items').forEach(box => {
+      const has = Array.from(box.children).some(ch => ch.classList.contains('sc-item') && ch.style.display !== 'none');
+      box.style.display = (!q || has) ? '' : 'none';
     });
     const more = grp.querySelector('.sc-more');
-    if (more && q) { more.open = true; more.querySelectorAll('.sc-item').forEach(it => { if (it.style.display !== 'none') visible++; }); }
-    grp.style.display = visible || grp.querySelector('.sc-legacy') ? '' : 'none';
+    if (more) {
+      const advHas = Array.from(more.querySelectorAll('.sc-item')).some(x => x.style.display !== 'none');
+      more.style.display = (!q || advHas) ? '' : 'none';
+      more.open = !!(q && advHas);
+    }
+    const legacy = grp.querySelector('.sc-legacy');
+    if (legacy) {
+      const lh = SC_LEGACY_HAY[g] || '';
+      const legacyHit = !q || lh.indexOf(q) >= 0 || hits > 0;
+      legacy.style.display = legacyHit ? '' : 'none';
+      if (q && legacyHit && hits === 0) hits = 1;
+    }
+    if (q) {
+      grp.style.display = hits ? '' : 'none';
+      if (hits) total += hits;
+    } else {
+      grp.style.display = g === active ? '' : 'none';
+    }
   });
+  const hasQ = !!q;
+  const meta = $('#sc-search-meta'); if (meta) meta.hidden = !hasQ;
+  const cnt = $('#sc-search-count'); if (cnt) cnt.textContent = hasQ ? (total ? '找到 ' + total + ' 项相关设置' : '没有找到相关设置') : '';
+  const empty = $('#sc-empty'); if (empty) empty.hidden = !(hasQ && total === 0);
+  const clr = $('#sc-search-clear'); if (clr) clr.hidden = !hasQ;
+  const clr2 = $('#sc-search-clear2'); if (clr2) clr2.style.display = hasQ ? '' : 'none';
+  $$('#sc-nav .sc-nav-item').forEach(x => x.classList.toggle('on', !hasQ && x.dataset.scnav === active));
 }
 
 async function scExportPrefs() {
@@ -5596,11 +5669,17 @@ function bindStatic() {
     }
     if (e.target.closest('#sc-feat-on')) { SC.resetFeatures(); renderSettingsCenter(); return; }
     // 设置中心导航 / 恢复 / 导入导出 / 控件
+    if (e.target.closest('#sc-search-clear') || e.target.closest('#sc-search-clear2') || e.target.closest('#sc-empty-clear')) {
+      const s = $('#sc-search'); if (s) { s.value = ''; try { s.focus(); } catch (err) {} }
+      scFilter('');
+      return;
+    }
     const scNav = e.target.closest('[data-scnav]');
     if (scNav) {
-      $$('#sc-nav .sc-nav-item').forEach(x => x.classList.toggle('on', x === scNav));
-      const grp = document.querySelector('.sc-group[data-group="' + scNav.dataset.scnav + '"]');
-      if (grp) grp.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      S.scGroup = scNav.dataset.scnav;
+      const s = $('#sc-search'); if (s) s.value = '';
+      const grpBox = $('#sc-groups'); if (grpBox) grpBox.scrollTop = 0;
+      scFilter('');
       return;
     }
     const scReset = e.target.closest('.sc-grp-reset');
