@@ -353,5 +353,7 @@ def estimate_bytes(book, fmt):
     """粗略预估下载大小（生成前展示给用户，避免等待）。"""
     size = int(book.get("size") or 0)
     if fmt == "epub":
+        if (book.get("ext") or "").lower() == "epub":
+            return max(1024, size)  # 原版 EPUB 原样返回，体积就是原文件大小
         return max(60 * 1024, int(size * 0.42) + 24 * 1024)
     return max(120 * 1024, int(size * 1.12) + 70 * 1024)

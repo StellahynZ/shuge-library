@@ -392,7 +392,8 @@ async function reloadBooks(append, token, preBooks) {
   }
   try {
     const query = buildBooksQuery(append, viewAtStart);
-    const d = (append ? null : preBooks) || await api('/api/books?' + query);
+    let d = append ? null : (preBooks ? await preBooks : null);
+    if (!d) d = await api('/api/books?' + query);
     if (seq !== booksSeq || reqToken !== renderToken || S.view !== viewAtStart || S.q) return;
     S.books = append ? S.books.concat(d.items || []) : (d.items || []);
     S.total = d.total || 0;
@@ -540,7 +541,9 @@ function batchBarHtml() {
   return '<div class="batchbar" id="batchbar">' +
     '<span class="cnt">已选 ' + n + ' 本</span>' +
     '<button class="btn ghost" data-batch="selectall">全选本页</button>' +
+    '<button class="btn ghost" data-batch="invert">反选</button>' +
     '<button class="btn ghost" data-batch="clear">清空</button>' +
+    '<input id="batch-tag-in" placeholder="标签名" aria-label="批量标签名" style="width:96px;min-height:36px;padding:5px 8px;font-size:13px;border-radius:8px;border:1px solid var(--line2);background:var(--panel);color:var(--tx)">' +
     '<button class="btn" data-batch="done">设为已读</button>' +
     '<button class="btn" data-batch="reading">设为在读</button>' +
     '<button class="btn" data-batch="fav">收藏</button>' +
@@ -593,21 +596,34 @@ function renderBooks(el) {
 async function batchAction(kind) {
   if (kind === 'quit') { S.batchMode = false; S.selected.clear(); syncSide(); renderBooks($('#view')); return; }
   if (kind === 'selectall') { S.books.forEach(b => S.selected.add(b.id)); renderBooks($('#view')); return; }
+  if (kind === 'invert') { S.books.forEach(b => { if (S.selected.has(b.id)) S.selected.delete(b.id); else S.selected.add(b.id); }); renderBooks($('#view')); return; }
   if (kind === 'clear') { S.selected.clear(); renderBooks($('#view')); return; }
   const ids = Array.from(S.selected);
   if (!ids.length) { toast('请先勾选书籍'); return; }
   if (['done', 'reading', 'fav', 'tagadd', 'tagdel'].includes(kind)) {
-    const body = { ids, op: kind };
-    if (kind === 'done') body.op = 'done';
+    const body = { ids };
+    let undoBody = null, undoMsg = '';
+    if (kind === 'done') { body.op = 'done'; }
     if (kind === 'reading') { body.op = 'status'; body.value = 'reading'; }
-    if (kind === 'fav') body.value = 1;
+    if (kind === 'fav') { body.op = 'fav'; body.value = 1; }
     if (kind === 'tagadd' || kind === 'tagdel') {
-      const t = prompt(kind === 'tagadd' ? '给选中的 ' + ids.length + ' 本书加上标签：' : '从选中的 ' + ids.length + ' 本书去掉标签：', '');
-      if (!t || !t.trim()) return;
-      body.op = kind; body.value = t.trim();
+      const tin = $('#batch-tag-in');
+      const t = tin ? String(tin.value || '').trim().slice(0, 24) : '';
+      if (!t) { toast('先在框里填标签名'); if (tin) tin.focus(); return; }
+      body.op = kind === 'tagadd' ? 'add_tag' : 'remove_tag'; body.value = t;
+      undoBody = { ids: ids, op: kind === 'tagadd' ? 'remove_tag' : 'add_tag', value: t };
+      undoMsg = '撤销';
     }
-    try { const r = await post('/api/batch', body); toast('已更新 ' + (r.updated || 0) + ' 本'); S.selected.clear(); await refreshData(true); }
-    catch (e) { toast('批量操作失败：' + e.message); }
+    try {
+      const r = await post('/api/batch', body);
+      const n = r.updated || 0;
+      if (undoBody) {
+        toast('已' + (kind === 'tagadd' ? '加' : '去') + '标签「' + body.value + '」：' + n + ' 本', { act: undoMsg, fn: async () => {
+          try { await post('/api/batch', undoBody); toast('已撤销'); S.selected.clear(); await refreshData(true); } catch (e2) { errToast(e2, '撤销失败：'); }
+        } });
+      } else { toast('已更新 ' + n + ' 本'); }
+      await refreshData(true);
+    } catch (e) { errToast(e, '批量操作失败：'); }
     return;
   }
   if (kind === 'replace') return openBatchTool('replace');
@@ -1973,6 +1989,9 @@ async function openSettings() {
       '<div class="form-row" style="margin-top:8px"><label>新增用户</label><input id="set-u-name" placeholder="用户名"><input id="set-u-pass" type="password" placeholder="密码（≥4位）"><select id="set-u-role"><option value="user">普通用户</option><option value="guest">访客（只读）</option><option value="admin">管理员</option></select><button class="btn" data-toolact="user-add">添加</button></div>';
   }
   html += '<h4>全文检索</h4><div class="v2-msg">索引 EPUB 与各类文本文档（TXT/MD/FB2/HTML/DOCX/ODT/RTF/UMD/MOBI/AZW3 等）正文，供书架顶部「全文」搜索使用。当前配置：' + (S.config.fulltext ? '已开启（扫描后自动后台索引）' : '已关闭') + '</div><button class="btn" data-toolact="fulltext-toggle">' + (S.config.fulltext ? '关闭自动全文索引' : '开启自动全文索引') + '</button>';
+  html += '<h4>全文索引占用与释放</h4><div class="v2-msg" id="set-idx">正在读取索引占用…</div>' +
+    '<div class="mrow"><button class="btn" data-toolact="fts-rebuild">重建全文索引</button><button class="btn ghost" data-toolact="fts-clear">释放索引空间</button></div>' +
+    '<div class="hint" style="margin:0 0 8px">全文索引单独存放，不占书库备份体积；释放后只是暂时搜不到正文，重新整理书库或点“重建全文索引”会自动恢复。</div>';
   html += '<h4>备份</h4><div class="v2-msg">备份包含：书库数据库（进度/标签/批注/设置/用户）、封面缓存、配置、密码字典。书籍原文件不包含在备份包内。</div>' +
     '<div class="mrow"><button class="btn" data-toolact="backup-create">立即创建完整备份</button>' +
     '<button class="btn ghost" data-toolact="daily-backup-toggle">每天首次启动自动完整备份：' + (S.config.auto_backup_daily ? '已开启（点击关闭）' : '已关闭（点击开启）') + '</button></div>' +
@@ -1986,10 +2005,20 @@ async function openSettings() {
   if (a.share_mode && a.user && a.user.role === 'admin') loadUsersIntoModal();
   loadBackupsIntoModal();
   loadLanInfoIntoModal();
+  loadIndexInfoIntoModal();
 }
 
 function build_lan_info_note(r) {
   return '<div class="hint" style="margin:4px 0 0">手机/平板与电脑连同一个 Wi-Fi 后，在浏览器打开上面的「局域网」地址即可；也可以点下方按钮生成二维码，手机扫码直接接入。完全离线，不经过互联网。若打不开，请在 Windows 防火墙允许「专用网络」访问书阁。</div>';
+}
+function idxFmtSize(n) { n = +n || 0; if (n >= 1073741824) return (n / 1073741824).toFixed(2) + ' GB'; if (n >= 1048576) return (n / 1048576).toFixed(1) + ' MB'; if (n >= 1024) return Math.round(n / 1024) + ' KB'; return n + ' B'; }
+async function loadIndexInfoIntoModal() {
+  const box = $('#set-idx'); if (!box) return;
+  try {
+    const d = await api('/api/fts/status');
+    const running = d.running ? (' · 正在整理 ' + (d.done || 0) + ' / ' + (d.total || 0)) : '';
+    box.innerHTML = '全文索引占用：<b>' + idxFmtSize(d.db_bytes) + '</b>（已索引 ' + (d.indexed_books || 0) + ' 本，待索引 ' + (d.pending_books || 0) + ' 本）<br>书库本身（不含索引）：' + idxFmtSize(d.main_db_bytes) + running;
+  } catch (e) { box.textContent = '暂时读不到索引占用：' + (e.human || e.message); }
 }
 async function loadLanInfoIntoModal() {
   const box = $('#set-lan'); if (!box) return;
@@ -2284,6 +2313,15 @@ async function modalToolAction(act, el) {
       const p = prompt('输入新密码（至少 4 位）：'); if (!p) return;
       const r = await post('/api/users/update', { id: +el.dataset.id, password: p }); if (r.error) return toast(r.error);
       toast('密码已重置'); return;
+    }
+    if (act === 'fts-rebuild') {
+      try { const r = await post('/api/fts/index', { force: false }); toast(r.ok ? '已开始重建全文索引，可继续看书' : '索引正在整理中，请稍候'); loadIndexInfoIntoModal(); } catch (e) { errToast(e); }
+      return;
+    }
+    if (act === 'fts-clear') {
+      if (!confirm('释放后暂时搜不到正文，重新整理书库或重建索引即可恢复。确定释放？')) return;
+      try { await post('/api/fts/clear', {}); toast('已清空全文索引，空间正在后台释放'); setTimeout(loadIndexInfoIntoModal, 1200); } catch (e) { errToast(e); }
+      return;
     }
     if (act === 'fulltext-toggle') {
       const r = await post('/api/config', { fulltext: !S.config.fulltext });
@@ -2884,7 +2922,7 @@ const RFF = {
   kai: '"Kaiti SC","STKaiti","KaiTi","楷体",serif',
 };
 function cleanReaderSettings(v) {
-  const d = { fs: 20, lh: 1.9, w: 720, th: 'paper', ff: 'serif', dp: false, goal: 30, ds: 0.95, ind: 1 };
+  const d = { fs: 20, lh: 1.9, w: 720, th: 'paper', ff: 'serif', dp: false, goal: 30, ds: 0.95, ind: 1, wpOn: false, wpDim: 0.45 };
   if (!v || typeof v !== 'object' || Array.isArray(v)) return d;
   const num = (x, f, lo, hi) => { x = +x; return Number.isFinite(x) ? Math.max(lo, Math.min(hi, x)) : f; };
   d.fs = Math.round(num(v.fs, 20, 14, 32));
@@ -2896,6 +2934,8 @@ function cleanReaderSettings(v) {
   d.goal = Math.round(num(v.goal, 30, 1, 1440));
   d.ds = Math.round(num(v.ds, 0.95, 0.4, 1.8) * 100) / 100;
   d.ind = Math.round(num(v.ind, 1, 0, 1));
+  d.wpOn = !!v.wpOn;
+  d.wpDim = Math.round(num(v.wpDim, 0.45, 0.15, 0.8) * 100) / 100;
   return d;
 }
 const R = {
@@ -2931,6 +2971,17 @@ function applyReaderSettings() {
   rd.style.setProperty('--rds', (R.settings.ds != null ? R.settings.ds : 0.95) + 'em');
   rd.style.setProperty('--rind', (R.settings.ind ? '2em' : '0'));
   const c = $('#r-content'); if (c) c.classList.toggle('dp', !!R.settings.dp && (R.kind === 'epub' || R.kind === 'txt'));
+  // 壁纸：只从本地缓存读取，不联网；未选/已恢复默认时清除
+  if (R.settings.wpOn && R.wpUrl) {
+    rd.classList.add('has-wp');
+    rd.style.setProperty('--rwp', 'url("' + R.wpUrl + '")');
+    rd.style.setProperty('--rwpdim', String(R.settings.wpDim != null ? R.settings.wpDim : 0.45));
+  } else {
+    rd.classList.remove('has-wp');
+    rd.style.removeProperty('--rwp');
+  }
+  const wpv = $('#r-set .wp-prev'); if (wpv) { if (R.settings.wpOn && R.wpUrl) { wpv.classList.add('on'); wpv.style.backgroundImage = 'url("' + R.wpUrl + '")'; } else { wpv.classList.remove('on'); wpv.style.backgroundImage = ''; } }
+  $$('#r-set [data-wpdim]').forEach(x => x.classList.toggle('on', Math.abs(+x.dataset.wpdim - (+R.settings.wpDim || 0.45)) < 0.04));
   const set = $('#r-set');
   if (set) {
     $$('#r-set [data-th]').forEach(x => x.classList.toggle('on', x.dataset.th === R.settings.th));
@@ -2944,6 +2995,92 @@ function applyReaderSettings() {
     const fv = $('#fs-val'); if (fv) fv.textContent = R.settings.fs;
   }
 }
+/* ---------- 阅读壁纸：仅本地压缩保存（IndexedDB），严格校验真实图片格式，拒绝 SVG/HTML ---------- */
+const WP_DB = 'shuge_wallpaper', WP_STORE = 'kv', WP_KEY = 'reader_bg';
+function wpIdb() {
+  return new Promise((resolve, reject) => {
+    try {
+      const rq = indexedDB.open(WP_DB, 1);
+      rq.onupgradeneeded = () => { try { rq.result.createObjectStore(WP_STORE); } catch (e) {} };
+      rq.onsuccess = () => resolve(rq.result);
+      rq.onerror = () => reject(rq.error || new Error('idb'));
+    } catch (e) { reject(e); }
+  });
+}
+async function wpGet() {
+  try {
+    if (!window.indexedDB) return null;
+    const db = await wpIdb();
+    return await new Promise((resolve) => {
+      try {
+        const tx = db.transaction(WP_STORE, 'readonly'); const rq = tx.objectStore(WP_STORE).get(WP_KEY);
+        rq.onsuccess = () => resolve(typeof rq.result === 'string' ? rq.result : null); rq.onerror = () => resolve(null);
+      } catch (e) { resolve(null); }
+    });
+  } catch (e) { return null; }
+}
+async function wpPut(dataUrl) {
+  if (!window.indexedDB) return false;
+  try {
+    const db = await wpIdb();
+    await new Promise((resolve, reject) => {
+      try {
+        const tx = db.transaction(WP_STORE, 'readwrite'); tx.objectStore(WP_STORE).put(dataUrl, WP_KEY);
+        tx.oncomplete = () => resolve(true); tx.onerror = () => reject(tx.error || new Error('idb')); tx.onabort = () => reject(tx.error || new Error('idb'));
+      } catch (e) { reject(e); }
+    });
+    return true;
+  } catch (e) { return false; }
+}
+async function wpDel() { try { if (!window.indexedDB) return; const db = await wpIdb(); await new Promise((resolve) => { try { const tx = db.transaction(WP_STORE, 'readwrite'); tx.objectStore(WP_STORE).delete(WP_KEY); tx.oncomplete = () => resolve(); tx.onerror = () => resolve(); } catch (e) { resolve(); } }); } catch (e) {} }
+async function wpLoad() {
+  if (!R.settings.wpOn) { R.wpUrl = null; return; }
+  const u = await wpGet();
+  R.wpUrl = (typeof u === 'string' && u.startsWith('data:image/') && u.length < 5 * 1024 * 1024) ? u : null;
+  if (!R.wpUrl) { R.settings.wpOn = false; }
+}
+function magicImageKind(u8) {
+  if (u8.length >= 3 && u8[0] === 0xFF && u8[1] === 0xD8 && u8[2] === 0xFF) return 'image/jpeg';
+  if (u8.length >= 8 && u8[0] === 0x89 && u8[1] === 0x50 && u8[2] === 0x4E && u8[3] === 0x47 && u8[4] === 0x0D && u8[5] === 0x0A && u8[6] === 0x1A && u8[7] === 0x0A) return 'image/png';
+  if (u8.length >= 6 && u8[0] === 0x47 && u8[1] === 0x49 && u8[2] === 0x46 && u8[3] === 0x38 && (u8[4] === 0x37 || u8[4] === 0x39) && u8[5] === 0x61) return 'image/gif';
+  if (u8.length >= 12 && u8[0] === 0x52 && u8[1] === 0x49 && u8[2] === 0x46 && u8[3] === 0x46 && u8[8] === 0x57 && u8[9] === 0x45 && u8[10] === 0x42 && u8[11] === 0x50) return 'image/webp';
+  return '';
+}
+async function onPickWallpaper(file) {
+  if (!file) return;
+  try {
+    if (file.size > 20 * 1024 * 1024) { toast('这张图片太大了，换一张小一点的照片试试（最多 20 MB）'); return; }
+    const buf = await file.slice(0, 16).arrayBuffer();
+    const u8 = new Uint8Array(buf);
+    const kind = magicImageKind(u8);
+    if (!kind) { toast('这张图片不能用，请换一张 JPG 或 PNG 图片（SH-WALL-001）'); return; }
+    const url = URL.createObjectURL(new Blob([await file.arrayBuffer()], { type: kind }));
+    const img = await new Promise((resolve, reject) => { const im = new Image(); im.onload = () => resolve(im); im.onerror = () => reject(new Error('decode')); im.src = url; });
+    if (!img.naturalWidth || !img.naturalHeight || img.naturalWidth * img.naturalHeight > 60000000) { URL.revokeObjectURL(url); toast('这张图片不能用，换一张普通照片试试（SH-WALL-001）'); return; }
+    let maxSide = 1600, q = 0.82, out = '';
+    for (let attempt = 0; attempt < 3; attempt++) {
+      const sc = Math.min(1, maxSide / Math.max(img.naturalWidth, img.naturalHeight));
+      const w = Math.max(1, Math.round(img.naturalWidth * sc)), h = Math.max(1, Math.round(img.naturalHeight * sc));
+      const cv = document.createElement('canvas'); cv.width = w; cv.height = h;
+      const ctx = cv.getContext('2d'); if (!ctx) throw new Error('canvas');
+      ctx.fillStyle = '#111'; ctx.fillRect(0, 0, w, h); ctx.drawImage(img, 0, 0, w, h);
+      out = cv.toDataURL('image/jpeg', q);
+      if (out.length <= 1.8 * 1024 * 1024) break;
+      maxSide = Math.round(maxSide * 0.78); q = Math.max(0.6, q - 0.08);
+    }
+    URL.revokeObjectURL(url);
+    if (!out.startsWith('data:image/jpeg;base64,') || out.length > 4 * 1024 * 1024) { toast('这张图片太大了，换一张小一点的照片试试（SH-WALL-002）'); return; }
+    const saved = await wpPut(out);
+    if (!saved) { toast('浏览器不允许保存这张壁纸，或空间不够（SH-WALL-003）'); return; }
+    R.wpUrl = out; R.settings.wpOn = true; saveReaderSettings(true); applyReaderSettings();
+    toast('壁纸已换好');
+  } catch (e) { toast('这张图片不能用，请换一张 JPG 或 PNG 图片（SH-WALL-001）'); }
+}
+async function resetWallpaper() {
+  await wpDel(); R.wpUrl = null; R.settings.wpOn = false; R.settings.wpDim = 0.45;
+  saveReaderSettings(true); applyReaderSettings(); toast('已恢复默认背景');
+}
+
 function buildSettingsPanel() {
   const thBtns = Object.keys(RTHEMES).map(k => '<button class="swatch" data-th="' + k + '" style="background:' + RTHEMES[k].sw + '" title="' + RTHEMES[k].label + '"></button>').join('');
   $('#r-set').innerHTML =
@@ -2954,13 +3091,27 @@ function buildSettingsPanel() {
     '<div class="set-row"><span class="lab">版心</span><div class="opt"><button data-w="600">窄</button><button data-w="720">中</button><button data-w="880">宽</button></div></div>' +
     '<div class="set-row"><span class="lab">字体</span><div class="opt"><button data-ff="serif">宋体</button><button data-ff="sans">黑体</button><button data-ff="kai">楷体</button></div></div>' +
     '<div class="set-row"><span class="lab">底色</span><div class="opt">' + thBtns + '</div></div>' +
-    '<div class="set-row"><span class="lab">双页</span><div class="opt"><button data-dp="0">单页</button><button data-dp="1">双页</button></div></div>';
+    '<div class="set-row"><span class="lab">双页</span><div class="opt"><button data-dp="0">单页</button><button data-dp="1">双页</button></div></div>' +
+    '<div class="set-row" style="flex-wrap:wrap"><span class="lab">阅读壁纸</span><div class="opt" style="flex-wrap:wrap"><button data-wp="pick">选本机图片</button><button data-wp="reset">恢复默认</button></div>' +
+      '<div class="wp-prev" id="wp-prev"></div>' +
+      '<div class="hint" style="margin:0;width:100%">照片只压小后存在这台设备上，不会上传、不会联网。</div>' +
+      '<div class="opt" style="margin-top:6px"><span style="font-size:12px;opacity:.7;margin-right:6px">暗化</span><button data-wpdim="0.25">浅</button><button data-wpdim="0.45">中</button><button data-wpdim="0.65">深</button></div></div>';
   applyReaderSettings();
 }
 
 function stopTts() { R.tts.active = false; try { window.speechSynthesis && speechSynthesis.cancel(); } catch (e) {} const b = $('#r-tts-btn'); if (b) b.classList.remove('on'); }
 function stopPdf() { try { if (R.pdf && R.pdf.destroy) R.pdf.destroy(); } catch (e) {} R.pdf = null; }
 function hideSelbar() { const b = $('#r-selbar'); if (b) b.classList.remove('on'); R.sel = null; }
+function toggleChrome(force) {
+  const rd = $('#reader'); if (!rd) return;
+  const off = (typeof force === 'boolean') ? force : !rd.classList.contains('chrome-off');
+  rd.classList.toggle('chrome-off', off);
+}
+function syncProgSlider() {
+  const sl = $('#r-prog'), tx = $('#r-prog-t');
+  if (sl && document.activeElement !== sl) sl.value = String(Math.round((R.frac || 0) * 1000));
+  if (tx) tx.textContent = R.kind === 'pdf' || R.kind === 'cbz' ? (Math.round(R.pct || 0) + '%') : (Math.round((R.frac || 0) * 100) + '%');
+}
 
 async function openReader(id, opt) {
   let b = S.books.find(x => x.id === id);
@@ -2973,7 +3124,9 @@ async function openReader(id, opt) {
   R.pendingSnip = opt && opt.snip ? opt.snip : '';
   R.pendingAnchor = opt && opt.anchor != null && !isNaN(+opt.anchor) && +opt.anchor >= 0 ? +opt.anchor : null;
   R.annLocated = {};
-  stopTts(); stopPdf(); hideSelbar();
+  R.searchPos = -1; R.searchReturn = null; R.searchOrigin = null;
+  stopTts(); stopPdf(); hideSelbar(); hideNotebox();
+  if (opt && opt.ret !== false) { window.__rReturn = null; }
   const rd = $('#reader'); rd.className = 'on';
   buildSettingsPanel();
   $('#r-title').textContent = b.title || b.name;
@@ -2987,6 +3140,7 @@ async function openReader(id, opt) {
   $('#r-prev').style.display = ''; $('#r-next').style.display = ''; $('#r-chnum').style.display = '';
   $('#r-content').innerHTML = '<div class="r-loading">正在打开…</div>';
   $('#r-scroll').scrollTop = 0;
+  if (R.settings.wpOn && !R.wpUrl) wpLoad().then(() => { if (R.open) applyReaderSettings(); });
   R.lastTrack = Date.now();
   if (b.ext === 'pdf') { R.kind = 'pdf'; return openPdfReader(b); }
   markReading(b);
@@ -3004,6 +3158,21 @@ async function openReader(id, opt) {
     if (!R.total) { $('#r-content').innerHTML = '<div class="r-loading">这本书没有可显示的章节。</div>'; return; }
     let cur = Math.min(Math.max(0, b.cur || 0), R.total - 1);
     let frac = Math.max(0, Math.min(0.999, ((b.pct || 0) / 100) * R.total - cur));
+    // 进度冲突合并：本地备份比服务器新（断网/强杀/上送失败）时，以本地最新有效进度为准，服务器进度作兜底
+    const lp = readLocalPos(id);
+    if (lp) {
+      let useLocal = false;
+      if (!(b.cur || b.pct) && (lp.chapter > 0 || lp.pct > 0)) useLocal = true;
+      else if (lp.ts && lp.ts > ((b.last_read || 0) * 1000) + 1500) useLocal = true;
+      else if (lp.chapter === cur && Math.abs(lp.pct - (b.pct || 0)) > 0.5 && lp.ts > ((b.last_read || 0) * 1000)) useLocal = true;
+      if (useLocal && lp.chapter < R.total) {
+        cur = Math.min(Math.max(0, lp.chapter), R.total - 1);
+        frac = Math.max(0, Math.min(0.999, lp.frac || 0));
+        b.cur = cur; b.pct = lp.pct || 0;
+        // 把本地更新的位置补传给服务器（不打断开书）
+        try { queueProgress(b.id, { chapter: cur, pct: lp.pct || 0, frac: frac }); setTimeout(flushProgressQueue, 1200); } catch (e) {}
+      }
+    }
     if (R.pendingChapter != null) { cur = Math.min(Math.max(0, R.pendingChapter), R.total - 1); frac = 0; }
     R.idx = cur; R.pct = b.pct || 0;
     if (firstP && cur === guessIdx) {
@@ -3091,6 +3260,7 @@ function updatePct() {
     R.frac = 0;
     $('#r-pct').textContent = Math.round(R.pct) + '%';
     $('#r-bar').style.width = R.pct + '%';
+    syncProgSlider();
     return;
   }
   const sc = $('#r-scroll'); const max = sc.scrollHeight - sc.clientHeight;
@@ -3101,26 +3271,87 @@ function updatePct() {
   R.pct = p;
   $('#r-pct').textContent = Math.round(p) + '%';
   $('#r-bar').style.width = p + '%';
+  syncProgSlider();
 }
 
 let saveTimer = null;
+function progKey(id) { return 'shuge_pos_' + id; }
+function readLocalPos(id) {
+  try { const v = JSON.parse(localStorage.getItem(progKey(id)) || 'null'); if (v && typeof v === 'object' && Number.isFinite(+v.chapter)) return { chapter: Math.max(0, Math.round(+v.chapter)), pct: Math.max(0, Math.min(100, +v.pct || 0)), frac: Math.max(0, Math.min(1, +v.frac || 0)), ts: +v.ts || 0 }; } catch (e) {}
+  return null;
+}
+function saveLocalPos(b, chapter, pct, frac) {
+  if (!b || !b.id) return;
+  try { localStorage.setItem(progKey(b.id), JSON.stringify({ chapter: chapter, pct: Math.round(pct * 10) / 10, frac: Math.round((frac || 0) * 1000) / 1000, ts: Date.now() })); }
+  catch (e) { /* 隐私模式/存储满：不打扰阅读，只在首次失败时轻提示 */ if (!saveLocalPos._warned) { saveLocalPos._warned = true; try { toast('阅读进度可能无法保存在本机（浏览器禁用了本地存储）'); } catch (e2) {} } }
+}
+function progQueueRead() { try { const q = JSON.parse(localStorage.getItem('shuge_progq') || '{}'); return (q && typeof q === 'object' && !Array.isArray(q)) ? q : {}; } catch (e) { return {}; } }
+function progQueueWrite(q) { try { localStorage.setItem('shuge_progq', JSON.stringify(q)); } catch (e) {} }
+function queueProgress(id, body) {
+  const q = progQueueRead();
+  const old = q[id];
+  if (old && old.body && (+old.body.chapter > +body.chapter || (+old.body.chapter === +body.chapter && +old.body.pct > +body.pct))) return; // 只保留更新的位置
+  q[id] = { body: body, ts: Date.now() };
+  const keys = Object.keys(q);
+  if (keys.length > 60) { keys.sort((a, c) => (q[a].ts || 0) - (q[c].ts || 0)); for (let i = 0; i < keys.length - 60; i++) delete q[keys[i]]; }
+  progQueueWrite(q);
+}
+let progFlushing = false;
+async function flushProgressQueue() {
+  if (progFlushing || !navigator.onLine) return;
+  progFlushing = true;
+  try {
+    const q = progQueueRead();
+    for (const id of Object.keys(q)) {
+      const body = q[id] && q[id].body; if (!body) { delete q[id]; continue; }
+      try {
+        const r = await api('/api/book/' + id + '/progress', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+        if (r && r.ok) {
+          delete q[id]; progQueueWrite(q);
+          const bb = (S.books || []).find(x => x.id === id); if (bb) { bb.cur = body.chapter; bb.pct = body.pct; }
+        }
+      } catch (e) { break; } // 还是连不上，下次再试
+    }
+  } finally { progFlushing = false; }
+}
+function progressBody(b) {
+  const secs = Math.min(120, Math.max(0, (Date.now() - R.lastTrack) / 1000));
+  return { chapter: R.idx, pct: Math.round(R.pct * 10) / 10, frac: Math.round((R.frac || 0) * 1000) / 1000, seconds: secs > 1 ? Math.round(secs * 10) / 10 : 0 };
+}
+function sendProgressKeepalive() {
+  if (!R.book || !R.total || R.kind === 'ext' || R.kind === 'pdf') return;
+  try {
+    const b = R.book;
+    const body = progressBody(b);
+    // 本地备份立即写，绝不因网络慢而丢
+    try { localStorage.setItem(progKey(b.id), JSON.stringify({ chapter: body.chapter, pct: body.pct, frac: body.frac, ts: Date.now() })); } catch (e) {}
+    const headers = { 'Content-Type': 'application/json' };
+    if (S.csrf) headers['X-CSRF-Token'] = S.csrf;
+    fetch('/api/book/' + b.id + '/progress', { method: 'POST', headers: headers, body: JSON.stringify(body), keepalive: true }).catch(() => { queueProgress(b.id, body); });
+  } catch (e) {}
+}
 function saveProgress(now) {
   if (!R.book || R.kind === 'ext') return;
   if (!R.total && R.kind !== 'pdf') return;
   clearTimeout(saveTimer);
-  const doSave = () => {
+  const doSave = async () => {
     const b = R.book; if (!b) return;
-    const secs = Math.min(120, Math.max(0, (Date.now() - R.lastTrack) / 1000));
+    const body = progressBody(b);
     R.lastTrack = Date.now();
-    const body = { chapter: R.idx, pct: Math.round(R.pct * 10) / 10, seconds: secs > 1 ? Math.round(secs * 10) / 10 : 0 };
-    post('/api/book/' + b.id + '/progress', body).then(r => {
-      if (!r || !r.ok) return;
-      b.cur = body.chapter; b.pct = body.pct; b.last_read = r.last_read || Date.now() / 1000;
+    // 1) 先写本地备份（即时、同步），2) 再 400ms 节流上送，3) 失败入队重试
+    saveLocalPos(b, body.chapter, body.pct, body.frac);
+    b.cur = body.chapter; b.pct = body.pct;
+    try {
+      const r = await api('/api/book/' + b.id + '/progress', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+      if (!r || !r.ok) { queueProgress(b.id, body); return; }
+      const q = progQueueRead(); if (q[b.id]) { delete q[b.id]; progQueueWrite(q); }
+      b.last_read = r.last_read || Date.now() / 1000;
       const prev = b.status; b.status = r.status || b.status;
       if (prev !== b.status) syncSide();
-    }).catch(() => {});
+    } catch (e) { queueProgress(b.id, body); }
   };
-  if (now === true) doSave(); else saveTimer = setTimeout(doSave, 900);
+  if (now === true) return doSave();
+  saveTimer = setTimeout(doSave, 400);
 }
 function markReading(b) {
   if (b.status === 'unread') {
@@ -3133,7 +3364,8 @@ function closeReader() {
   if (!R.open) return;
   clearTimeout(saveTimer);
   if (R.book && R.total && R.kind !== 'ext') saveProgress(true);
-  stopTts(); stopPdf(); hideSelbar();
+  stopTts(); stopPdf(); hideSelbar(); hideNotebox();
+  try { sendProgressKeepalive(); } catch (e) {}
   R.open = false; R.kind = '';
   $('#reader').classList.remove('on');
   $('#r-set').classList.remove('open');
@@ -3276,6 +3508,10 @@ function jumpToAnnotation(a) {
     if (!locate()) toast('原文可能已改动，已跳转到该批注所在章节');
   }
 }
+function selbarHtml() {
+  const cols = COLORS.map(c => '<span class="cdot" data-sact="' + c + '" role="button" aria-label="标为' + c + '" style="background:' + ({ yellow: '#f0cd5a', green: '#84c482', blue: '#7eb0e6', pink: '#f096be', purple: '#be96f0' }[c]) + '"></span>').join('');
+  return cols + '<button class="sb" data-sact="copy">复制</button><button class="sb" data-sact="note">批注</button><button class="sb" data-sact="close" aria-label="取消">✕</button>';
+}
 function onContentPick() {
   if (!R.open || (R.kind !== 'epub' && R.kind !== 'txt')) return;
   const sel = window.getSelection();
@@ -3299,23 +3535,21 @@ function onContentPick() {
   const ctitle = (R.chapters && R.chapters[R.idx]) ? (R.chapters[R.idx].t || '') : '';
   R.sel = { quote, prefix, suffix, chapter: R.idx, pct: R.pct, anchor, anchor_end, chapter_title: ctitle };
   const bar = $('#r-selbar');
-  bar.innerHTML = COLORS.map(c => '<span class="cdot" data-sact="' + c + '" style="background:' + ({ yellow: '#f0cd5a', green: '#84c482', blue: '#7eb0e6', pink: '#f096be', purple: '#be96f0' }[c]) + '" title="' + c + '"></span>').join('') +
-    '<button class="sb" data-sact="underline">下划线</button><button class="sb" data-sact="note">想法…</button><button class="sb" data-sact="close">✕</button>';
+  bar.innerHTML = selbarHtml();
   const rect = sel.getRangeAt(0).getBoundingClientRect();
   bar.classList.add('on');
   const bw = bar.offsetWidth || 330;
   bar.style.left = Math.max(8, Math.min(window.innerWidth - bw - 8, rect.left + rect.width / 2 - bw / 2)) + 'px';
-  bar.style.top = Math.max(8, rect.top - 48) + 'px';
+  bar.style.top = Math.max(8, rect.top - 56) + 'px';
 }
 function showPdfSelbar(rect, selObj) {
   R.sel = selObj;
   const bar = $('#r-selbar');
-  bar.innerHTML = COLORS.map(c => '<span class="cdot" data-sact="' + c + '" style="background:' + ({ yellow: '#f0cd5a', green: '#84c482', blue: '#7eb0e6', pink: '#f096be', purple: '#be96f0' }[c]) + '" title="' + c + '"></span>').join('') +
-    '<button class="sb" data-sact="underline">下划线</button><button class="sb" data-sact="note">想法…</button><button class="sb" data-sact="close">✕</button>';
+  bar.innerHTML = selbarHtml();
   bar.classList.add('on');
   const bw = bar.offsetWidth || 330;
   bar.style.left = Math.max(8, Math.min(window.innerWidth - bw - 8, rect.left + rect.width / 2 - bw / 2)) + 'px';
-  bar.style.top = Math.max(8, rect.top - 48) + 'px';
+  bar.style.top = Math.max(8, rect.top - 56) + 'px';
 }
 function onPdfPick(e) {
   if (!R.open || R.kind !== 'pdf') return;
@@ -3354,87 +3588,138 @@ function onPdfPick(e) {
     showPdfSelbar(rect, { quote, prefix: '', suffix: '', chapter: page, chapter_title: '第 ' + (page + 1) + ' 页', anchor: -1, anchor_end: -1, pct: R.total ? (page / R.total * 100) : R.pct, meta: { mode: 'pdf_reflow', page } });
   }
 }
+async function copyText(t) {
+  try { if (navigator.clipboard && navigator.clipboard.writeText) { await navigator.clipboard.writeText(t); return true; } } catch (e) {}
+  try { const ta = document.createElement('textarea'); ta.value = t; ta.style.position = 'fixed'; ta.style.opacity = '0'; document.body.appendChild(ta); ta.select(); const ok = document.execCommand('copy'); ta.remove(); return ok; } catch (e) { return false; }
+}
+let NB = null;
+function hideNotebox() { const b = $('#r-notebox'); if (b) b.classList.remove('on'); NB = null; }
+function openNotebox(ctx) {
+  const box = $('#r-notebox'); if (!box) return;
+  NB = ctx || { mode: 'new' };
+  if (NB.mode !== 'edit') NB.color = NB.color || 'yellow';
+  const q = $('#nb-quote'), tx = $('#nb-text'), del = $('#nb-del'), cols = $('#nb-colors');
+  q.textContent = (NB.ann && NB.ann.quote) || (NB.sel && NB.sel.quote) || '';
+  tx.value = (NB.ann && NB.ann.note) || '';
+  if (del) del.style.display = NB.mode === 'edit' ? '' : 'none';
+  const cur = (NB.ann && NB.ann.color) || NB.color || 'yellow';
+  if (cols) cols.innerHTML = COLORS.map(c => '<span class="cdot' + (c === cur ? ' on' : '') + '" data-nbcol="' + c + '" style="background:' + ({ yellow: '#f0cd5a', green: '#84c482', blue: '#7eb0e6', pink: '#f096be', purple: '#be96f0' }[c]) + '"></span>').join('');
+  box.classList.add('on');
+  setTimeout(() => { try { tx.focus(); } catch (e) {} }, 30);
+}
+async function saveAnnotationFromSel(color, note) {
+  const sel = R.sel; if (!sel || !R.book) return null;
+  const payload = { book_id: R.book.id, chapter: sel.chapter, chapter_title: sel.chapter_title || '', anchor: sel.anchor, anchor_end: sel.anchor_end, quote: sel.quote, prefix: sel.prefix, suffix: sel.suffix, note: note || '', color: color || 'yellow', pct: sel.pct };
+  if (sel.meta) payload.meta = sel.meta;
+  const r = await post('/api/annotations', payload);
+  if (r && r.error) { toast(r.error); return null; }
+  if (r && r.annotation) R.annotations.push(r.annotation);
+  hideSelbar();
+  try { window.getSelection().removeAllRanges(); } catch (e) {}
+  if (R.kind === 'pdf') {
+    if (R.pdfReflow) renderPdfReflowAnns(); else renderPdfOverlays();
+    if (R.panelTab === 'ann') renderPanelList();
+    toast(note ? '已保存批注' : '已添加标记');
+  } else {
+    const frac = R.frac;
+    await loadChapter(R.idx, frac, true);
+    toast(note ? '已保存批注' : '已添加标记');
+  }
+  return r && r.annotation;
+}
 async function selbarAction(el) {
   const act = el.dataset.sact;
   if (act === 'close') { hideSelbar(); return; }
   if (!R.sel || !R.book) return;
-  let color = act, note = '';
-  if (act === 'note') {
-    const n = prompt('写下你的想法：', '');
-    if (n === null) return;
-    note = n; color = 'yellow';
-  }
+  if (act === 'copy') { const ok = await copyText(R.sel.quote); hideSelbar(); toast(ok ? '已复制' : '复制失败，请长按选中的文字手动复制'); return; }
+  if (act === 'note') { openNotebox({ mode: 'new', sel: R.sel }); return; }
+  if (COLORS.includes(act)) { try { const a = await saveAnnotationFromSel(act, ''); if (a) toast('已标记', { act: '撤销', fn: () => deleteAnnotation(a) }); } catch (e) { errToast(e, '保存失败：'); } }
+}
+async function deleteAnnotation(a) {
+  if (!a) return;
   try {
-    const payload = { book_id: R.book.id, chapter: R.sel.chapter, chapter_title: R.sel.chapter_title || '', anchor: R.sel.anchor, anchor_end: R.sel.anchor_end, quote: R.sel.quote, prefix: R.sel.prefix, suffix: R.sel.suffix, note, color, pct: R.sel.pct };
-    if (R.sel.meta) payload.meta = R.sel.meta;
+    await post('/api/annotations/delete', { id: a.id });
+    R.annotations = (R.annotations || []).filter(x => String(x.id) !== String(a.id));
+    if (R.kind === 'pdf') { renderPdfOverlays(); renderPdfReflowAnns(); if (R.panelTab === 'ann') renderPanelList(); }
+    else { const frac = R.frac; await loadChapter(R.idx, frac, true); if (R.panelTab === 'ann') renderPanelList(); }
+    const snap = Object.assign({}, a); delete snap.id;
+    toast('已删除标记', { act: '撤销', fn: async () => { try { const r = await post('/api/annotations', snap); if (r && r.annotation) { R.annotations.push(r.annotation); const f2 = R.frac; if (R.kind === 'pdf') { renderPdfOverlays(); renderPdfReflowAnns(); } else { await loadChapter(R.idx, f2, true); } if (R.panelTab === 'ann') renderPanelList(); toast('已恢复'); } } catch (e) { errToast(e); } } });
+  } catch (e) { errToast(e, '删除失败：'); }
+}
+async function saveAnnEdit(a, note, color) {
+  if (!a || !R.book) return;
+  const m = (R.kind === 'pdf') ? annMeta(a) : null;
+  const payload = { id: a.id, book_id: R.book.id, chapter: a.chapter, chapter_title: a.chapter_title || '', anchor: a.anchor, anchor_end: a.anchor_end, quote: a.quote, prefix: a.prefix, suffix: a.suffix, note: note || '', color: color || a.color || 'yellow', pct: a.pct };
+  if (m) payload.meta = m;
+  try {
     const r = await post('/api/annotations', payload);
-    if (r.error) { toast(r.error); return; }
-    if (r.annotation) R.annotations.push(r.annotation);
-    hideSelbar();
-    try { window.getSelection().removeAllRanges(); } catch (e) {}
-    if (R.kind === 'pdf') {
-      if (R.pdfReflow) renderPdfReflowAnns(); else renderPdfOverlays();
-      if (R.panelTab === 'ann') renderPanelList();
-      toast(act === 'note' ? '已保存 PDF 批注' : '已添加 PDF 标记');
-      return;
-    }
-    const frac = R.frac;
-    await loadChapter(R.idx, frac, true);
-    toast(act === 'note' ? '已保存批注' : '已添加标记');
-  } catch (e) { toast('保存批注失败：' + e.message); }
+    if (r && r.error) { toast(r.error); return; }
+    Object.assign(a, (r && r.annotation) || { note: note || '', color: color || a.color });
+    hideNotebox();
+    if (R.kind === 'pdf') { renderPdfOverlays(); renderPdfReflowAnns(); if (R.panelTab === 'ann') renderPanelList(); }
+    else { const frac = R.frac; await loadChapter(R.idx, frac, true); if (R.panelTab === 'ann') renderPanelList(); }
+    toast('已保存');
+  } catch (e) { errToast(e, '保存失败：'); }
 }
 async function handleAnnotationClick(id) {
   const a = (R.annotations || []).find(x => String(x.id) === String(id)); if (!a) return;
-  if (R.kind === 'pdf') {
-    const m = annMeta(a);
-    const page = +m.page || 0;
-    if (R.pdfReflow) {
-      if (page !== R.idx) { R.idx = Math.max(0, Math.min(R.total - 1, page)); R.book.cur = R.idx; }
-      const sec = document.querySelector('#pdf-rp-' + page); if (sec) sec.scrollIntoView({ block: 'start' });
-    } else if (page !== R.idx) {
-      R.idx = Math.max(0, Math.min(R.total - 1, page));
-      await renderPdfPage(true);
-    }
-    const note = prompt('修改想法（留空 = 只保留标记，点取消不改）：', a.note || '');
-    if (note === null) return;
-    try {
-      const r = await post('/api/annotations', { id: a.id, book_id: R.book.id, chapter: a.chapter, chapter_title: a.chapter_title || '', anchor: a.anchor, anchor_end: a.anchor_end, quote: a.quote, prefix: a.prefix, suffix: a.suffix, note, color: a.color, pct: a.pct, meta: m });
-      Object.assign(a, r.annotation || {});
-      renderPdfOverlays(); renderPdfReflowAnns();
-      if (R.panelTab === 'ann') renderPanelList();
-      toast('已更新');
-    } catch (e) { toast('更新失败'); }
-    return;
-  }
-  const note = prompt('修改想法（留空 = 只保留标记，点取消不改）：', a.note || '');
-  if (note === null) return;
-  try {
-    const r = await post('/api/annotations', { id: a.id, book_id: R.book.id, chapter: a.chapter, chapter_title: a.chapter_title || '', anchor: a.anchor, anchor_end: a.anchor_end, quote: a.quote, prefix: a.prefix, suffix: a.suffix, note, color: a.color, pct: a.pct });
-    Object.assign(a, r.annotation || {});
-    const frac = R.frac; await loadChapter(R.idx, frac, true); toast('已更新');
-  } catch (e) { toast('更新失败'); }
+  hideSelbar();
+  openNotebox({ mode: 'edit', ann: a, sel: { quote: a.quote, chapter: a.chapter } });
+}
+async function submitNotebox() {
+  if (!NB) return;
+  const note = (($('#nb-text') && $('#nb-text').value) || '').slice(0, 2000).trim();
+  if (NB.mode === 'edit' && NB.ann) { await saveAnnEdit(NB.ann, note, NB.color || NB.ann.color); return; }
+  const sel = NB.sel; const color = NB.color || 'yellow';
+  hideNotebox();
+  if (!sel) return;
+  R.sel = sel;
+  try { const a = await saveAnnotationFromSel(color, note); if (a) toast('已保存批注', { act: '撤销', fn: () => deleteAnnotation(a) }); } catch (e) { errToast(e, '保存失败：'); }
 }
 
 /* ---------- 书内搜索 ---------- */
+function openSearchPanel() {
+  const p = $('#r-panel'); if (!p) return;
+  if (!R.searchReturn) R.searchReturn = { chapter: R.idx, frac: R.frac || 0, ts: Date.now() };
+  p.classList.add('open'); switchPanelTab('search');
+  const inp = $('#r-search-input'); if (inp) setTimeout(() => { try { inp.focus(); inp.select(); } catch (e) {} }, 40);
+}
 async function doBookSearch() {
   if (!R.book) return;
   const inp = $('#r-search-input'); const q = inp ? inp.value.trim() : '';
   if (!q) return;
-  R.searchQuery = q;
+  if (!R.searchReturn) R.searchReturn = { chapter: R.idx, frac: R.frac || 0, ts: Date.now() };
+  R.searchQuery = q; R.searchPos = -1;
   const res = $('#r-search-res'); if (res) res.innerHTML = '<div class="bm-empty">搜索中…</div>';
   try {
     const d = await api('/api/book/' + R.book.id + '/search?q=' + encodeURIComponent(q));
     R.searchHits = d.hits || [];
     renderSearchHits();
-  } catch (e) { if (res) res.textContent = '搜索失败：' + e.message; }
+  } catch (e) { if (res) res.textContent = '搜索失败：' + (e.human || e.message); }
+}
+async function jumpSearchHit(i) {
+  const h = R.searchHits && R.searchHits[i]; if (!h || !R.book) return;
+  if (!R.searchReturn) R.searchReturn = { chapter: R.idx, frac: R.frac || 0, ts: Date.now() };
+  R.searchPos = i;
+  renderSearchHits();
+  await loadChapter(h.chapter, 0, false);
+  setTimeout(() => { if (R.book) scrollToText(h.snip); }, 120);
+}
+async function searchReturnBack() {
+  const o = R.searchReturn; if (!o || !R.book) { toast('还没有可返回的位置'); return; }
+  R.searchReturn = null;
+  await loadChapter(o.chapter, o.frac || 0, true);
+  toast('已回到搜索前的位置');
 }
 function renderSearchHits() {
   const res = $('#r-search-res'); if (!res) return;
   const ql = (R.searchQuery || '').toLowerCase();
-  if (!R.searchHits.length) { res.innerHTML = '<div class="bm-empty">没有找到「' + esc(R.searchQuery) + '」</div>'; return; }
-  res.innerHTML = R.searchHits.map((h, i) => {
+  if (!R.searchHits.length) { res.innerHTML = '<div class="bm-empty">没有找到「' + esc(R.searchQuery) + '」，换个短一点的词试试</div>'; return; }
+  const pos = R.searchPos || 0;
+  const nav = '<div class="hit-nav"><button data-shit="prev"' + (pos <= 0 ? ' disabled' : '') + '>上一条</button><button data-shit="next"' + (pos >= R.searchHits.length - 1 ? ' disabled' : '') + '>下一条</button><span>' + (pos + 1) + ' / ' + R.searchHits.length + '</span><span class="sp"></span><button data-shit="back">回到原位置</button></div>';
+  res.innerHTML = nav + R.searchHits.map((h, i) => {
     const sn = esc(h.snip || '').replace(/\[\[|\]\]/g, m => '');
-    return '<div class="hit-item" data-rhit="' + i + '"><div class="hb">' + (h.ctitle ? esc(h.ctitle) : '第 ' + (h.chapter + 1) + ' 章') + ' · ' + Math.round(h.pct || 0) + '%</div><div class="hs">' + sn + '</div></div>';
+    return '<div class="hit-item' + (i === pos ? ' cur' : '') + '" data-rhit="' + i + '"><div class="hb">' + (h.ctitle ? esc(h.ctitle) : '第 ' + (h.chapter + 1) + ' 章') + ' · ' + Math.round(h.pct || 0) + '%</div><div class="hs">' + sn + '</div></div>';
   }).join('');
 }
 
@@ -3708,14 +3993,13 @@ function renderPanelList() {
 function highlightToc() { if (R.panelTab === 'toc' && $('#r-panel').classList.contains('open')) renderPanelList(); }
 async function addBookmark() {
   if (!R.book) return;
-  if (R.kind === 'pdf' || R.kind === 'cbz') { /* 页码/页作为章 */ }
+  if (R.kind === 'ext') { toast('这个格式暂不支持书签'); return; }
   const base = (R.chapters[R.idx] ? R.chapters[R.idx].t : '') || ('第 ' + (R.idx + 1) + ' 章');
-  const note = prompt('书签备注（可留空）：', '');
-  if (note === null) return;
   try {
-    const r = await post('/api/book/' + R.book.id + '/bookmark', { chapter: R.idx, pct: R.pct, snippet: base, note: (note || '').slice(0, 200) });
-    R.bookmarks = r.bookmarks || []; toast('已添加书签'); switchPanelTab('bm'); $('#r-panel').classList.add('open');
-  } catch (e) { toast('添加书签失败'); }
+    const r = await post('/api/book/' + R.book.id + '/bookmark', { chapter: R.idx, pct: R.pct, snippet: base, note: '' });
+    R.bookmarks = r.bookmarks || []; toast('已加书签（在书签列表里可删）');
+    if (R.kind === 'pdf' || R.kind === 'cbz' || R.kind === 'epub' || R.kind === 'txt') syncSide();
+  } catch (e) { errToast(e, '添加书签失败：'); }
 }
 
 /* ============================================================
@@ -4002,17 +4286,26 @@ function bindStatic() {
   $('#r-next').addEventListener('click', () => gotoChapter(R.idx + 1));
   $('#r-toc-btn').addEventListener('click', () => { const p = $('#r-panel'); p.classList.toggle('open'); if (p.classList.contains('open')) switchPanelTab('toc'); });
   $('#r-bm-btn').addEventListener('click', addBookmark);
-  $('#r-search-btn').addEventListener('click', () => { const p = $('#r-panel'); p.classList.add('open'); switchPanelTab('search'); });
+  $('#r-search-btn').addEventListener('click', openSearchPanel);
   $('#r-tts-btn').addEventListener('click', toggleTts);
   $('#r-set-btn').addEventListener('click', () => $('#r-set').classList.toggle('open'));
   $('#p-close').addEventListener('click', () => $('#r-panel').classList.remove('open'));
   $('.p-tabs').addEventListener('click', e => { const t = e.target.closest('[data-ptab]'); if (t) switchPanelTab(t.dataset.ptab); });
   $('#p-list').addEventListener('click', async e => {
     const del = e.target.closest('[data-bmdel]');
-    if (del && R.book) { try { const r = await post('/api/book/' + R.book.id + '/bookmark_delete', { id: +del.dataset.bmdel }); R.bookmarks = r.bookmarks || []; renderPanelList(); } catch (err) {} return; }
+    if (del && R.book) {
+      const m = (R.bookmarks || []).find(x => String(x.id) === String(del.dataset.bmdel));
+      try {
+        const r = await post('/api/book/' + R.book.id + '/bookmark_delete', { id: +del.dataset.bmdel });
+        R.bookmarks = r.bookmarks || []; renderPanelList();
+        if (m) toast('已删除书签', { act: '撤销', fn: async () => { try { const r2 = await post('/api/book/' + R.book.id + '/bookmark', { chapter: m.chapter, pct: m.pct, snippet: m.snippet || '', note: m.note || '' }); R.bookmarks = (r2 && r2.bookmarks) || R.bookmarks; renderPanelList(); toast('已恢复书签'); } catch (e2) { errToast(e2); } } });
+      } catch (err) { errToast(err, '删除失败：'); }
+      return;
+    }
     const anndel = e.target.closest('[data-anndel]');
     if (anndel) {
-      try { await post('/api/annotations/delete', { id: +anndel.dataset.anndel }); R.annotations = R.annotations.filter(a => a.id != anndel.dataset.anndel); toast('已删除批注'); const frac = R.frac; await loadChapter(R.idx, frac, true); renderPanelList(); } catch (err) { toast('删除失败'); }
+      const a = (R.annotations || []).find(x => String(x.id) === String(anndel.dataset.anndel));
+      if (a) await deleteAnnotation(a);
       return;
     }
     const annjump = e.target.closest('[data-annjump]');
@@ -4023,12 +4316,15 @@ function bindStatic() {
     }
     const annex = e.target.closest('[data-annexport]');
     if (annex && R.book) { downloadUrl('/api/book/' + R.book.id + '/annotations/export?fmt=' + annex.dataset.annexport); return; }
-    const hit = e.target.closest('[data-rhit]');
-    if (hit) {
-      const h = R.searchHits[+hit.dataset.rhit]; if (!h) return;
-      loadChapter(h.chapter, 0, false).then(() => setTimeout(() => scrollToText(h.snip), 120));
-      return;
+    const shit = e.target.closest('[data-shit]');
+    if (shit) {
+      const a = shit.dataset.shit;
+      if (a === 'back') { searchReturnBack(); return; }
+      if (a === 'prev') { jumpSearchHit(Math.max(0, (R.searchPos || 0) - 1)); return; }
+      if (a === 'next') { jumpSearchHit(Math.min((R.searchHits || []).length - 1, (R.searchPos || 0) + 1)); return; }
     }
+    const hit = e.target.closest('[data-rhit]');
+    if (hit) { jumpSearchHit(+hit.dataset.rhit); return; }
     const toc = e.target.closest('[data-toc]');
     if (toc) { $('#r-panel').classList.remove('open'); gotoChapter(+toc.dataset.toc); return; }
     const bm = e.target.closest('[data-bmtoc]');
@@ -4037,6 +4333,11 @@ function bindStatic() {
   $('#r-set').addEventListener('click', e => {
     const t = e.target.closest('button'); if (!t) return;
     const s = R.settings;
+    if (t.dataset.wp) {
+      if (t.dataset.wp === 'pick') { const f = $('#r-wp-file'); if (f) { f.value = ''; f.click(); } } else resetWallpaper();
+      return;
+    }
+    if (t.dataset.wpdim) { s.wpDim = +t.dataset.wpdim; s.wpOn = !!R.wpUrl || s.wpOn; saveReaderSettings(true); applyReaderSettings(); return; }
     if (t.dataset.fs) s.fs = Math.max(14, Math.min(32, s.fs + (+t.dataset.fs)));
     if (t.dataset.lh) s.lh = +t.dataset.lh;
     if (t.dataset.w) s.w = +t.dataset.w;
@@ -4069,17 +4370,95 @@ function bindStatic() {
       setTimeout(() => { const sel = window.getSelection(); if (sel && !sel.isCollapsed) return; handleAnnotationClick(m.dataset.ann); }, 20);
     });
   }
-  // 触屏左右滑动翻章
-  let tx0 = null;
-  $('#r-scroll').addEventListener('touchstart', e => { if (e.touches && e.touches.length === 1) tx0 = { x: e.touches[0].clientX, y: e.touches[0].clientY, t: Date.now() }; }, { passive: true });
+  // 底部沉底工具栏（手机）：目录 / 搜索 / 书签 / 批注 / 排版 + 本章进度条
+  const rbtm = $('#r-btm');
+  if (rbtm) rbtm.addEventListener('click', e => {
+    const b = e.target.closest('[data-rb]'); if (!b) return;
+    const k = b.dataset.rb;
+    if (k === 'toc') { const p = $('#r-panel'); if (p.classList.contains('open') && R.panelTab === 'toc') { p.classList.remove('open'); return; } p.classList.add('open'); switchPanelTab('toc'); return; }
+    if (k === 'search') { const p = $('#r-panel'); if (p.classList.contains('open') && R.panelTab === 'search') { p.classList.remove('open'); return; } openSearchPanel(); return; }
+    if (k === 'bm') { const p = $('#r-panel'); if (p.classList.contains('open') && R.panelTab === 'bm') { p.classList.remove('open'); return; } p.classList.add('open'); switchPanelTab('bm'); return; }
+    if (k === 'ann') { const p = $('#r-panel'); if (p.classList.contains('open') && R.panelTab === 'ann') { p.classList.remove('open'); return; } p.classList.add('open'); switchPanelTab('ann'); return; }
+    if (k === 'set') { const st = $('#r-set'); st.classList.toggle('open'); if (st.classList.contains('open')) buildSettingsPanel(); return; }
+  });
+  const rprog = $('#r-prog');
+  if (rprog) {
+    rprog.addEventListener('input', () => {
+      if (!R.open || R.kind === 'pdf' || R.kind === 'cbz') return;
+      const sc = $('#r-scroll'); const max = sc.scrollHeight - sc.clientHeight;
+      if (max > 0) sc.scrollTop = max * (+rprog.value / 1000);
+      const tx = $('#r-prog-t'); if (tx) tx.textContent = Math.round(+rprog.value / 10) + '%';
+    });
+    rprog.addEventListener('change', () => { updatePct(); saveProgress(true); });
+  }
+  // 笔记/批注浮层
+  const nbox = $('#r-notebox');
+  if (nbox) {
+    nbox.addEventListener('click', e => {
+      const c = e.target.closest('[data-nbcol]');
+      if (c) { if (NB) NB.color = c.dataset.nbcol; $$('#nb-colors .cdot').forEach(x => x.classList.toggle('on', x.dataset.nbcol === c.dataset.nbcol)); return; }
+      if (e.target.closest('#nb-save')) { submitNotebox(); return; }
+      if (e.target.closest('#nb-cancel')) { hideNotebox(); return; }
+      if (e.target.closest('#nb-del')) { const a = NB && NB.ann; hideNotebox(); if (a) deleteAnnotation(a); return; }
+    });
+    nbox.addEventListener('keydown', e => { if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') { e.preventDefault(); submitNotebox(); } });
+  }
+  const wpf = $('#r-wp-file');
+  if (wpf) wpf.addEventListener('change', e => { const f = e.target.files && e.target.files[0]; e.target.value = ''; if (f) onPickWallpaper(f); });
+  // 阅读区轻触：显隐工具条（不翻章）；左右边缘滑动翻章（位移阈值+方向+去抖，防误触）
+  let tx0 = null, tapMoved = false, swipeLock = 0;
+  $('#r-scroll').addEventListener('touchstart', e => {
+    if (e.touches && e.touches.length === 1) {
+      tx0 = { x: e.touches[0].clientX, y: e.touches[0].clientY, t: Date.now(), w: window.innerWidth };
+      tapMoved = false;
+    } else tx0 = null;
+  }, { passive: true });
+  $('#r-scroll').addEventListener('touchmove', e => { if (tx0 && e.touches && e.touches[0]) { if (Math.abs(e.touches[0].clientX - tx0.x) > 8 || Math.abs(e.touches[0].clientY - tx0.y) > 8) tapMoved = true; } }, { passive: true });
   $('#r-scroll').addEventListener('touchend', e => {
     if (!tx0 || !e.changedTouches || !e.changedTouches.length) return;
     const dx = e.changedTouches[0].clientX - tx0.x, dy = e.changedTouches[0].clientY - tx0.y, dt = Date.now() - tx0.t;
+    const w = tx0.w || window.innerWidth;
+    const fromLeft = tx0.x <= w * 0.26, fromRight = tx0.x >= w * 0.74;
     tx0 = null;
-    if (dt > 600 || Math.abs(dx) < 70 || Math.abs(dy) > 60) return;
+    const sel = window.getSelection();
+    if (sel && !sel.isCollapsed) return;
+    // 轻触（几乎无位移）：显隐工具条 / 点高亮编辑由上层的 click 处理
+    if (!tapMoved && dt < 380 && Math.abs(dx) < 12 && Math.abs(dy) < 12) {
+      if (e.target && e.target.closest && e.target.closest('mark[data-ann]')) return;
+      if ((R.panelTab === 'toc' || R.panelTab === 'bm' || R.panelTab === 'ann' || R.panelTab === 'search') && $('#r-panel').classList.contains('open')) {
+        // 轻触正文时收起侧栏，不切工具条
+        $('#r-panel').classList.remove('open'); $('#r-set').classList.remove('open');
+        return;
+      }
+      toggleChrome();
+      return;
+    }
+    // 边缘翻章：必须从左右边缘起手、横向位移足够大且远大于纵向、时间短、去抖 650ms
+    if (Date.now() < swipeLock) return;
+    if (!fromLeft && !fromRight) return;
+    if (dt > 480 || Math.abs(dx) < 90 || Math.abs(dy) > 45 || Math.abs(dx) < Math.abs(dy) * 2.2) return;
+    if (fromLeft && dx < 0) return;
+    if (fromRight && dx > 0) return;
+    swipeLock = Date.now() + 900;
     if (R.kind === 'pdf') { pdfAction(dx < 0 ? 'next' : 'prev'); return; }
-    if (R.kind === 'epub' || R.kind === 'txt' || R.kind === 'cbz') { const sel = window.getSelection(); if (sel && !sel.isCollapsed) return; gotoChapter(dx < 0 ? R.idx + 1 : R.idx - 1); }
+    if (R.kind === 'epub' || R.kind === 'txt' || R.kind === 'cbz') gotoChapter(dx < 0 ? R.idx + 1 : R.idx - 1);
   }, { passive: true });
+  // 桌面/触屏点击正文显隐工具条（点高亮、按钮、链接、选中的文字除外）
+  $('#r-scroll').addEventListener('click', e => {
+    if (!R.open || R.kind === 'ext') return;
+    if (e.target && e.target.closest && e.target.closest('mark[data-ann],button,a,input,textarea,.r-end,img')) return;
+    const sel = window.getSelection(); if (sel && !sel.isCollapsed) return;
+    if ($('#r-panel').classList.contains('open')) { $('#r-panel').classList.remove('open'); return; }
+    if ($('#r-set').classList.contains('open')) { $('#r-set').classList.remove('open'); return; }
+    if (e.pointerType === 'touch' || ('ontouchstart' in window)) { /* 触屏轻触已在 touchend 处理，避免双触发 */ return; }
+    toggleChrome();
+  });
+  // 阅读进度：页面隐藏/关闭/切后台强制落盘（keepalive），联网或回到前台补传失败队列
+  window.addEventListener('pagehide', () => { try { sendProgressKeepalive(); } catch (e) {} });
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') { try { sendProgressKeepalive(); } catch (e) {} } else { flushProgressQueue(); } });
+  window.addEventListener('online', () => { flushProgressQueue(); });
+  setTimeout(flushProgressQueue, 2500);
+  setTimeout(() => { if (R.settings.wpOn && !R.wpUrl) wpLoad().then(() => { try { applyReaderSettings(); } catch (e) {} }); }, 300);
   // 键盘：无障碍与快捷键（侧栏/卡片 Enter 可达，弹窗焦点循环，Alt+数字切页，? 帮助）
   document.addEventListener('keydown', e => {
     // 中文输入法组合输入中（isComposing / 229）不响应任何全局快捷键，避免选字回车误触命令
@@ -4110,7 +4489,7 @@ function bindStatic() {
       if (S.cmdkOpen) return closeCmdk();
       if ($('#editor').classList.contains('on')) return closeEditor();
       if ($('#modal').classList.contains('on')) return closeModal();
-      if (R.open) { $('#r-panel').classList.remove('open'); $('#r-set').classList.remove('open'); hideSelbar(); return; }
+      if (R.open) { if ($('#r-notebox').classList.contains('on')) { hideNotebox(); return; } const had = $('#r-panel').classList.contains('open') || $('#r-set').classList.contains('open') || $('#r-selbar').classList.contains('on'); $('#r-panel').classList.remove('open'); $('#r-set').classList.remove('open'); hideSelbar(); if (!had) toggleChrome(false); return; }
     }
     // 阅读器快捷键（无输入焦点、非弹窗时）
     if (R.open && !e.ctrlKey && !e.metaKey && !e.altKey) {
@@ -4118,8 +4497,9 @@ function bindStatic() {
       const typing = ae && (ae.tagName === 'INPUT' || ae.tagName === 'TEXTAREA' || ae.isContentEditable);
       if (!typing) {
         if (e.key === ' ' || e.key === 'PageDown') {
+          if (e.key === ' ' && e.shiftKey && R.kind !== 'pdf') { e.preventDefault(); const sc = $('#r-scroll'); if (sc.scrollTop <= 8) gotoChapter(R.idx - 1); else sc.scrollBy({ top: -sc.clientHeight * 0.9, behavior: 'auto' }); return; }
           if (e.key === ' ' && !e.shiftKey && R.kind !== 'pdf') { e.preventDefault(); const sc = $('#r-scroll'); const atEnd = sc.scrollTop + sc.clientHeight >= sc.scrollHeight - 60; if (atEnd) gotoChapter(R.idx + 1); else sc.scrollBy({ top: sc.clientHeight * 0.9, behavior: 'auto' }); return; }
-          if (e.key === 'PageDown' && R.kind !== 'pdf') { gotoChapter(R.idx + 1); return; }
+          if (e.key === 'PageDown' && R.kind !== 'pdf') { e.preventDefault(); const sc = $('#r-scroll'); const atEnd = sc.scrollTop + sc.clientHeight >= sc.scrollHeight - 60; if (atEnd) gotoChapter(R.idx + 1); else sc.scrollBy({ top: sc.clientHeight * 0.9, behavior: 'auto' }); return; }
         }
         if (e.key === 'PageUp' && R.kind !== 'pdf') { e.preventDefault(); gotoChapter(R.idx - 1); return; }
         if (e.key === 'Home' && R.kind !== 'pdf') { e.preventDefault(); const sc = $('#r-scroll'); if (sc.scrollTop > 10) sc.scrollTop = 0; else gotoChapter(0); return; }
@@ -4127,12 +4507,14 @@ function bindStatic() {
         if (e.key === '+' || e.key === '=') { R.settings.fs = Math.min(32, R.settings.fs + 1); applyReaderSettings(); saveReaderSettings(); return; }
         if (e.key === '-' || e.key === '_') { R.settings.fs = Math.max(14, R.settings.fs - 1); applyReaderSettings(); saveReaderSettings(); return; }
       }
-      if ((e.ctrlKey || e.metaKey)) {
-        const k = e.key.toLowerCase();
-        if (k === 'f') { e.preventDefault(); openSearchPanel(); return; }
-        if (k === 't' && R.kind !== 'pdf') { e.preventDefault(); $('#r-panel').classList.add('open'); switchPanelTab('toc'); return; }
-        if (k === 'b' && R.kind !== 'pdf' && R.kind !== 'cbz' && R.kind !== 'ext') { e.preventDefault(); addBookmark(); return; }
-      }
+    }
+    // 阅读器 Ctrl/⌘ 快捷键（必须在非组合键分支之外，否则永远进不来）
+    if (R.open && (e.ctrlKey || e.metaKey) && !e.altKey) {
+      const ae2 = document.activeElement;
+      const k = (e.key || '').toLowerCase();
+      if (k === 'f') { e.preventDefault(); openSearchPanel(); return; }
+      if (k === 't' && R.kind !== 'pdf') { e.preventDefault(); $('#r-panel').classList.add('open'); switchPanelTab('toc'); return; }
+      if (k === 'b' && R.kind !== 'pdf' && R.kind !== 'cbz' && R.kind !== 'ext') { e.preventDefault(); addBookmark(); return; }
     }
     if (e.key === 'Tab' && $('#modal').classList.contains('on')) {
       const m = $('#modal');

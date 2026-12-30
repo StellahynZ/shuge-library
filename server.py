@@ -60,7 +60,7 @@ except Exception:
     pass
 
 APP = "shuge"
-VERSION = "V2.5.20261230.4"
+VERSION = "V2.5.20261230.5"
 BASE = os.path.dirname(os.path.abspath(__file__))
 
 
@@ -5064,6 +5064,7 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send_json({
                     "book_id": bid, "title": b.get("title") or b.get("name") or "",
                     "html_bytes": OFF.estimate_bytes(b, "html"), "epub_bytes": OFF.estimate_bytes(b, "epub"),
+                    "epub_original": (b.get("ext") or "").lower() == "epub",
                 })
             ext = (b.get("ext") or "").lower()
             if ext != "epub" and ext not in TEXT_READ_EXTS:
@@ -5078,7 +5079,7 @@ class Handler(BaseHTTPRequestHandler):
         except Exception as e:
             log("offline package error: %s" % str(e)[:300])
             return self.send_json({"code": "SH-OFFLINE-004", "error": "生成离线包失败"}, 500)
-        if not chapters:
+        if not chapters and not (fmt == "epub" and (b.get("ext") or "").lower() == "epub"):
             return self.send_json({"code": "SH-OFFLINE-002", "error": "这本书没有可缓存的正文"}, 400)
         title = b.get("title") or os.path.splitext(b.get("name") or "")[0] or "未命名"
         if fmt == "html":
@@ -5087,6 +5088,24 @@ class Handler(BaseHTTPRequestHandler):
             fname = OFF.safe_download_name(title, ".html")
             headers = {"Content-Disposition": OFF.download_disposition(fname),
                        "Content-Security-Policy": OFF.PACK_CSP, "X-Content-Type-Options": "nosniff"}
+        elif (b.get("ext") or "").lower() == "epub":
+            # 原版 EPUB：直接回源文件字节（不重写、不注入进度/令牌/IP），哈希供用户核对
+            src = os.path.realpath(os.path.join(LIB_DIR, b.get("relpath") or ""))
+            root = os.path.realpath(LIB_DIR)
+            if not (src == root or src.startswith(root + os.sep)) or not os.path.isfile(src):
+                return self.send_json({"code": "SH-OFFLINE-014", "error": "原书文件找不到了，无法导出 EPUB"}, 404)
+            if os.path.getsize(src) > 512 * 1024 * 1024:
+                return self.send_json({"code": "SH-OFFLINE-015", "error": "这本书太大了（超过 512 MB），请在电脑上直接阅读"}, 400)
+            try:
+                with open(src, "rb") as f:
+                    data = f.read()
+            except OSError:
+                return self.send_json({"code": "SH-OFFLINE-014", "error": "原书文件读不出来，无法导出 EPUB"}, 500)
+            ctype = "application/epub+zip"
+            fname = OFF.safe_download_name(title, ".epub")
+            import hashlib as _hl
+            headers = {"Content-Disposition": OFF.download_disposition(fname), "X-Content-Type-Options": "nosniff",
+                       "X-Shuge-EPUB-SHA256": _hl.sha256(data).hexdigest(), "X-Shuge-EPUB-Source": "original"}
         else:
             data = OFF.build_epub(b, chapters, snapshot)
             ctype = "application/epub+zip"
@@ -9293,7 +9312,7 @@ def main():
             continue
     if server is None:
         log("start failed: %s" % last_err)
-        print("[书阁] 无法启动服务：%s" % last_err)
+        print("[书阁] 无法启动服务：端口被别的程序占用了，请关掉占用端口的程序或换个端口再试。（SH-PORT-001）\n      技术信息：%s" % last_err)
         if not _no_browser():
             input("按回车退出...")
         return

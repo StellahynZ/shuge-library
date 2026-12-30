@@ -1111,6 +1111,58 @@ kbd{font-family:var(--sans);font-size:10px;line-height:1.4;padding:1px 5px;borde
 .mprev:disabled,.mnext:disabled{opacity:.35;cursor:default}
 #mcard{position:relative}
 @media (max-width:700px){.mprev,.mnext{min-height:44px;padding:8px 12px;font-size:13px}#r-set button{min-height:44px}}
+
+/* ===== v2.7 阅读手感：底部工具栏 / 显隐 / 笔记浮层 / 壁纸 ===== */
+#r-btm{display:none;position:fixed;left:0;right:0;bottom:0;z-index:32;background:rgba(252,250,245,.96);border-top:1px solid var(--rline,rgba(0,0,0,.12));padding:6px 8px calc(6px + env(safe-area-inset-bottom,0px));backdrop-filter:blur(10px);transition:transform .18s ease,opacity .18s ease}
+[data-rtheme="night"] #r-btm{background:rgba(24,25,29,.96)}
+.rb-prog{display:flex;align-items:center;gap:8px;padding:0 6px 4px}
+.rb-prog input[type=range]{flex:1;height:28px;accent-color:var(--gold,#c9a227)}
+.rb-prog span{font-size:12px;min-width:38px;text-align:right;opacity:.7}
+.rb-row{display:flex;justify-content:space-around;align-items:center}
+.rb-row button{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;min-height:48px;min-width:44px;background:transparent;border:none;color:var(--rtx,inherit);font-size:11px;opacity:.82;cursor:pointer;border-radius:10px}
+.rb-row button:active{opacity:1;background:rgba(127,127,127,.12)}
+.rb-row button svg{width:21px;height:21px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+#reader .r-top{transition:transform .18s ease,opacity .18s ease}
+#reader.chrome-off .r-top{transform:translateY(-105%);opacity:0;pointer-events:none}
+#reader.chrome-off #r-btm{transform:translateY(110%);opacity:0;pointer-events:none}
+#reader.chrome-off #r-panel{top:0}
+#r-notebox{position:fixed;z-index:160;left:50%;top:50%;transform:translate(-50%,-50%);width:min(420px,92vw);background:var(--panel,#fff);border:1px solid var(--line2,#ddd);border-radius:14px;box-shadow:0 12px 48px rgba(0,0,0,.35);padding:14px;display:none}
+#r-notebox.on{display:block}
+#r-notebox .nb-quote{font-size:12.5px;line-height:1.6;opacity:.72;max-height:84px;overflow:auto;border-left:3px solid var(--gold,#c9a227);padding-left:8px;margin-bottom:8px;white-space:pre-wrap;word-break:break-word}
+#r-notebox textarea{width:100%;min-height:96px;font-size:16px;line-height:1.55;padding:9px 10px;border:1px solid var(--line2,#ddd);border-radius:10px;background:var(--bg,#fff);color:var(--tx,#222);resize:vertical}
+.nb-colors{display:flex;gap:12px;padding:10px 2px 6px;align-items:center}
+.nb-colors .cdot{width:30px;height:30px;border-radius:50%;cursor:pointer;border:2px solid transparent;box-sizing:border-box}
+.nb-colors .cdot.on{border-color:var(--tx,#333);box-shadow:0 0 0 2px var(--panel,#fff) inset}
+.nb-row{display:flex;gap:8px;justify-content:flex-end;margin-top:6px}
+.nb-row .btn{min-height:42px;min-width:72px}
+#r-selbar .cdot{width:26px;height:26px}
+#r-selbar button.sb{min-height:40px;padding:6px 10px;font-size:13px}
+@media (max-width:700px){
+  #r-btm{display:block}
+  #r-scroll{padding-bottom:108px}
+  #r-selbar .cdot{width:30px;height:30px}
+  #r-selbar button.sb{min-height:44px;padding:8px 12px;font-size:14px}
+  #r-set{max-height:66vh;overflow:auto;padding-bottom:calc(12px + env(safe-area-inset-bottom,0px))}
+  #r-set.open{bottom:0;left:0;right:0;top:auto;border-radius:14px 14px 0 0;position:fixed;z-index:35;display:block}
+}
+/* 壁纸：铺满阅读区，深色蒙层保证文字可读；不拦截滚动/点击 */
+#reader.has-wp{background-image:linear-gradient(rgba(0,0,0,var(--rwpdim,.45)),rgba(0,0,0,var(--rwpdim,.45))),var(--rwp);background-size:cover;background-position:center;background-attachment:fixed;background-repeat:no-repeat}
+#reader.has-wp #r-scroll{background:transparent}
+#reader.has-wp #r-content{color:#f5f2ea;text-shadow:0 1px 3px rgba(0,0,0,.65)}
+#reader.has-wp #r-content mark{color:#1b1a17;text-shadow:none}
+#reader.has-wp .r-top{background:rgba(18,17,15,.72);color:#f3efe6;border-bottom-color:rgba(255,255,255,.14)}
+#reader.has-wp .r-top .r-ttl .t2{color:#e6e0d4}
+#reader.has-wp .r-end button{background:rgba(18,17,15,.66);color:#f3efe6;border-color:rgba(255,255,255,.18)}
+#reader.has-wp #r-panel{background:rgba(24,23,21,.94);color:#f3efe6}
+#reader.has-wp #r-set{background:rgba(24,23,21,.96);color:#f3efe6}
+#r-set .wp-prev{width:100%;height:86px;border-radius:10px;background-size:cover;background-position:center;border:1px solid var(--line2,#ddd);margin:4px 0 8px;display:none}
+#r-set .wp-prev.on{display:block}
+#r-set .set-btns{display:flex;gap:8px;flex-wrap:wrap}
+#r-set .set-btns button{min-height:40px;padding:6px 12px}
+.hit-nav{display:flex;gap:6px;align-items:center;padding:8px 12px;border-bottom:1px solid var(--line);font-size:12px;flex-wrap:wrap}
+.hit-nav button{min-height:40px;padding:6px 10px;border-radius:8px;border:1px solid var(--line2);background:transparent;color:var(--tx2);cursor:pointer}
+.hit-nav .sp{flex:1}
+.hit-item.cur{background:rgba(201,162,39,.14)}
 </style>
 </head>
 <body>
@@ -1248,6 +1300,23 @@ kbd{font-family:var(--sans);font-size:10px;line-height:1.4;padding:1px 5px;borde
     <div class="p-list" id="p-list"></div>
   </div>
   <div id="r-set"></div>
+  <div id="r-btm" aria-label="阅读工具">
+    <div class="rb-prog"><input type="range" id="r-prog" min="0" max="1000" value="0" aria-label="本章进度"><span id="r-prog-t">0%</span></div>
+    <div class="rb-row">
+      <button data-rb="toc" aria-label="目录"><svg viewBox="0 0 24 24"><line x1="8" y1="6" x2="21" y2="6"/><line x1="8" y1="12" x2="21" y2="12"/><line x1="8" y1="18" x2="21" y2="18"/><line x1="3" y1="6" x2="3.01" y2="6"/><line x1="3" y1="12" x2="3.01" y2="12"/><line x1="3" y1="18" x2="3.01" y2="18"/></svg><span>目录</span></button>
+      <button data-rb="search" aria-label="搜索"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4.3-4.3"/></svg><span>搜索</span></button>
+      <button data-rb="bm" aria-label="书签"><svg viewBox="0 0 24 24"><path d="M19 21l-7-5-7 5V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z"/></svg><span>书签</span></button>
+      <button data-rb="ann" aria-label="批注"><svg viewBox="0 0 24 24"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg><span>批注</span></button>
+      <button data-rb="set" aria-label="排版"><svg viewBox="0 0 24 24"><path d="M4 7V4h16v3"/><path d="M9 20h6"/><path d="M12 4v16"/></svg><span>排版</span></button>
+    </div>
+  </div>
+  <input type="file" id="r-wp-file" accept="image/jpeg,image/png,image/webp,image/gif" style="display:none">
+</div>
+<div id="r-notebox" role="dialog" aria-label="写想法">
+  <div class="nb-quote" id="nb-quote"></div>
+  <textarea id="nb-text" maxlength="2000" placeholder="写点想法（可留空，只保留高亮）…"></textarea>
+  <div class="nb-colors" id="nb-colors"></div>
+  <div class="nb-row"><button class="btn gold" id="nb-save">保存</button><button class="btn ghost" id="nb-del" style="display:none">删除标记</button><button class="btn ghost" id="nb-cancel">取消</button></div>
 </div>
 
 <div id="login"><div class="login-card" id="login-card"></div></div>
@@ -1259,7 +1328,7 @@ kbd{font-family:var(--sans);font-size:10px;line-height:1.4;padding:1px 5px;borde
 <div id="dropzone" aria-hidden="true"><div class="dz-inner"><b>松开鼠标，导入到书阁</b><span>支持 EPUB / TXT / PDF / MOBI / AZW3 / 漫画 / 压缩包等；文件会复制到书库 _上传</span></div></div>
 <div id="toast" role="status" aria-live="polite"></div>
 
-<script src="/i18n.js?v=2.5.20261230.4"></script>
-<script src="/app.js?v=2.5.20261230.4"></script>
+<script src="/i18n.js?v=2.5.20261230.5"></script>
+<script src="/app.js?v=2.5.20261230.5"></script>
 </body>
 </html>
