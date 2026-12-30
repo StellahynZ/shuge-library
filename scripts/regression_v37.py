@@ -21,6 +21,11 @@
 import sys, os, io, json, time, subprocess, sqlite3, signal, stat, shutil, socket
 import tempfile, urllib.request, urllib.error, urllib.parse, zipfile, hashlib, re
 
+# CI runner 可能预设 HTTP(S)_PROXY；urllib 走代理会把请求源地址变成 127.0.0.1，
+# 被误判为本机管理员，导致普通用户/访客角色守卫用例失真。测试只访问本机/局域网，清掉代理。
+for _k in ("http_proxy", "https_proxy", "all_proxy", "HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY"):
+    os.environ.pop(_k, None)
+
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.dirname(HERE)
 sys.path.insert(0, REPO)
@@ -210,8 +215,29 @@ def stop_all():
     PROCS[:] = []
 
 
+REMOTE_ALIAS = None
+
+
+def _sudo(args, timeout=8):
+    return subprocess.run(["sudo", "-n"] + list(args), capture_output=True, text=True,
+                          timeout=timeout, stdin=subprocess.DEVNULL)
+
+
 def find_remote_ip():
-    """找一个服务器视为“非本机”的 IPv4（回环会被自动免登为管理员，无法测角色守卫）。"""
+    """找一个服务器视为“非本机”的 IPv4（回环会被自动免登为管理员，无法测角色守卫）。
+
+    首选有 sudo 时给 lo 临时加 10.250.250.2/32 并访问它：它不在主机名解析出的 lan_urls 中，
+    也不是 127/::1，能绕开 GitHub runner 上 docker0/代理被改写成本机来源的问题；失败再回退。
+    """
+    global REMOTE_ALIAS
+    alias = "10.250.250.2"
+    try:
+        r = _sudo(["ip", "addr", "add", alias + "/32", "dev", "lo"])
+        if r.returncode == 0 or "File exists" in (r.stderr or ""):
+            REMOTE_ALIAS = alias
+            return alias
+    except Exception:
+        pass
     try:
         names = set(socket.gethostbyname_ex(socket.gethostname())[2])
     except Exception:
@@ -226,6 +252,17 @@ def find_remote_ip():
     except Exception:
         pass
     return None
+
+
+def cleanup_remote_alias():
+    global REMOTE_ALIAS
+    if not REMOTE_ALIAS:
+        return
+    try:
+        _sudo(["ip", "addr", "del", REMOTE_ALIAS + "/32", "dev", "lo"])
+    except Exception:
+        pass
+    REMOTE_ALIAS = None
 
 
 def db_rows(data, sql, args=()):
@@ -598,6 +635,7 @@ def run():
                 ok("表 %s 可读" % t, False, repr(e))
     finally:
         stop_all()
+        cleanup_remote_alias()
 
 
 def report():
