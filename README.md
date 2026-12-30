@@ -6,9 +6,7 @@
 
 ## Code signing policy（代码签名政策）
 
-Free code signing provided by [SignPath.io](https://signpath.io), certificate by [SignPath Foundation](https://signpath.org).
-
-本项目已采用并公开代码签名政策，详见 [`SIGNING_POLICY.md`](SIGNING_POLICY.md)（团队角色与成员、构建与签名流程、验证方法）。当前状态见 `SIGNING_POLICY.md`：在 SignPath Foundation 申请获批前发布的构建仍是未签名版本；获批后仅对 GitHub Actions 从公开标签构建出的 `星流书阁/星流书阁.exe` 做 Authenticode 签名。
+> **当前状态（2026-12-30）：所有发布包与 `星流书阁.exe` 均为未签名（unsigned）。** 2026-12-30 SignPath Foundation 首次免费开源签名申请未获批准（项目刚开源，公开可见度/声誉信号不足，非代码质量判断）；暂不提供签名包。积累公开使用与外部反馈后可重申，或改用付费订阅；仓库内 SignPath 配置保留备用。详见 [`SIGNING_POLICY.md`](SIGNING_POLICY.md)（团队角色、构建与签名流程、验证方法）。未来若获批，仅对 GitHub Actions 从公开标签构建出的 `星流书阁/星流书阁.exe` 做 Authenticode 签名。
 
 ## 隐私政策（Privacy policy）
 
@@ -25,7 +23,9 @@ This program will not transfer any information to other networked systems unless
 - PDF：内置 pdf.js 阅读器，支持翻页、页码进度、缩放、夜间模式
 - 多格式直读：FB2/DOCX/ODT/RTF/HTML/UMD/MOBI/AZW3 等统一自动解析，直接使用同一阅读器（排版/批注/书签/朗读/书内搜索/章节体检）
 - 漫画：CBZ/CBT 内置，CBR 用本机 UnRAR（自动试密码 123/密码字典），CB7 需 7-Zip；逐页看漫画，第一页作封面；PDF / TXT / EPUB / 多格式文本都有进度记忆
-- 阅读设置（字号/行距/版心/字体/底色/双页）随账号保存在服务端，换设备不丢
+- 阅读设置（字号/行距/版心/字体/底色/双页）随账号保存在服务端，换设备不丢；可对单本书单独排版覆盖（仅存本机，不影响全局）
+- 阅读时长防虚高：闲置 3 分钟暂停计时、后台/切出标签页不计入，单次上报时长有上限；统计只存本机
+- 多端进度冲突提示：另一台设备已更新进度时不静默覆盖，阅读器顶部提示冲突并给出当前进度，本地备份队列保留不丢；离线陈旧记录不会覆盖本机较新进度
 - 朗读（系统语音 TTS，可暂停/停止，自动翻下一章）；不提供任何联网查词/在线功能
 - 每日阅读目标 + 阅读统计（今日/累计/近 7 天、读完本数）
 
@@ -43,7 +43,7 @@ This program will not transfer any information to other networked systems unless
 - 标签体系：详情里一键点选、侧栏标签管理（重命名 / 合并 / 删除）
 - 批量模式：批量已读/在读/收藏、加/去标签、批量替换正文、按模板规范重命名、合并 EPUB、批量 TXT→EPUB
 - 服务端分页 + 搜索；SQLite FTS5 全文检索（可开关）；**搜索结果按书分组**（命中次数、章节、片段高亮，可切换全部/书名作者/正文命中）
-- 详情里可给任意书籍编辑信息（书名/作者/系列/标签/简介）；**不提供在线刮削**（已彻底移除联网补全功能）
+- 详情里可给任意书籍编辑信息（书名/作者/系列/标签/简介）；**不提供在线刮削**（联网补全功能已移除）
 - 多账号与权限：本机单机免登录；开启「局域网共享」后支持管理员 / 普通用户 / 访客（只读），仅限同一 Wi-Fi 局域网、公网 IP 一律 403
 - 只读分享链接：给某一本书生成可过期、可撤销的只读链接；即使对方没账号也能在浏览器阅读 / 下载
 
@@ -63,12 +63,17 @@ This program will not transfer any information to other networked systems unless
 - 规则包（JSON）：可导入自定义 TXT 分章规则、解压密码、导出模板
 - **每次编辑 EPUB / TXT 前自动备份**（每本保留 5 份，可在编辑器里恢复）
 
+**设置中心与功能开关**
+- **设置中心**：分类导航（阅读 / 书架与界面 / 书库与备份 / 局域网与共享 / 本机豆包）、中英文搜索、逐项「恢复默认」、标记已修改项；支持设置导出 / 导入（不含令牌与路径）；含界面缩放（90%–120%）、主题（浅色/深色/跟随系统）、减少动效、启动自动扫描、自动备份时机与保留份数、端口、缓存清理、审计入口等
+- **功能开关（20 项，默认全开）**：可逐项关闭朗读、批注与想法、书签、书内搜索、阅读壁纸、PDF 重排、阅读统计、批注笔记页、作者/系列/压缩包浏览、整理中心、批量管理、上传、首页继续阅读卡、局域网共享、本机豆包自动化、自动备份、快捷命令面板、主题切换等；关闭后对应入口、按钮、快捷键与命令面板项立即隐藏，**数据保留不删**；核心阅读、书库基础管理、备份恢复与安全能力不可关闭
+- **本机豆包控制**：默认只读；需在设置页显式开启写操作；配套本机 CLI `scripts/shuge_ctl.py` 与 Doubao 技能 `integrations/doubao-skill/shuge-local/`；仅回环调用、专用本机令牌、写操作可按批撤销、写操作入本机审计日志（详见 `SECURITY.md`）
+
 **数据安全与分享**
 - 本地数据：书库数据库、封面缓存、备份、日志、规则包、密码字典全部在程序目录 `data/` 下
 - 自动备份：每次整理书库前备份数据库（保留最近 8 份）；可一键创建完整备份 zip（数据库 + 封面 + 配置 + 密码字典）并下载 / 恢复；**可开启「每天首次启动自动完整备份」（自动备份保留最近 14 份）**
 - **恢复前强制校验**：zip 合法性、数据库存在、SQLite `integrity_check`、数据结构版本兼容性；校验失败拒绝覆盖；备份列表显示大小与完整时间并标记每日自动备份
 - 稳定 ID：扫描时按内容指纹识别改名 / 移动的书，进度、标签、批注不丢；文件暂时不见了只做「软删除」标记，放回即恢复；两份相同内容的文件并存时各自独立识别（v2.1 修复了此前重复文件互相覆盖的问题）
-- 安全基线：默认只监听 `127.0.0.1`；POST 校验 Origin / Sec-Fetch-Site / Content-Type / CSRF Token；安全响应头 + CSP；解压限制文件数与总大小；日志写文件
+- 安全基线：默认只监听 `127.0.0.1`；POST 校验 Origin / Sec-Fetch-Site / Content-Type / CSRF Token；安全响应头 + CSP；解压限制文件数与总大小；日志写文件；文本/脚本/样式/JSON 等静态资源在浏览器支持时做 gzip 压缩（>1KB 才压缩）
 - 局域网共享（电脑 → 手机/平板，仅同一 Wi-Fi）：显式开启后才监听局域网 `0.0.0.0`，默认必须登录；**只接受本机回环与 RFC1918 私网来源**，公网 IP（含 100.64/10）一律 403；首访创建管理员、scrypt 密码哈希、HttpOnly 会话、登录限流
 - OPDS 1.2：给同一局域网的 KOReader / Moon+ 等阅读器订阅书目、直接下载（局域网共享模式下用 Basic 认证）
 - KOSync：给同一局域网的 KOReader 同步阅读进度（`/kosync`）
@@ -171,20 +176,27 @@ docker compose up -d --build
 
 ```
 星流书阁/
-├─ 启动星流书阁.bat / 停止星流书阁.bat
-├─ server.py               主服务
-├─ shuge_ops.py            小说文件处理工具箱（EPUB 修复/合并/拆分、TXT 净化/转 EPUB、取证…）
+├─ 启动星流书阁.bat / 停止星流书阁.bat / 安装文件关联.bat / 卸载文件关联.bat
+├─ server.py               主服务（索引、阅读、整理、局域网共享、OPDS/KOSync、本机豆包接口）
 ├─ shuge_auth.py           账号 / 会话 / 分享链接
+├─ shuge_ops.py            小说文件处理工具箱（EPUB 修复/合并/拆分、TXT 净化/转 EPUB、取证…）
+├─ shuge_formats.py        多格式解析
 ├─ shuge_fts.py            全文索引（SQLite FTS5）
 ├─ shuge_ext.py            OPDS / KOSync
+├─ shuge_offline.py        离线包与离线阅读记录回流
+├─ shuge_qr.py             内置离线二维码编码
+├─ shuge_errors.py / shuge_safety.py  统一错误码 / XML 与输入安全校验
 ├─ web/                    前端（index.html + app.js + share.html + PWA 图标 + pdf.js）
-├─ runtime/python/         内置 Python（Windows 免安装）
+├─ desktop/                Windows 桌面壳源码（ShugeShell.cs / 图标 / 清单）
+├─ scripts/                构建打包、回归脚本、零外联审计、本机 CLI（shuge_ctl.py）
+├─ integrations/           Doubao 本地技能（shuge-local）
+├─ runtime/python/         内置 Python（Windows 免安装，构建时从 python.org 原样下载）
 ├─ data/                   运行时数据（自动创建：library.db、covers、backups、logs、rules、password_dict.txt）
 ├─ deploy/                 局域网共享说明（deploy/SHARE.md，仅同一 Wi-Fi）
 ├─ Dockerfile / docker-compose.yml
 ├─ 使用说明书.md / 功能全介绍.md / 用户须知.md / 使用说明.md / 隐私说明.md / CHANGELOG.md / LICENSE
 ├─ SIGNING_POLICY.md / THIRD_PARTY_NOTICES.md / CONTRIBUTING.md / SECURITY.md
-├─ .github/workflows/（CI 与发布签名流程） / signpath/（SignPath Artifact Configuration）
+├─ .github/workflows/（CI 与发布流程） / signpath/（SignPath Artifact Configuration，备用）
 └─ 规则包示例.json
 ```
 
@@ -208,12 +220,12 @@ docker compose up -d --build
 
 ## 十、V2.5.20261230.6 品牌更名与 V2.5 新功能速览
 
-> 版本号规则：`大版本.小版本.年月日.小小版本`，当前为 `V2.5.20261230.3`。
-> **开源与免费签名**：本项目已在 GitHub 开源（MIT），并已准备好 SignPath Foundation 免费开源代码签名所需的政策、构建脚本与工作流（见 `SIGNING_POLICY.md` 与 `signpath/README.md`，申请尚待提交/获批）。获批前发布的构建仍为未签名版本；获批后由 GitHub Actions 从标签构建，Release 中的签名包仅对 `星流书阁/星流书阁.exe` 做 Authenticode 签名，证书发布者为 **SignPath Foundation**。应用运行时仍然完全离线，签名构建只在 GitHub 托管 CI 中完成。
+> 版本号规则：`大版本.小版本.年月日.小小版本`，当前为 `V2.5.20261230.6`。
+> **开源与签名现状**：本项目已在 GitHub 开源（MIT）。**当前发布包与 `星流书阁.exe` 均为未签名（unsigned）**：2026-12-30 SignPath Foundation 首次免费开源签名申请未获批准（项目刚开源、公开可见度/声誉信号不足，非代码质量判断）；暂不提供签名包，积累公开使用与外部反馈后可重申，或改用付费订阅，仓库内 SignPath 政策/配置/工作流保留备用。未来若获批，由 GitHub Actions 从标签构建，Release 中的签名包仅对 `星流书阁/星流书阁.exe` 做 Authenticode 签名，证书发布者为 **SignPath Foundation**。应用运行时仍然完全离线，签名构建只在 GitHub 托管 CI 中完成。
 > **第一次用？** 直接看根目录 `首次使用说明.txt`：解压整个文件夹 → 双击 `星流书阁.exe` → 如遇 Windows「已保护你的电脑」点「更多信息 → 仍要运行」→ 首次页面点「浏览…」选书库文件夹 → 「开始整理我的书架」。不想看提示也可直接运行 `启动星流书阁.bat`。
 
 - **V2.5.20261230.6 品牌更名（当前版本）**：原「书阁」更名为「星流书阁」（英文显示名 Xingliu Shuge），桌面壳改为 `星流书阁.exe`，启动/停止脚本、安装图标、文档、发布包文件名与签名配置同步更新；旧数据目录、回收站 `_书阁回收站`、存储键与内部模块名保持兼容。
-- **V2.5.20261230.3 首次启动体验与图标修复**：桌面壳加入本地多尺寸图标、版本信息与 `asInvoker` 清单；新增 `首次使用说明.txt`，全包文档把首次启动提示改成先给操作路径、少用技术术语；修复原图标被裁切的视觉 bug。未签名与 .NET WinForms 的诚实边界不变，另已准备开源与 SignPath Foundation 免费签名流程（`SIGNING_POLICY.md`、`.github/workflows/release.yml`、`signpath/artifact-configuration.xml`）。
+- **V2.5.20261230.3 首次启动体验与图标修复**：桌面壳加入本地多尺寸图标、版本信息与 `asInvoker` 清单；新增 `首次使用说明.txt`，全包文档把首次启动提示改成先给操作路径、少用技术术语；修复原图标被裁切的视觉 bug。未签名与 .NET WinForms 的诚实边界不变；SignPath 政策、artifact 配置与 CI 工作流保留备用（`SIGNING_POLICY.md`、`.github/workflows/release.yml`、`signpath/artifact-configuration.xml`）。
 - **V2.5.20261230.2 深度排障**：修复写请求跨端口 Origin 绕过、`/api/local_recover` 无 CSRF 可被本机其它端口网页触发、JSON 非对象/负数 `Content-Length` / `NaN` / 孤立 UTF-16 代理项导致的 500 或挂起；收紧备份/密码字典/日志/流水线任务的权限边界，修复普通用户可改全局书库目录、`/api/setup` 越权；修复畸形 ID 触发 500、回收站恢复在 `ids` 非法时误恢复全部、`/api/ops/restore` 超大 ID 溢出；修复批注笔记/取证报告导出按钮被 `data-fmt` 筛选劫持切走视图、侧栏切换残留筛选/批量状态、慢请求覆盖当前视图、总览关闭后又在途响应重开弹窗、`Ctrl+K` 中文输入法选字回车误执行、英文界面误译用户书架/作者/标签名、损坏的本地阅读设置导致整页脚本崩溃、阅读设置超长截断写坏数据库 JSON；修复 ZIP 解压 Windows 盘符相对路径越界（Zip Slip 变种）、HTML 原始文件同源脚本风险、筛选后全文搜索被全局前 240 条截断、作者/系列首尾空格导致总览计数与列表不一致等问题。详见 `CHANGELOG.md`。
 
 - **局域网扫码接入**：设置 → 局域网诊断 → 「手机扫码接入」，电脑显示二维码，同一 Wi-Fi 下的手机相机扫一扫即自动登录进入星流书阁（无需在手机输入地址/密码）；5 分钟有效、只能使用一次，扫码令牌只存内存，访客模式只读，不经过互联网。
@@ -223,7 +235,7 @@ docker compose up -d --build
 - **批注导出模板**：规则与密码 → 批注导出模板，可自定义 Markdown 页眉、HTML 页眉/副标题/页脚、字段与颜色显示名；随规则包 JSON 导入导出。
 - **入库整理流水线**：整理中心 → 入库整理：选来源文件夹（只读）→ 自动解压 → 净化 TXT → 转 EPUB（优先本机 Calibre，未安装用内置）→ 规范重命名 → 查重报告；先预览，应用后入库到 `_入库整理`，随时可撤销到回收站。
 - **书架与标签**：多条件自定义书架（AND/OR）、列表视图进度条、按格式/作者自动打标签（只增不删）。
-- **桌面壳**：双击 `星流书阁.exe` 启动本地服务并打开浏览器，程序驻留右下角托盘；托盘/文件关联/拖拽拖入 exe 可导入文件；首次运行如遇 Windows「已保护你的电脑」，点「更多信息 → 仍要运行」即可（也可直接双击 `启动星流书阁.bat`）。`安装文件关联.bat` 可把 .epub/.txt/.pdf 等双击关联到星流书阁（只写当前用户注册表）。项目采用系统自带 .NET WinForms 编译成约 54 KB 的绿色小壳，不引入 Electron/Tauri 运行时依赖（源码见 `desktop/ShugeShell.cs`，图标/清单见 `desktop/shuge.ico`、`desktop/app.manifest`）；SignPath 免费签名获批后，发布包中的 `星流书阁.exe` 将由 SignPath Foundation 证书签名；未签名 exe 可能被个别杀软启发式误报，可自行审阅或用系统 `csc.exe` 编译。
+- **桌面壳**：双击 `星流书阁.exe` 启动本地服务并打开浏览器，程序驻留右下角托盘；托盘/文件关联/拖拽拖入 exe 可导入文件；首次运行如遇 Windows「已保护你的电脑」，点「更多信息 → 仍要运行」即可（也可直接双击 `启动星流书阁.bat`）。`安装文件关联.bat` 可把 .epub/.txt/.pdf 等双击关联到星流书阁（只写当前用户注册表）。项目采用系统自带 .NET WinForms 编译成约 54 KB 的绿色小壳，不引入 Electron/Tauri 运行时依赖（源码见 `desktop/ShugeShell.cs`，图标/清单见 `desktop/shuge.ico`、`desktop/app.manifest`）。**当前 `星流书阁.exe` 未签名（unsigned）**；未来若通过 SignPath 申请或改用付费证书，发布包中的 exe 才会带签名。未签名 exe 可能被个别杀软启发式误报，可自行审阅或用系统 `csc.exe` 编译。
 - **英文界面与无障碍**：侧栏底部「English / 中文」一键切换；新增跳到主内容、键盘导航（Enter/空格打开卡片与侧栏、Alt+1~9 切页、`?` 快捷键帮助、弹窗 Tab 焦点循环、Esc 关闭）、ARIA 语义与高对比度校色。
 - **PDF 批注与文本重排**：PDF 可直接选字高亮/写想法（按页面归一化矩形保存）、页面叠加高亮与批注条；点「文本重排」按页抽取文本重排阅读。CBR 依赖本机 WinRAR 自带 UnRAR（已实测通过）；MOBI/AZW3 等可在详情页转 EPUB（优先本机 Calibre，未安装走内置，不捆绑 Calibre）。
 
@@ -231,5 +243,5 @@ docker compose up -d --build
 
 ## 十一、License
 
-星流书阁项目代码采用 MIT License（见 `LICENSE`）。第三方组件：内置 `web/pdfjs/` 为 Mozilla pdf.js（Apache-2.0，见 `web/pdfjs/LICENSE`）；Windows 绿色包中的 Python 3.12 embeddable 运行时由构建脚本从 python.org 原样下载（PSF-2.0）。完整清单见 `THIRD_PARTY_NOTICES.md`。本项目不含闭源专有组件，代码签名政策见 `SIGNING_POLICY.md`。
+星流书阁项目代码采用 MIT License（见 `LICENSE`）。第三方组件：内置 `web/pdfjs/` 为 Mozilla pdf.js（Apache-2.0，见 `web/pdfjs/LICENSE`），其附带的 Liberation Sans 字体（OFL 1.1）、Foxit 字体（BSD 类）与 Adobe CMap 字符映射表（BSD 类）许可声明均保留在对应目录；Windows 绿色包中的 Python 3.12 embeddable 运行时由构建脚本从 python.org 原样下载（PSF-2.0）。完整清单见 `THIRD_PARTY_NOTICES.md`。本项目不含闭源专有组件，未使用 GPL/AGPL/LGPL 等 copyleft 组件；代码签名政策见 `SIGNING_POLICY.md`。
 

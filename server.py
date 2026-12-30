@@ -51,6 +51,7 @@ import shuge_formats as FORMATS
 import shuge_qr as QR
 import shuge_offline as OFF
 import shuge_errors as ERR
+import shuge_safety as SAFE
 
 try:
     sys.stdout.reconfigure(encoding="utf-8", errors="replace")
@@ -258,6 +259,7 @@ def load_reader_settings(conn, uid):
 
 def log(msg):
     try:
+        msg = SAFE.strip_abs_paths(msg)
         os.makedirs(LOGS_DIR, exist_ok=True)
         try:
             if os.path.isfile(LOG_PATH) and os.path.getsize(LOG_PATH) > 2 * 1024 * 1024:
@@ -274,13 +276,15 @@ def log(msg):
 # 配置
 # --------------------------------------------------------------------------
 def load_config():
-    cfg = {"library_dir": "", "port": 8765, "share_mode": False, "fulltext": True, "auto_backup_daily": False, "export_template": "classic", "host": "", "assistant_enabled": False}
+    cfg = {"library_dir": "", "port": 8765, "share_mode": False, "fulltext": True, "auto_backup_daily": False, "export_template": "classic", "host": "", "assistant_enabled": False, "prefs": {}}
     if os.path.exists(CONFIG_PATH):
         try:
             with open(CONFIG_PATH, "r", encoding="utf-8") as f:
                 data = json.load(f)
             if isinstance(data, dict):
                 cfg.update(data)
+                if not isinstance(cfg.get("prefs"), dict):
+                    cfg["prefs"] = {}
         except Exception:
             pass
     # 命令行 / 环境变量覆盖
@@ -291,8 +295,11 @@ def load_config():
     if port_arg:
         try:
             cfg["port"] = int(port_arg)
+            cfg["_port_explicit"] = True
         except Exception:
-            pass
+            cfg["_port_explicit"] = False
+    else:
+        cfg["_port_explicit"] = False
     if not os.path.isdir(cfg.get("library_dir") or ""):
         cfg["library_dir"] = ""
     return cfg
@@ -300,6 +307,16 @@ def load_config():
 
 def save_config():
     try:
+        # 保留已有 config.json 里的非敏感字段，避免覆盖
+        prev = {}
+        if os.path.isfile(CONFIG_PATH):
+            try:
+                with open(CONFIG_PATH, "r", encoding="utf-8") as f:
+                    prev = json.load(f)
+                if not isinstance(prev, dict):
+                    prev = {}
+            except Exception:
+                prev = {}
         out = {
             "library_dir": LIB_DIR,
             "port": CFG.get("port", 8765),
@@ -308,9 +325,13 @@ def save_config():
             "auto_backup_daily": bool(CFG.get("auto_backup_daily", False)),
             "export_template": str(CFG.get("export_template") or "classic"),
             "assistant_enabled": bool(CFG.get("assistant_enabled", False)),
+            "prefs": CFG.get("prefs", {}) if isinstance(CFG.get("prefs"), dict) else {},
         }
         if CFG.get("host"):
             out["host"] = CFG.get("host")
+        for k in ("auto_backup_daily",):
+            if k in prev and k not in out:
+                out[k] = prev[k]
         with open(CONFIG_PATH, "w", encoding="utf-8") as f:
             json.dump(out, f, ensure_ascii=False, indent=2)
     except Exception as e:
@@ -328,6 +349,173 @@ def share_mode():
     if HOST_ARG and HOST_ARG not in ("127.0.0.1", "localhost", "::1"):
         return True
     return False
+
+
+# --------------------------------------------------------------------------
+# 设置中心 · prefs（阅读 / 书架 / 书库 / 网络）白名单 + 类型/范围校验
+# --------------------------------------------------------------------------
+FEATURE_KEYS = (
+    "stats", "notes", "authors", "series", "archives", "organize", "continueCard",
+    "homeStats", "batch", "upload", "commandPalette", "tts", "annotations",
+    "bookmarks", "wallpaper", "reflow", "summary",
+    # 设置中心“功能开关”前端键（与 SC.FEATURES 对齐；默认全开）
+    "reader_tts", "reader_annot", "reader_bookmark", "reader_search", "reader_wallpaper",
+    "reader_reflow", "sidebar_stats", "sidebar_notes", "sidebar_authors", "sidebar_series",
+    "sidebar_archives", "organizer", "batch", "upload", "continue_card", "lan_share",
+    "assistant", "auto_backup", "quick_cmd", "theme_switch",
+)
+PREFS_GROUPS = ("reading", "shelf", "library", "network", "features")
+PREFS_SCHEMA = {
+    "reading": {
+        "font": ("enum", ["song", "hei", "kai", "system"], "song"),
+        "fontSize": ("int", 14, 36, 20),
+        "lineHeight": ("float", 1.2, 2.4, 1.9),
+        "paraSpacing": ("float", 0.0, 2.5, 0.5),
+        "indent": ("enum", [0, 1, 2], 2),
+        "pageWidth": ("int", 560, 1200, 720),
+        "pageMargin": ("int", 8, 64, 24),
+        "justify": ("bool", True),
+        "dualPage": ("bool", False),
+        "bgColor": ("color", "#f3ede0"),
+        "wallpaperDim": ("int", 0, 80, 30),
+        "wallpaperBlur": ("int", 0, 12, 4),
+        "autoHideToolbar": ("bool", False),
+        "autoMarkReading": ("bool", True),
+        "autoMarkRead": ("bool", False),
+        "edgeFlipSensitivity": ("enum", ["low", "mid", "high"], "mid"),
+        "perBookOverride": ("bool", False),
+    },
+    "shelf": {
+        "layout": ("enum", ["grid", "list"], "grid"),
+        "cardSize": ("float", 0.8, 1.4, 1.0),
+        "density": ("enum", ["compact", "normal", "loose"], "normal"),
+        "pageSize": ("enum", [60, 100, 200], 100),
+        "defaultSort": ("enum", ["recent", "title", "author", "progress"], "recent"),
+        "defaultView": ("enum", ["shelf", "reading", "all", "fav"], "shelf"),
+        "rememberPosition": ("bool", True),
+        "showContinue": ("bool", True),
+        "showAuthor": ("bool", True),
+        "showSeries": ("bool", True),
+        "showProgress": ("bool", True),
+        "showTags": ("bool", True),
+        "uiScale": ("int", 90, 120, 100),
+        "theme": ("enum", ["light", "dark", "system"], "system"),
+        "reduceMotion": ("bool", False),
+    },
+    "library": {
+        "autoScanOnStart": ("bool", True),
+        "autoUnpack": ("bool", True),
+        "autoAuthorFromFilename": ("bool", True),
+        "autoPlaceholderCover": ("bool", True),
+        "backupTiming": ("enum", ["never", "before_scan", "daily", "close"], "before_scan"),
+        "backupKeep": ("int", 1, 30, 7),
+        "ftsEnabled": ("bool", True),
+    },
+    "network": {
+        "port": ("int_or_zero", 1024, 65535, 0),
+        "assistantEnabled": ("bool", False),
+    },
+    "features": {k: ("bool", True) for k in FEATURE_KEYS},
+}
+
+
+def _prefs_defaults():
+    return {g: {k: spec[-1] for k, spec in fields.items()} for g, fields in PREFS_SCHEMA.items()}
+
+
+def _coerce_pref(spec, v):
+    kind = spec[0]
+    if kind == "bool":
+        if not isinstance(v, bool):
+            raise ValueError("需要 true/false")
+        return v
+    if kind in ("int", "int_or_zero"):
+        if isinstance(v, bool) or not isinstance(v, int):
+            raise ValueError("需要整数")
+        lo, hi, dfl = spec[1], spec[2], spec[3]
+        if kind == "int_or_zero":
+            if v != 0 and not (lo <= v <= hi):
+                raise ValueError("端口需为 0 或 %d–%d" % (lo, hi))
+        elif not (lo <= v <= hi):
+            raise ValueError("超出范围 %d–%d" % (lo, hi))
+        return v
+    if kind == "float":
+        if isinstance(v, bool) or not isinstance(v, (int, float)) or not math.isfinite(float(v)):
+            raise ValueError("需要数字")
+        lo, hi = spec[1], spec[2]
+        return round(min(hi, max(lo, float(v))), 3)
+    if kind == "enum":
+        vals, dfl = spec[1], spec[2]
+        if v not in vals:
+            raise ValueError("取值不在允许范围")
+        return v
+    if kind == "color":
+        if not isinstance(v, str) or not re.fullmatch(r"#[0-9a-fA-F]{6}", v):
+            raise ValueError("颜色需为 #rrggbb")
+        return v.lower()
+    return spec[-1]
+
+
+def _validate_prefs(patch, partial=True):
+    """校验 prefs 片段。返回 (clean, errors)；未知字段忽略，类型/枚举非法进 errors，数值越界夹紧。"""
+    clean = {}
+    errors = []
+    if not isinstance(patch, dict):
+        return {}, ["设置内容必须是对象"]
+    for group, fields in PREFS_SCHEMA.items():
+        raw = patch.get(group)
+        if raw is None:
+            continue
+        if not isinstance(raw, dict):
+            errors.append("%s 设置必须是对象" % group)
+            continue
+        out = {}
+        for key, spec in fields.items():
+            if key not in raw:
+                continue
+            try:
+                out[key] = _coerce_pref(spec, raw[key])
+            except ValueError as e:
+                errors.append("%s.%s：%s" % (group, key, e))
+        # 组内未知字段忽略，不报错
+        clean[group] = out
+    if not partial:
+        # 全量校验：缺的组补默认值，已有组保留校验后的值
+        merged = _prefs_defaults()
+        for g, vals in clean.items():
+            merged[g].update(vals)
+        clean = merged
+    return clean, errors
+
+
+def _prefs_load():
+    defaults = _prefs_defaults()
+    stored = CFG.get("prefs") if isinstance(CFG.get("prefs"), dict) else {}
+    clean, _err = _validate_prefs(stored, partial=True)
+    for g, vals in clean.items():
+        defaults[g].update(vals)
+    return defaults
+
+
+def _prefs_apply_to_cfg(prefs):
+    """prefs 与现有 config 键同步（主题/书架等仅存 prefs；开关/端口回写 CFG，端口重启生效）。"""
+    try:
+        net = prefs.get("network", {})
+        lib = prefs.get("library", {})
+        if "assistantEnabled" in net:
+            CFG["assistant_enabled"] = bool(net["assistantEnabled"])
+        if "ftsEnabled" in lib:
+            CFG["fulltext"] = bool(lib["ftsEnabled"])
+        if "port" in net and isinstance(net["port"], int) and net["port"] != 0:
+            CFG["port"] = int(net["port"])
+    except Exception:
+        pass
+
+
+def _prefs_save(prefs):
+    CFG["prefs"] = prefs
+    _prefs_apply_to_cfg(prefs)
+    save_config()
 
 
 # ---------------- 本机豆包自动化控制（/api/assistant/*） ----------------
@@ -393,6 +581,25 @@ def _assistant_rate_ok():
             return False
         hits.append(now)
         _ASSISTANT_RATE_HITS[:] = hits
+    return True
+
+
+# KOSync 建号按 IP 限流（防枚举/爆破）：10 分钟窗口内每 IP 最多 10 次
+_KOSYNC_CREATE_HITS = {}
+_KOSYNC_CREATE_LOCK = threading.Lock()
+KOSYNC_CREATE_WINDOW = 600
+KOSYNC_CREATE_LIMIT = 10
+
+
+def _kosync_create_rate_ok(ip):
+    now = time.time()
+    with _KOSYNC_CREATE_LOCK:
+        hits = [t for t in _KOSYNC_CREATE_HITS.get(ip, []) if now - t < KOSYNC_CREATE_WINDOW]
+        if len(hits) >= KOSYNC_CREATE_LIMIT:
+            _KOSYNC_CREATE_HITS[ip] = hits
+            return False
+        hits.append(now)
+        _KOSYNC_CREATE_HITS[ip] = hits
     return True
 
 
@@ -504,28 +711,99 @@ if not TOOLS["unrar"]:
 # 数据库
 # --------------------------------------------------------------------------
 DB_LOCK = threading.RLock()
-
+DB_WRITE_LOCK = threading.RLock()   # 写事务串行化：网络盘/FUSE 上避免并发写把 WAL 打坏
 
 _DB_POOL = []
 _DB_POOL_LOCK = threading.Lock()
 _DB_POOL_MAX = 8
+# WAL 在网络盘/FUSE 上依赖 -shm/-wal 共享内存与 mmap，可能不可靠；初始化 WAL 失败时全局回退 DELETE。
+_JOURNAL_DELETE = False
+
+
+def _apply_pragmas(conn):
+    """连接级 PRAGMA：busy_timeout 兜底 + 同步级别；journal_mode 失败时回退 DELETE（不依赖共享内存）。"""
+    global _JOURNAL_DELETE
+    try:
+        conn.execute("PRAGMA busy_timeout=15000")
+    except Exception:
+        pass
+    try:
+        conn.execute("PRAGMA synchronous=NORMAL")
+    except Exception:
+        pass
+    try:
+        if _JOURNAL_DELETE:
+            conn.execute("PRAGMA journal_mode=DELETE")
+        else:
+            cur = conn.execute("PRAGMA journal_mode=WAL")
+            mode = cur.fetchone()
+            if mode is not None:
+                mv = str(mode[0]).lower()
+                if mv not in ("wal", "memory"):
+                    _JOURNAL_DELETE = True
+                    conn.execute("PRAGMA journal_mode=DELETE")
+    except sqlite3.OperationalError:
+        _JOURNAL_DELETE = True
+        try:
+            conn.execute("PRAGMA journal_mode=DELETE")
+        except Exception:
+            pass
+    except Exception:
+        _JOURNAL_DELETE = True
+
+
+class _NotFound(Exception):
+    """写操作目标行不存在（区别于 sqlite 错误，不走重试/丢弃）。"""
+
+
+def _is_db_ioerr(ex):
+    """判断是否为 SQLite 磁盘 I/O / 损坏类错误（网络盘/FUSE 上常见 SQLITE_IOERR / BUSY 扩散）。"""
+    if ex is None:
+        return False
+    if isinstance(ex, (sqlite3.OperationalError, sqlite3.DatabaseError, sqlite3.IntegrityError)):
+        msg = str(ex).lower()
+        if any(k in msg for k in ("i/o error", "disk i/o", "sqlite_ioerr", "sqlite_ioerr",
+                                  "database disk image is malformed", "file is not a database",
+                                  "unable to open database file")):
+            return True
+    return False
 
 
 class _PooledConn(object):
     """连接池包装：close() 把连接还回池里，而不是每次请求重新打开 SQLite 文件。
-    一次只被一个线程借出；归还和借出时都会清理残留事务。"""
+    一次只被一个线程借出；归还和借出时都会清理残留事务。
+    连接发生 I/O 错误后必须 discard()：坏连接不得再回池复用，避免错误状态扩散到其他访问。"""
 
-    __slots__ = ("_conn", "_pool")
+    __slots__ = ("_conn", "_pool", "_dead")
 
     def __init__(self, conn, pool):
         object.__setattr__(self, "_conn", conn)
         object.__setattr__(self, "_pool", pool)
+        object.__setattr__(self, "_dead", False)
+
+    def discard(self):
+        """标记坏连接并物理关闭，不归还池。"""
+        c = object.__getattribute__(self, "_conn")
+        object.__setattr__(self, "_dead", True)
+        object.__setattr__(self, "_conn", None)
+        if c is not None:
+            try:
+                c.close()
+            except Exception:
+                pass
 
     def close(self):
         c = object.__getattribute__(self, "_conn")
         if c is None:
             return
+        dead = object.__getattribute__(self, "_dead")
         object.__setattr__(self, "_conn", None)
+        if dead:
+            try:
+                c.close()
+            except Exception:
+                pass
+            return
         try:
             if c.in_transaction:
                 c.rollback()
@@ -575,10 +853,7 @@ def db():
     if conn is None:
         conn = sqlite3.connect(DB_PATH, timeout=30, check_same_thread=False)
         conn.row_factory = sqlite3.Row
-        try:
-            conn.execute("PRAGMA busy_timeout=15000")
-        except Exception:
-            pass
+        _apply_pragmas(conn)
     else:
         try:
             if conn.in_transaction:
@@ -586,6 +861,58 @@ def db():
         except Exception:
             pass
     return _PooledConn(conn, _DB_POOL)
+
+
+def _fallback_to_delete():
+    """WAL 在网络盘/FUSE 上运行时出现 I/O 错误：全局回退 DELETE 日志模式，并清空池内缓存连接，
+    后续新连接一律走 DELETE（不依赖 -shm/-wal 共享内存与 mmap）。"""
+    global _JOURNAL_DELETE
+    _JOURNAL_DELETE = True
+    with _DB_POOL_LOCK:
+        for c in _DB_POOL:
+            try:
+                c.close()
+            except Exception:
+                pass
+        _DB_POOL.clear()
+
+
+def db_write_retry(write_fn):
+    """写事务执行器：IOERR 时丢弃坏连接 → 回退 DELETE → 在新连接上重试一次；其余 sqlite 错误原样抛出。
+    write_fn(conn) 内部完成 SQL 执行（提交由本函数统一处理）。返回新连接最后一次读取所需的标记由调用方自取。"""
+    last = None
+    for attempt in range(2):
+        conn = db()
+        try:
+            write_fn(conn)
+            conn.commit()
+            return conn
+        except sqlite3.Error as e:
+            last = e
+            conn.discard()
+            if _is_db_ioerr(e) and attempt == 0:
+                _fallback_to_delete()
+                continue
+            raise
+        finally:
+            conn.close()
+    raise last
+
+
+def _db_execute_retry(conn, sql, params=(), retries=4):
+    """写/读操作在 SQLITE_BUSY 上短暂重试；I/O 错误直接抛出让上层丢弃坏连接。"""
+    last = None
+    for attempt in range(retries + 1):
+        try:
+            return conn.execute(sql, params)
+        except sqlite3.OperationalError as e:
+            last = e
+            msg = str(e).lower()
+            if "busy" in msg and attempt < retries:
+                time.sleep(0.05 * (attempt + 1))
+                continue
+            raise
+    raise last
 
 
 SCHEMA_VERSION = 5
@@ -651,6 +978,7 @@ def init_db():
                 cur INTEGER DEFAULT 0,
                 pct REAL DEFAULT 0,
                 last_read REAL DEFAULT 0,
+                rev INTEGER DEFAULT 0,
                 PRIMARY KEY (user_id, book_id)
             );
             CREATE TABLE IF NOT EXISTS annotations (
@@ -776,6 +1104,9 @@ def init_db():
         rcols = [r[1] for r in conn.execute("PRAGMA table_info(reading_log)").fetchall()]
         if "chars" not in rcols:
             conn.execute("ALTER TABLE reading_log ADD COLUMN chars REAL DEFAULT 0")
+        scols = [r[1] for r in conn.execute("PRAGMA table_info(user_book_state)").fetchall()]
+        if "rev" not in scols:
+            conn.execute("ALTER TABLE user_book_state ADD COLUMN rev INTEGER DEFAULT 0")
         ver = conn.execute("PRAGMA user_version").fetchone()[0]
         if ver < SCHEMA_VERSION:
             if ver < 2:
@@ -832,7 +1163,8 @@ BOOK_SELECT = (
     "COALESCE(b.fp,'') AS fp, COALESCE(b.description,'') AS description, COALESCE(b.publisher,'') AS publisher, "
     "COALESCE(b.language,'') AS language, "
     "COALESCE(s.status,'unread') AS status, COALESCE(s.fav,0) AS fav, COALESCE(s.tags,'[]') AS tags, "
-    "COALESCE(s.cur,0) AS cur, COALESCE(s.pct,0) AS pct, COALESCE(s.last_read,0) AS last_read "
+    "COALESCE(s.cur,0) AS cur, COALESCE(s.pct,0) AS pct, COALESCE(s.last_read,0) AS last_read, "
+    "COALESCE(s.rev,0) AS rev "
     "FROM books b LEFT JOIN user_book_state s ON s.book_id=b.id AND s.user_id=? "
 )
 
@@ -933,8 +1265,11 @@ def _shelf_member_ids(conn, sid, uid=1):
 def state_get(conn, uid, bid):
     r = conn.execute("SELECT * FROM user_book_state WHERE user_id=? AND book_id=?", (uid, bid)).fetchone()
     if r:
-        return dict(r)
-    return {"user_id": uid, "book_id": bid, "status": "unread", "fav": 0, "tags": "[]", "cur": 0, "pct": 0, "last_read": 0}
+        d = dict(r)
+        d.setdefault("rev", 0)
+        return d
+    return {"user_id": uid, "book_id": bid, "status": "unread", "fav": 0, "tags": "[]",
+            "cur": 0, "pct": 0, "last_read": 0, "rev": 0}
 
 
 def state_update(conn, uid, bid, **fields):
@@ -943,11 +1278,19 @@ def state_update(conn, uid, bid, **fields):
         return
     keys = list(fields.keys())
     for k in keys:
-        if k not in ("status", "fav", "tags", "cur", "pct", "last_read"):
+        if k not in ("status", "fav", "tags", "cur", "pct", "last_read", "rev"):
             raise ValueError("bad state field: " + k)
     sets = ", ".join("%s=?" % k for k in keys)
     vals = [fields[k] for k in keys] + [uid, bid]
     conn.execute("UPDATE user_book_state SET %s WHERE user_id=? AND book_id=?" % sets, vals)
+
+
+def state_bump_rev(conn, uid, bid):
+    """进度类字段被接受写入后单调递增 rev，供多端乐观锁比对。"""
+    try:
+        conn.execute("UPDATE user_book_state SET rev=COALESCE(rev,0)+1 WHERE user_id=? AND book_id=?", (uid, bid))
+    except Exception:
+        pass
 
 
 def add_oplog(conn, uid, action, detail=""):
@@ -957,6 +1300,25 @@ def add_oplog(conn, uid, action, detail=""):
         conn.execute("DELETE FROM op_log WHERE id NOT IN (SELECT id FROM op_log ORDER BY id DESC LIMIT 500)")
     except Exception:
         pass
+
+
+def _pdf_looks_valid(path):
+    """PDF 结构校验：除魔数 %PDF 外，尾部必须存在 trailer / startxref / %%EOF，拒绝仅魔数冒充的 PDF。"""
+    try:
+        size = os.path.getsize(path)
+        with open(path, "rb") as f:
+            head = f.read(1024)
+            if not head.lstrip().startswith(b"%PDF"):
+                return False
+            if size > 4096:
+                f.seek(max(0, size - 4096))
+                tail = f.read(4096)
+            else:
+                tail = head + f.read()
+        low = tail.lower()
+        return (b"%%eof" in low and b"startxref" in low and b"trailer" in low)
+    except OSError:
+        return False
 
 
 def file_fingerprint(path):
@@ -1072,16 +1434,21 @@ class EpubBook:
             return None
 
     def _load(self):
+        import shuge_safety as SAFE
         opf = ""
         c = self.read("META-INF/container.xml")
         if c:
             try:
-                txt = c.decode("utf-8", "ignore")
-                m = re.search(r'full-path\s*=\s*["\']([^"\']+)["\']', txt)
-                if m:
-                    opf = urllib.parse.unquote(m.group(1))
+                # container.xml 同样走安全 XML 解析（拒 DOCTYPE/ENTITY），不再用正则宽松提取
+                croot = SAFE.xml_fromstring(c)
+                for rf in croot.iter():
+                    if _lname(rf.tag) == "rootfile":
+                        fp = rf.get("full-path") or ""
+                        if fp:
+                            opf = urllib.parse.unquote(fp)
+                            break
             except Exception:
-                pass
+                opf = ""
         if not opf:
             opfs = [n for n in self.z.namelist() if n.lower().endswith(".opf")]
             if opfs:
@@ -1093,17 +1460,12 @@ class EpubBook:
         data = self.read(self.opf_path)
         if data is None:
             raise ValueError("epub opf 读取失败")
-        text = data.decode("utf-8", "ignore")
-        root = None
+        # OPF 安全解析失败（含 DOCTYPE/ENTITY、宽编码异常或结构损坏）即判 broken，不回退正则宽松解析
         try:
-            import shuge_safety as SAFE
             root = SAFE.xml_fromstring(data)
         except Exception:
-            root = None
-        if root is not None:
-            self._parse_et(root)
-        else:
-            self._parse_regex(text)
+            raise ValueError("epub opf 解析失败（已按安全策略拒绝或文件损坏）")
+        self._parse_et(root)
 
     def _parse_et(self, root):
         meta = None
@@ -1414,14 +1776,22 @@ class EpubBook:
         ch_dir = posixpath.dirname(p)
 
         def resolver(src):
-            s = (src or "").strip()
-            if not s:
+            raw = (src or "").strip().replace("\\", "/")
+            if not raw:
                 return ""
-            # 只允许包内资源；外部 http(s) 图片一律置空，避免阅读/分享时被动外联泄露 IP
-            if s.lower().startswith(("http://", "https://", "//")):
+            # 协议相对协议（//host/...）必须在斜杠折叠之前拦截，避免 // 被折成 / 绕过
+            if raw.lower().startswith("//"):
                 return ""
-            if s.lower().startswith("data:"):
-                return s if s.lower().startswith(("data:image/png", "data:image/jpeg", "data:image/gif", "data:image/webp")) else ""
+            s = re.sub(r"/{2,}", "/", raw)
+            low = s.lower()
+            if low.startswith("//"):
+                return ""
+            # data: 仅放行常见位图，脚本 SVG 等其余 data: 置空
+            if low.startswith("data:"):
+                return s if low.startswith(("data:image/png", "data:image/jpeg", "data:image/gif", "data:image/webp")) else ""
+            # 其余任何带协议头的引用（http:/\、https:\、javascript:、file: 等）一律置空，只留包内相对路径
+            if re.match(r"^[a-zA-Z][a-zA-Z0-9+.-]*:", s):
+                return ""
             fp = _resolve(ch_dir, s)
             return "/api/book/%s/asset?p=%s" % (bid, urllib.parse.quote(fp))
 
@@ -1495,13 +1865,13 @@ class _Sanitizer(HTMLParser):
         if tag == "image":  # SVG 图片
             href = d.get("xlink:href") or d.get("href") or d.get("src")
             if href:
-                self.out.append('<img src="%s" alt="">' % htmlmod.escape(self.resolver(href), quote=True))
+                self.out.append('<img src="%s" alt="" loading="lazy" decoding="async">' % htmlmod.escape(self.resolver(href), quote=True))
             return
         if tag == "img":
             src = d.get("src") or d.get("data-src") or ""
             if src:
                 self.out.append(
-                    '<img src="%s" alt="%s">'
+                    '<img src="%s" alt="%s" loading="lazy" decoding="async">'
                     % (htmlmod.escape(self.resolver(src), quote=True), htmlmod.escape(d.get("alt") or "", quote=True))
                 )
             return
@@ -1954,6 +2324,9 @@ def parse_book_item(bid, path, relpath, size, mtime):
                 info["wc"] = len(text)
             except Exception:
                 pass
+        elif ext == "pdf":
+            if not _pdf_looks_valid(path):
+                info["meta"] = json.dumps({"broken": True})
         elif ext in TEXT_READ_EXTS:
             # 新增文本文档格式：扫描时解析正文、统计章节与字数，并尝试读取内嵌标题/作者
             try:
@@ -2202,8 +2575,8 @@ def _safe_name(s):
     return s[:80] or "archive"
 
 
-MAX_EXTRACT_BYTES = 4 * 1024 * 1024 * 1024
-MAX_EXTRACT_FILES = 20000
+MAX_EXTRACT_BYTES = 512 * 1024 * 1024   # 解压实际写出字节上限（防头部失真/zip bomb）
+MAX_EXTRACT_FILES = 4000
 
 
 def _zip_limits_ok(infos):
@@ -2396,10 +2769,14 @@ def _zip_extract_py(archive, dest, pwd="123"):
             tmp = target + ".shuge_part"
             try:
                 with src, open(tmp, "wb") as out:
-                    shutil.copyfileobj(src, out, 1024 * 256)
-                written += i.file_size
-                if written > MAX_EXTRACT_BYTES:
-                    raise ValueError("解压超过安全上限（总大小）")
+                    while True:
+                        chunk = src.read(1024 * 256)
+                        if not chunk:
+                            break
+                        written += len(chunk)
+                        if written > MAX_EXTRACT_BYTES:
+                            raise ValueError("解压超过安全上限（总大小）")
+                        out.write(chunk)
                 os.replace(tmp, target)
             except Exception:
                 try:
@@ -3730,16 +4107,26 @@ class Handler(BaseHTTPRequestHandler):
         self._sec_headers()
         self.end_headers()
 
+    @staticmethod
+    def _gzip_eligible(ctype, size):
+        if size <= 1024:
+            return False
+        ct = (ctype or "").lower()
+        return (ct.startswith("text/") or "javascript" in ct or "css" in ct or "json" in ct
+                or "manifest" in ct or "svg" in ct)
+
     def send_file(self, path, ctype=None, cache="no-cache", download_name=None):
         if not os.path.isfile(path):
             return self.send_404("文件不存在")
         size = os.path.getsize(path)
         if not ctype:
             ctype = mimetypes.guess_type(path)[0] or "application/octet-stream"
+        accept_enc = (self.headers.get("Accept-Encoding") or "").lower()
+        gzip_ok = "gzip" in accept_enc and self._gzip_eligible(ctype, size) and not download_name
         rng = (self.headers.get("Range") or "").strip()
         start, end = 0, size - 1
         code = 200
-        if rng and size >= 0:
+        if rng and size >= 0 and not gzip_ok:
             m = re.fullmatch(r"bytes=(\d*)-(\d*)", rng)
             if m and (m.group(1) or m.group(2)):
                 try:
@@ -3758,7 +4145,7 @@ class Handler(BaseHTTPRequestHandler):
                     code = 206
                 except (ValueError, OverflowError):
                     pass
-        # 静态文件 ETag：命中 If-None-Match 时回 304，避免每次启动重传整份前端
+        # 静态文件 ETag：基于文件 mtime+size；压缩表示与未压缩表示共用同一 ETag，Vary: Accept-Encoding 避免错配
         etag = None
         try:
             st = os.stat(path)
@@ -3770,6 +4157,7 @@ class Handler(BaseHTTPRequestHandler):
             self.send_response(304)
             self.send_header("ETag", etag)
             self.send_header("Cache-Control", cache)
+            self.send_header("Vary", "Accept-Encoding")
             self.send_header("Content-Length", "0")
             self._sec_headers()
             self.end_headers()
@@ -3777,8 +4165,27 @@ class Handler(BaseHTTPRequestHandler):
         self.send_response(code)
         self.send_header("Content-Type", ctype)
         self.send_header("Accept-Ranges", "bytes")
+        self.send_header("Vary", "Accept-Encoding")
         if etag:
             self.send_header("ETag", etag)
+        if gzip_ok:
+            try:
+                with open(path, "rb") as f:
+                    raw = f.read()
+                comp = gzip.compress(raw, 6)
+                self.send_header("Content-Encoding", "gzip")
+                self.send_header("Content-Length", str(len(comp)))
+                if download_name:
+                    safe_name = str(download_name).replace("\r", " ").replace("\n", " ")
+                    self.send_header("Content-Disposition", "attachment; filename*=UTF-8''" + urllib.parse.quote(safe_name, safe=""))
+                self.send_header("Cache-Control", cache)
+                self._sec_headers()
+                self.end_headers()
+                self.wfile.write(comp)
+                return
+            except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError, OSError):
+                self.close_connection = True
+                return
         # (Range 支持)
         self.send_header("Content-Length", str(max(0, end - start + 1)))
         if code == 206:
@@ -3883,11 +4290,13 @@ class Handler(BaseHTTPRequestHandler):
                 return False
             name, rest = host.split("]", 1)
             name = name + "]"
-            if rest and not re.fullmatch(r":\d{1,5}", rest):
-                return False
+            if rest:
+                mport = re.fullmatch(r":(\d{1,5})", rest)
+                if not mport or not (1 <= int(mport.group(1)) <= 65535):
+                    return False
         elif ":" in host:
             name, port = host.rsplit(":", 1)
-            if not re.fullmatch(r"\d{1,5}", port):
+            if not re.fullmatch(r"\d{1,5}", port) or not (1 <= int(port) <= 65535):
                 return False
         else:
             name = host
@@ -4050,11 +4459,11 @@ class Handler(BaseHTTPRequestHandler):
     def _check_write_request(self, content_type="json"):
         """校验写请求：Origin / Sec-Fetch-Site / Content-Type / CSRF。失败会直接回 403 并返回 False。"""
         if not self._origin_ok():
-            self.send_json({"error": "forbidden origin"}, 403)
+            self.send_json({"code": "SH-ORIGIN-001", "error": "出于安全考虑，这个来源的请求被拦下了"}, 403)
             return False
         sfs = (self.headers.get("Sec-Fetch-Site") or "").strip().lower()
         if sfs and sfs not in ("same-origin", "none"):
-            self.send_json({"error": "forbidden cross-site request"}, 403)
+            self.send_json({"code": "SH-ORIGIN-002", "error": "请求来源不是星流书阁页面，已被拦截"}, 403)
             return False
         ct = (self.headers.get("Content-Type") or "").split(";")[0].strip().lower()
         if content_type == "json" and ct != "application/json":
@@ -4655,6 +5064,10 @@ class Handler(BaseHTTPRequestHandler):
                     return self.api_annotations_export_all(qs)
                 if path == "/api/settings/reader":
                     return self.api_get_reader_settings()
+                if path == "/api/settings/prefs":
+                    return self.api_get_prefs()
+                if path == "/api/settings/export":
+                    return self.api_export_prefs()
                 if path == "/api/assistant/settings":
                     return self.api_assistant_settings_get(qs)
                 m = re.match(r"^/api/book/([0-9a-f]{6,16})$", path)
@@ -4720,7 +5133,7 @@ class Handler(BaseHTTPRequestHandler):
         except Exception as e:
             log("GET %s error: %s" % (path, e))
             try:
-                self.send_json({"error": str(e)}, 500)
+                self.send_json({"code": "SH-SYSTEM-001", "error": "星流书阁遇到了一点小问题，已经记录下来"}, 500)
             except Exception:
                 pass
 
@@ -4818,6 +5231,12 @@ class Handler(BaseHTTPRequestHandler):
                 return self.api_change_password(body)
             if path == "/api/settings/reader":
                 return self.api_set_reader_settings(body)
+            if path == "/api/settings/prefs":
+                return self.api_set_prefs(body)
+            if path == "/api/settings/prefs/reset":
+                return self.api_reset_prefs(body)
+            if path == "/api/settings/import":
+                return self.api_import_prefs(body)
             if path == "/api/shelves":
                 return self.api_shelves_save(body)
             if path == "/api/shelves/delete":
@@ -4986,7 +5405,7 @@ class Handler(BaseHTTPRequestHandler):
         except Exception as e:
             log("POST %s error: %s" % (path, e))
             try:
-                self.send_json({"error": str(e)}, 500)
+                self.send_json({"code": "SH-SYSTEM-001", "error": "星流书阁遇到了一点小问题，已经记录下来"}, 500)
             except Exception:
                 pass
 
@@ -5507,6 +5926,9 @@ class Handler(BaseHTTPRequestHandler):
             raise
         return self.send_json({"book": b, "bookmarks": bms, "annotations_count": ann})
 
+    def _send_cover_404(self):
+        return self.send_json({"code": "SH-BOOK-008", "error": "这本书没有封面"}, 404)
+
     def api_book_cover(self, bid):
         conn = db()
         try:
@@ -5536,9 +5958,9 @@ class Handler(BaseHTTPRequestHandler):
                     f.write(data)
                 return self.send_file(fp, ct, cache="max-age=86400")
             except Exception:
-                return self.send_404()
+                return self._send_cover_404()
         if not row["has_cover"] or row["ext"] != "epub":
-            return self.send_404()
+            return self._send_cover_404()
         full = os.path.join(LIB_DIR, row["relpath"])
         try:
             eb = EpubBook(full)
@@ -5547,14 +5969,14 @@ class Handler(BaseHTTPRequestHandler):
             finally:
                 eb.close()
             if not data or not ext:
-                return self.send_404()
+                return self._send_cover_404()
             fp = os.path.join(COVERS_DIR, bid + "." + ext)
             with open(fp, "wb") as f:
                 f.write(data)
             ctype = mimetypes.guess_type(fp)[0] or "image/jpeg"
             return self.send_file(fp, ctype, cache="max-age=86400")
         except Exception:
-            return self.send_404()
+            return self._send_cover_404()
 
     def api_book_toc(self, bid):
         conn = db()
@@ -5594,7 +6016,9 @@ class Handler(BaseHTTPRequestHandler):
                 chs = [{"i": i, "t": "第 %d 页" % (i + 1)} for i in range(len(imgs))]
                 return self.send_json({"kind": "cbz", "total": len(chs), "chapters": chs})
             except Exception as e:
-                return self.send_json({"kind": "ext", "total": 0, "chapters": [], "message": str(e)[:500]})
+                log("SH-BOOK-003 toc comic failed: %s" % type(e).__name__)
+                return self.send_json({"kind": "ext", "total": 0, "chapters": [],
+                                       "message": "这本书的文件不完整或已损坏", "code": "SH-BOOK-003"}, 400)
         if ext == "pdf":
             return self.send_json({"kind": "pdf", "total": 1, "chapters": [{"i": 0, "t": "PDF 文档"}]})
         return self.send_json({"kind": "ext", "total": 0, "chapters": [],
@@ -5784,43 +6208,71 @@ class Handler(BaseHTTPRequestHandler):
             if not b:
                 return self.send_json({"code": "SH-OFFLINE-003", "error": "星流书阁里没有这本书（可能被移动或删除了）"}, 404)
             bfp = str(b.get("fp") or "")
-            if fp and bfp and fp != bfp:
-                return self.send_json({"code": "SH-OFFLINE-014", "error": "这本书在电脑上已经变了"}, 409)
+            # 指纹比对：记录带了指纹但与本机不一致 → 拒绝（书已被替换）；旧客户端不带指纹时按历史兼容放行
+            if bfp and fp and fp != bfp:
+                return self.send_json({"code": "SH-BOOK-006", "error": "这本书在电脑上已经变过了"}, 409)
             now = time.time()
             st = state_get(conn, self.uid, bid)
+            rec_ts = _safe_float(body.get("last_read", body.get("ts", body.get("timestamp"))), 0.0, 0.0, 4_000_000_000.0)
+            # 时间戳乐观比对：记录比本机旧（或同一时刻进度更低）不静默覆盖，返回冲突与当前进度
+            newer = False
+            if rec_ts > 0 and st.get("last_read"):
+                if rec_ts < float(st["last_read"]) or (abs(rec_ts - float(st["last_read"])) < 1e-6 and pct <= float(st.get("pct") or 0)):
+                    newer = True
+            if newer:
+                return self.send_json({"code": "SH-PROG-004", "error": "这份阅读记录比电脑上的进度更旧，没有覆盖",
+                                       "current": self._progress_current(st),
+                                       "stale": ["progress"] + (["bookmarks"] if marks else [])}, 409)
             status = st.get("status") or "unread"
             if status == "unread" and (pct > 0.2 or chapter > 0):
                 status = "reading"
             if pct >= 99.5:
                 status = "done"
-            state_update(conn, self.uid, bid, cur=chapter, pct=round(pct, 2), last_read=now, status=status)
-            added = 0
-            for m in marks:
-                ex = conn.execute(
-                    "SELECT 1 FROM bookmarks WHERE book_id=? AND user_id=? AND chapter=? AND COALESCE(snippet,'')=?",
-                    (bid, self.uid, m["chapter"], m["snippet"])).fetchone()
-                if ex:
-                    continue
-                conn.execute("INSERT INTO bookmarks (user_id, book_id, chapter, pct, snippet, note, created) VALUES (?,?,?,?,?,?,?)",
-                             (self.uid, bid, m["chapter"], round(m["pct"], 2), m["snippet"], m["note"], m["created"] or now))
-                added += 1
-            conn.commit()
+            with DB_WRITE_LOCK:
+                state_update(conn, self.uid, bid, cur=chapter, pct=round(pct, 2), last_read=rec_ts or now, status=status)
+                state_bump_rev(conn, self.uid, bid)
+                added = 0
+                for m in marks:
+                    ex = conn.execute(
+                        "SELECT 1 FROM bookmarks WHERE book_id=? AND user_id=? AND chapter=? AND COALESCE(snippet,'')=?",
+                        (bid, self.uid, m["chapter"], m["snippet"])).fetchone()
+                    if ex:
+                        continue
+                    conn.execute("INSERT INTO bookmarks (user_id, book_id, chapter, pct, snippet, note, created) VALUES (?,?,?,?,?,?,?)",
+                                 (self.uid, bid, m["chapter"], round(m["pct"], 2), m["snippet"], m["note"], m["created"] or now))
+                    added += 1
+                conn.commit()
             add_oplog(conn, self.uid, "offline_import", "导入手机离线阅读记录：《%s》第 %d 章" % (b.get("title") or bid, chapter + 1))
             conn.commit()
+            st = state_get(conn, self.uid, bid)
             return self.send_json({"ok": True, "title": b.get("title") or b.get("name") or "", "chapter": chapter,
-                                   "pct": round(pct, 2), "bookmarks_added": added,
+                                   "pct": round(pct, 2), "rev": int(st.get("rev") or 0), "bookmarks_added": added,
                                    "message": "已导入：看到第 %d 章（%s%%）%s" % (
                                        chapter + 1, round(pct, 1), ("，新增 %d 个书签" % added) if added else "")})
+        except sqlite3.Error as e:
+            conn.discard()
+            if _is_db_ioerr(e):
+                _fallback_to_delete()
+                log("SH-IO-004 offline import db ioerr: %s %s" % (type(e).__name__, SAFE.strip_abs_paths(str(e))))
+                return self.send_json({"code": "SH-IO-004", "error": "存储盘暂时读写不稳定，这次保存没有成功"}, 503)
+            raise
         finally:
             conn.close()
+
+    def _progress_current(self, st):
+        return {"chapter": int(st.get("cur") or 0), "pct": round(float(st.get("pct") or 0), 2),
+                "frac": round(float(st.get("pct") or 0) / 100.0, 4),
+                "last_read": float(st.get("last_read") or 0), "rev": int(st.get("rev") or 0)}
 
     def api_update_progress(self, bid, body):
         chapter = _safe_int(body.get("chapter"), 0, 0, 10_000_000)
         pct = _safe_float(body.get("pct"), 0.0, 0.0, 100.0)
         seconds = _safe_float(body.get("seconds"), 0.0, 0.0, 600.0)
+        base_rev_raw = body.get("base_rev")
+        base_rev = None if base_rev_raw in (None, "", []) else _safe_int(base_rev_raw, -1, -1, 9_000_000_000)
         conn = db()
         try:
-            r = conn.execute("SELECT id, wc FROM books WHERE id=? AND COALESCE(missing,0)=0", (bid,)).fetchone()
+            r = _db_execute_retry(conn, "SELECT id, wc FROM books WHERE id=? AND COALESCE(missing,0)=0", (bid,)).fetchone()
             if not r:
                 return self.send_404("书籍不存在")
             st = state_get(conn, self.uid, bid)
@@ -5828,21 +6280,39 @@ class Handler(BaseHTTPRequestHandler):
                 prev_pct = float(st.get("pct") or 0)
             except Exception:
                 prev_pct = 0.0
+            # 乐观锁：客户端带了 base_rev 且与服务端 rev 不一致 → 另一台设备已更新，不覆盖，返回当前进度
+            if base_rev is not None and base_rev >= 0 and base_rev != int(st.get("rev") or 0):
+                return self.send_json({"code": "SH-PROG-003", "error": "另一台设备已经更新了阅读进度",
+                                       "current": self._progress_current(st)}, 409)
             status = st.get("status") or "unread"
             if status == "unread" and (pct > 0.2 or chapter > 0):
                 status = "reading"
             if pct >= 99.5:
                 status = "done"
             now = time.time()
-            state_update(conn, self.uid, bid, cur=chapter, pct=round(pct, 2), last_read=now, status=status)
-            if seconds > 0:
-                wc = int(r["wc"] or 0)
-                chars = max(0.0, (pct - prev_pct) / 100.0 * wc) if wc > 0 else 0.0
-                conn.execute("INSERT INTO reading_log (user_id, book_id, ts, seconds, chars) VALUES (?,?,?,?,?)",
-                             (self.uid, bid, now, seconds, round(chars, 1)))
-                conn.execute("DELETE FROM reading_log WHERE id NOT IN (SELECT id FROM reading_log ORDER BY id DESC LIMIT 20000)")
-            conn.commit()
-            return self.send_json({"ok": True, "status": status, "pct": round(pct, 2), "last_read": now})
+
+            def write(c):
+                state_update(c, self.uid, bid, cur=chapter, pct=round(pct, 2), last_read=now, status=status)
+                state_bump_rev(c, self.uid, bid)
+                if seconds > 0:
+                    wc = int(r["wc"] or 0)
+                    chars = max(0.0, (pct - prev_pct) / 100.0 * wc) if wc > 0 else 0.0
+                    c.execute("INSERT INTO reading_log (user_id, book_id, ts, seconds, chars) VALUES (?,?,?,?,?)",
+                              (self.uid, bid, now, seconds, round(chars, 1)))
+                    c.execute("DELETE FROM reading_log WHERE id NOT IN (SELECT id FROM reading_log ORDER BY id DESC LIMIT 20000)")
+
+            with DB_WRITE_LOCK:
+                db_write_retry(write)
+            st = state_get(conn, self.uid, bid)
+            return self.send_json({"ok": True, "status": status, "pct": round(pct, 2),
+                                   "last_read": now, "rev": int(st.get("rev") or 0)})
+        except sqlite3.Error as e:
+            conn.discard()
+            if _is_db_ioerr(e):
+                _fallback_to_delete()
+                log("SH-IO-004 progress db ioerr: %s %s" % (type(e).__name__, SAFE.strip_abs_paths(str(e))))
+                return self.send_json({"code": "SH-IO-004", "error": "存储盘暂时读写不稳定，这次保存没有成功"}, 503)
+            raise
         finally:
             conn.close()
 
@@ -5908,15 +6378,26 @@ class Handler(BaseHTTPRequestHandler):
         note = str(body.get("note") or "")[:300]
         conn = db()
         try:
-            if not conn.execute("SELECT 1 FROM books WHERE id=? AND COALESCE(missing,0)=0", (bid,)).fetchone():
+            if not _db_execute_retry(conn, "SELECT 1 FROM books WHERE id=? AND COALESCE(missing,0)=0", (bid,)).fetchone():
                 return self.send_404("书籍不存在")
-            conn.execute("INSERT INTO bookmarks (user_id, book_id, chapter, pct, snippet, note, created) VALUES (?,?,?,?,?,?,?)",
-                         (self.uid, bid, chapter, pct, snippet, note, time.time()))
-            conn.commit()
+
+            def write(c):
+                c.execute("INSERT INTO bookmarks (user_id, book_id, chapter, pct, snippet, note, created) VALUES (?,?,?,?,?,?,?)",
+                          (self.uid, bid, chapter, pct, snippet, note, time.time()))
+
+            with DB_WRITE_LOCK:
+                db_write_retry(write)
             bms = [dict(r) for r in conn.execute(
                 "SELECT id, chapter, pct, snippet, note, created FROM bookmarks WHERE book_id=? AND user_id=? ORDER BY created DESC",
                 (bid, self.uid))]
             return self.send_json({"ok": True, "bookmarks": bms})
+        except sqlite3.Error as e:
+            conn.discard()
+            if _is_db_ioerr(e):
+                _fallback_to_delete()
+                log("SH-IO-004 bookmark db ioerr: %s %s" % (type(e).__name__, SAFE.strip_abs_paths(str(e))))
+                return self.send_json({"code": "SH-IO-004", "error": "存储盘暂时读写不稳定，这次保存没有成功"}, 503)
+            raise
         finally:
             conn.close()
 
@@ -6379,6 +6860,63 @@ class Handler(BaseHTTPRequestHandler):
         finally:
             conn.close()
 
+    # ---------- 设置中心 prefs ----------
+    def api_get_prefs(self):
+        return self.send_json({"prefs": _prefs_load()})
+
+    def api_set_prefs(self, body):
+        patch = body.get("patch") if isinstance(body.get("patch"), dict) else body
+        clean, errors = _validate_prefs(patch, partial=True)
+        if errors:
+            return self.send_json({"code": "SH-VALIDATION-003", "error": "；".join(errors)}, 400)
+        prefs = _prefs_load()
+        for g, vals in clean.items():
+            prefs[g].update(vals)
+        _prefs_save(prefs)
+        return self.send_json({"ok": True, "prefs": prefs})
+
+    def api_reset_prefs(self, body):
+        defaults = _prefs_defaults()
+        if not isinstance(body, dict):
+            body = {}
+        group = body.get("group")
+        scope = body.get("scope")
+        if scope == "all" or not group:
+            prefs = defaults
+        elif group in PREFS_SCHEMA:
+            prefs = _prefs_load()
+            prefs[group] = defaults[group]
+        else:
+            return self.send_json({"code": "SH-VALIDATION-003", "error": "未知设置组"}, 400)
+        _prefs_save(prefs)
+        return self.send_json({"ok": True, "prefs": prefs})
+
+    def api_export_prefs(self):
+        prefs = _prefs_load()
+        # 仅导出非敏感开关项；令牌/密码/绝对路径一律不进响应
+        settings = {
+            "fulltext": bool(CFG.get("fulltext", True)),
+            "share_mode": bool(CFG.get("share_mode")),
+            "auto_backup_daily": bool(CFG.get("auto_backup_daily", False)),
+            "export_template": str(CFG.get("export_template") or "classic"),
+            "assistant_enabled": bool(CFG.get("assistant_enabled", False)),
+        }
+        return self.send_json({"format": "xingliu-settings", "version": 1, "prefs": prefs, "settings": settings})
+
+    def api_import_prefs(self, body):
+        if not isinstance(body, dict):
+            return self.send_json({"code": "SH-VALIDATION-001", "error": "导入内容必须是对象"}, 400)
+        data = body.get("data") if isinstance(body.get("data"), dict) else body
+        if not isinstance(data, dict):
+            return self.send_json({"code": "SH-VALIDATION-001", "error": "导入内容必须是对象"}, 400)
+        incoming = data.get("prefs") if isinstance(data.get("prefs"), dict) else data
+        # 严格 schema：全量校验通过后才一次性写入；任一字段非法都不改现有设置（原子）
+        clean, errors = _validate_prefs(incoming, partial=False)
+        if errors:
+            return self.send_json({"code": "SH-VALIDATION-003", "error": "；".join(errors)}, 400)
+        _prefs_save(clean)
+        return self.send_json({"ok": True, "prefs": clean})
+
     def api_reading_stats(self):
         conn = db()
         try:
@@ -6713,20 +7251,35 @@ class Handler(BaseHTTPRequestHandler):
             if not b:
                 return self.send_404("书籍不存在")
             now = time.time()
-            if aid:
-                cur = conn.execute("UPDATE annotations SET chapter=?, chapter_title=?, anchor=?, anchor_end=?, quote=?, prefix=?, suffix=?, meta=?, note=?, color=?, pct=?, updated=? "
-                             "WHERE id=? AND user_id=? AND book_id=?",
-                             (chapter, chapter_title, anchor, anchor_end, quote, prefix, suffix, meta, note, color, pct, now, aid, self.uid, bid))
-                if not cur.rowcount:
-                    return self.send_404("批注不存在或已删除")
-            else:
-                cur = conn.execute("INSERT INTO annotations (user_id, book_id, chapter, chapter_title, anchor, anchor_end, quote, prefix, suffix, meta, note, color, pct, created, updated) "
-                                   "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
-                                   (self.uid, bid, chapter, chapter_title, anchor, anchor_end, quote, prefix, suffix, meta, note, color, pct, now, now))
-                aid = cur.lastrowid
-            conn.commit()
+            box = {"aid": aid}
+
+            def write(c):
+                if box["aid"]:
+                    cur = _db_execute_retry(c, "UPDATE annotations SET chapter=?, chapter_title=?, anchor=?, anchor_end=?, quote=?, prefix=?, suffix=?, meta=?, note=?, color=?, pct=?, updated=? "
+                                 "WHERE id=? AND user_id=? AND book_id=?",
+                                 (chapter, chapter_title, anchor, anchor_end, quote, prefix, suffix, meta, note, color, pct, now, aid, self.uid, bid))
+                    if not cur.rowcount:
+                        raise _NotFound("批注不存在或已删除")
+                else:
+                    cur = _db_execute_retry(c, "INSERT INTO annotations (user_id, book_id, chapter, chapter_title, anchor, anchor_end, quote, prefix, suffix, meta, note, color, pct, created, updated) "
+                                       "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                                       (self.uid, bid, chapter, chapter_title, anchor, anchor_end, quote, prefix, suffix, meta, note, color, pct, now, now))
+                    box["aid"] = cur.lastrowid
+
+            with DB_WRITE_LOCK:
+                db_write_retry(write)
+            aid = box["aid"]
             r = conn.execute("SELECT * FROM annotations WHERE id=? AND user_id=?", (aid, self.uid)).fetchone()
             return self.send_json({"ok": True, "annotation": dict(r) if r else None})
+        except _NotFound as nf:
+            return self.send_404(str(nf))
+        except sqlite3.Error as e:
+            conn.discard()
+            if _is_db_ioerr(e):
+                _fallback_to_delete()
+                log("SH-IO-004 annotation db ioerr: %s %s" % (type(e).__name__, SAFE.strip_abs_paths(str(e))))
+                return self.send_json({"code": "SH-IO-004", "error": "存储盘暂时读写不稳定，这次保存没有成功"}, 503)
+            raise
         finally:
             conn.close()
 
@@ -8101,8 +8654,11 @@ class Handler(BaseHTTPRequestHandler):
             magic_err = "不是有效的 BZ2 压缩包"
         elif ext in ("xz", "txz") and not first.startswith(b"\xfd7zXZ\x00"):
             magic_err = "不是有效的 XZ 压缩包"
-        elif ext == "pdf" and not first.startswith(b"%PDF"):
-            magic_err = "不是有效的 PDF 文件"
+        elif ext == "pdf":
+            if not first.startswith(b"%PDF"):
+                magic_err = "不是有效的 PDF 文件"
+            elif not _pdf_looks_valid(tmp):
+                magic_err = "PDF 结构不完整（缺少 trailer/startxref/%%EOF），可能已损坏"
         if magic_err:
             try:
                 os.remove(tmp)
@@ -9107,10 +9663,10 @@ class Handler(BaseHTTPRequestHandler):
     # ---------- 账号 / 共享模式 ----------
     def handle_auth_post(self, path):
         if not self._origin_ok():
-            return self.send_json({"error": "forbidden origin"}, 403)
+            return self.send_json({"code": "SH-ORIGIN-001", "error": "出于安全考虑，这个来源的请求被拦下了"}, 403)
         sfs = (self.headers.get("Sec-Fetch-Site") or "").strip().lower()
         if sfs and sfs not in ("same-origin", "none"):
-            return self.send_json({"error": "forbidden cross-site request"}, 403)
+            return self.send_json({"code": "SH-ORIGIN-002", "error": "请求来源不是星流书阁页面，已被拦截"}, 403)
         ct = (self.headers.get("Content-Type") or "").split(";")[0].strip().lower()
         if ct != "application/json":
             return self.send_json({"error": "Content-Type 必须是 application/json"}, 415)
@@ -9533,7 +10089,14 @@ class Handler(BaseHTTPRequestHandler):
         un = (self.headers.get("x-auth-user") or "").strip()
         key = (self.headers.get("x-auth-key") or "").strip().lower()
         if method == "POST" and path == "/kosync/users/create":
+            ip = self.client_address[0] if self.client_address else ""
+            if not _kosync_create_rate_ok(ip):
+                return self.send_json({"code": "SH-RATE-001", "error": "操作太频繁了，休息一下再试"}, 429)
             code, obj = EXT.kosync_create(body.get("username"), body.get("password"))
+            if code == 409:
+                return self.send_json({"code": "SH-AUTH-009", "error": "这个同步账号已经有人用了"}, 409)
+            if code == 400:
+                return self.send_json({"code": "SH-AUTH-010", "error": "用户名或密码格式不符合要求"}, 400)
             return self.send_json(obj, code)
         if method == "GET" and path == "/kosync/users/auth":
             if EXT.kosync_auth(un, key):
@@ -9554,6 +10117,27 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_PUT(self):
         return self.do_POST()
+
+    def _method_not_allowed(self):
+        # 未注册的 HTTP 方法（TRACE / FROB / DELETE / 未知动词等）：统一 SH 信封 JSON，不再返回内置 501 页
+        return self.send_json({"code": "SH-SYSTEM-002", "error": "这个操作星流书阁不支持"}, 405)
+
+    def do_DELETE(self):
+        return self._method_not_allowed()
+
+    def do_TRACE(self):
+        return self._method_not_allowed()
+
+    def do_OPTIONS(self):
+        return self._method_not_allowed()
+
+    def do_HEAD(self):
+        return self._method_not_allowed()
+
+    def __getattr__(self, name):
+        if isinstance(name, str) and name.startswith("do_"):
+            return self._method_not_allowed
+        raise AttributeError(name)
 
 
 DUP_BRACKET_RE = re.compile(r"[\(（\[【][^）)\]】]{0,20}(解压码|密码|限制级|机翻|z-library|zlibrary)[^）)\]】]*[）)\]】]")
@@ -9964,18 +10548,33 @@ def main():
     bind_host = HOST_ARG or ("0.0.0.0" if CFG.get("share_mode") else "127.0.0.1")
     server = None
     last_err = None
-    for p in range(port, port + 20):
+    explicit = bool(CFG.get("_port_explicit"))
+    if not (1 <= int(port) <= 65535):
+        log("start failed: invalid port %s" % port)
+        print("[星流书阁] 无法启动服务：端口号必须在 1–65535 之间。（SH-PORT-001）")
+        if not _no_browser():
+            input("按回车退出...")
+        return
+    if explicit:
+        # 用户显式指定 --port：不做 +1…+19 静默漂移，被占用即明确报错
         try:
-            server = ThreadingHTTPServer((bind_host, p), Handler)
+            server = ThreadingHTTPServer((bind_host, port), Handler)
             server.daemon_threads = True
-            port = p
-            break
         except OSError as e:
             last_err = e
-            continue
+    else:
+        for p in range(port, port + 20):
+            try:
+                server = ThreadingHTTPServer((bind_host, p), Handler)
+                server.daemon_threads = True
+                port = p
+                break
+            except OSError as e:
+                last_err = e
+                continue
     if server is None:
-        log("start failed: %s" % last_err)
-        print("[星流书阁] 无法启动服务：端口被别的程序占用了，请关掉占用端口的程序或换个端口再试。（SH-PORT-001）\n      技术信息：%s" % last_err)
+        log("start failed: %s" % SAFE.strip_abs_paths(str(last_err)))
+        print("[星流书阁] 无法启动服务：端口被别的程序占用了，请关掉占用端口的程序或换个端口再试。（SH-PORT-001）")
         if not _no_browser():
             input("按回车退出...")
         return

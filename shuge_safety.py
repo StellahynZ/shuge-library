@@ -70,3 +70,30 @@ def is_private_literal(host):
     except ValueError:
         return False
     return bool(ip.is_loopback or ip.is_private or ip.is_link_local)
+
+
+_ABS_PATH_RE = None
+
+
+def strip_abs_paths(text):
+    """日志脱敏：把消息里的绝对路径替换为其文件名，只保留类型/相对名，不暴露主机目录结构。"""
+    global _ABS_PATH_RE
+    if text is None:
+        return ""
+    s = str(text)
+    try:
+        import re as _re
+        if _ABS_PATH_RE is None:
+            # Unix 绝对路径（含 ~/ 与 /home/user/...）与 Windows 盘符路径
+            _ABS_PATH_RE = _re.compile(
+                r"(?:[A-Za-z]:\\|~/|/)[^\s\"'<>|*?\[\]]*", _re.I)
+
+        def _base(m):
+            p = m.group(0)
+            tail = p.replace("\\", "/").rstrip("/").split("/")[-1]
+            return tail if tail else "<path>"
+
+        s = _ABS_PATH_RE.sub(_base, s)
+    except Exception:
+        pass
+    return s

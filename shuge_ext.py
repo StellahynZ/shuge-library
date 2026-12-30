@@ -153,9 +153,12 @@ def ensure_kosync_tables(conn):
 
 
 def kosync_create(username, password):
+    import re as _re
     username = str(username or "").strip()
     password = str(password or "")
-    if not username or len(username) > 40 or len(password) < 4:
+    # 长度与字符集校验：用户名 4–40 位（字母/数字/._-），密码 4–128 位；不破坏 KOReader 正常建号协议
+    if (not (4 <= len(username) <= 40) or not _re.fullmatch(r"[A-Za-z0-9_.\-]+", username)
+            or not (4 <= len(password) <= 128)):
         return 400, {"message": "invalid username or password"}
     md5 = hashlib.md5(password.encode("utf-8")).hexdigest()
     conn = CORE.db()

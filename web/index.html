@@ -289,14 +289,16 @@ select.sel{
 .r-barline{position:absolute;left:0;right:0;bottom:-1px;height:2px;background:transparent}
 .r-barline i{display:block;height:100%;width:0;background:var(--gold);transition:width .2s}
 
-#r-scroll{flex:1;overflow-y:auto;scrollbar-gutter:stable}
+#r-scroll{flex:1;overflow-y:auto;scrollbar-gutter:stable;position:relative;z-index:1}
 #r-content{
   max-width:var(--rw);margin:0 auto;padding:46px 34px 60px;
   font-family:var(--rff);font-size:var(--rfs);line-height:var(--rlh);color:var(--rtx);
   word-break:break-word;overflow-wrap:anywhere;
+  line-break:strict;text-autospace:normal;font-kerning:normal;text-rendering:optimizeLegibility;
 }
 [data-rtheme="night"] #r-content img{filter:brightness(.86)}
 #r-content p{margin:0 0 var(--rds,.95em);text-indent:var(--rind,2em);text-align:justify}
+#r-content[data-align="left"] p{text-align:left}
 #r-content h1,#r-content h2,#r-content h3{text-align:center;font-weight:700;margin:.6em 0 1em;line-height:1.45}
 #r-content h1{font-size:1.35em}
 #r-content h2{font-size:1.2em}
@@ -1163,6 +1165,71 @@ kbd{font-family:var(--sans);font-size:10px;line-height:1.4;padding:1px 5px;borde
 .hit-nav button{min-height:40px;padding:6px 10px;border-radius:8px;border:1px solid var(--line2);background:transparent;color:var(--tx2);cursor:pointer}
 .hit-nav .sp{flex:1}
 .hit-item.cur{background:rgba(201,162,39,.14)}
+
+/* ===== v3.1 设置中心 / 功能开关 / 冲突条 / 动效 ===== */
+.sc-wrap{display:flex;gap:14px;min-height:58vh}
+.sc-nav{flex:0 0 148px;display:flex;flex-direction:column;gap:4px}
+.sc-nav-item{text-align:left;padding:9px 11px;border-radius:9px;border:1px solid transparent;background:none;color:var(--tx2);font-size:13px;cursor:pointer}
+.sc-nav-item.on{background:var(--panel);border-color:var(--line);color:var(--tx)}
+.sc-body{flex:1;min-width:0}
+.sc-toolbar{display:flex;gap:8px;align-items:center;margin-bottom:12px;flex-wrap:wrap}
+.sc-toolbar #sc-search{flex:1;min-width:160px;min-height:38px;padding:7px 11px;border-radius:9px;border:1px solid var(--line2);background:var(--panel);color:var(--tx)}
+.sc-tb-btns{display:flex;gap:6px;flex-wrap:wrap}
+.sc-group{margin-bottom:18px}
+.sc-group-h{display:flex;align-items:center;justify-content:space-between;gap:10px;margin:6px 0 10px}
+.sc-group-h b{font-size:14px}
+.sc-leg-sec{font-size:11px;letter-spacing:.18em;color:var(--tx3);margin:12px 0 6px}
+.sc-items{display:flex;flex-direction:column;gap:10px}
+.sc-item{display:flex;gap:12px;align-items:center;justify-content:space-between;padding:10px 12px;border:1px solid var(--line);border-radius:11px;background:var(--panel)}
+.sc-it-main{min-width:0;flex:1}
+.sc-it-label{font-size:13px;color:var(--tx);display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.sc-it-desc{font-size:11.5px;color:var(--tx3);margin-top:3px;line-height:1.5}
+.sc-it-ctl{flex:0 0 auto;display:flex;align-items:center;gap:8px}
+.sc-mod{font-size:10.5px;color:var(--amber,#c98a2b);border:1px solid currentColor;border-radius:6px;padding:1px 6px}
+.sc-mod.off{display:none}
+.sc-more{margin-top:10px}
+.sc-more summary{cursor:pointer;font-size:12.5px;color:var(--tx2);padding:6px 0}
+.sc-toggle{width:44px;height:25px;border-radius:13px;border:1px solid var(--line2);background:var(--bg);position:relative;cursor:pointer;flex:0 0 auto;transition:background .15s}
+.sc-toggle span{position:absolute;top:2px;left:2px;width:19px;height:19px;border-radius:50%;background:#fff;box-shadow:0 1px 3px rgba(0,0,0,.3);transition:transform .15s}
+.sc-toggle.on{background:var(--accent,#3d7a5f);border-color:var(--accent,#3d7a5f)}
+.sc-toggle.on span{transform:translateX(19px)}
+.sc-num{display:flex;align-items:center;gap:8px}
+.sc-val{font-size:12px;color:var(--tx2);min-width:34px;text-align:right}
+.sc-item input[type=number]{min-height:34px;width:84px;padding:5px 8px;border-radius:8px;border:1px solid var(--line2);background:var(--bg);color:var(--tx)}
+.sc-item select{min-height:34px;padding:5px 8px;border-radius:8px;border:1px solid var(--line2);background:var(--bg);color:var(--tx)}
+.sc-item input[type=range]{width:110px}
+.sc-legacy{margin-top:14px;padding-top:12px;border-top:1px solid var(--line)}
+.sc-legacy h4{font-size:13px;margin:10px 0 8px}
+#r-wplayer{position:absolute;inset:0;z-index:0;background-size:cover;background-position:center;background-repeat:no-repeat;pointer-events:none}
+#r-conflict{position:absolute;top:58px;left:50%;transform:translateX(-50%);z-index:20;display:none;align-items:center;gap:10px;background:var(--panel);border:1px solid var(--line2);border-radius:11px;padding:8px 12px;box-shadow:0 6px 20px rgba(0,0,0,.25);font-size:12.5px;max-width:92%}
+#r-conflict.on{display:flex}
+#r-conflict .rc-btns{display:flex;gap:6px}
+#r-conflict button{min-height:32px;padding:5px 11px;border-radius:8px;border:1px solid var(--line2);background:var(--bg);color:var(--tx);cursor:pointer}
+#r-conflict button:first-child{background:var(--accent,#3d7a5f);color:#fff;border-color:var(--accent,#3d7a5f)}
+body.reduce-motion *,body.reduce-motion *::before,body.reduce-motion *::after{animation-duration:.01ms!important;transition-duration:.01ms!important}
+#view[data-density="compact"] .card{gap:6px}
+#view[data-cardsize="small"] .card{font-size:12px}
+#view[data-cardsize="large"] .card{font-size:14px}
+body.fo-reader_tts [data-feature="reader_tts"]{display:none!important}
+body.fo-reader_annot [data-feature="reader_annot"]{display:none!important}
+body.fo-reader_bookmark [data-feature="reader_bookmark"]{display:none!important}
+body.fo-reader_search [data-feature="reader_search"]{display:none!important}
+body.fo-reader_wallpaper [data-feature="reader_wallpaper"]{display:none!important}
+body.fo-reader_reflow [data-feature="reader_reflow"]{display:none!important}
+body.fo-sidebar_stats [data-feature="sidebar_stats"]{display:none!important}
+body.fo-sidebar_notes [data-feature="sidebar_notes"]{display:none!important}
+body.fo-sidebar_authors [data-feature="sidebar_authors"]{display:none!important}
+body.fo-sidebar_series [data-feature="sidebar_series"]{display:none!important}
+body.fo-sidebar_archives [data-feature="sidebar_archives"]{display:none!important}
+body.fo-organizer [data-feature="organizer"]{display:none!important}
+body.fo-batch [data-feature="batch"]{display:none!important}
+body.fo-upload [data-feature="upload"]{display:none!important}
+body.fo-continue_card [data-feature="continue_card"]{display:none!important}
+body.fo-lan_share [data-feature="lan_share"]{display:none!important}
+body.fo-assistant [data-feature="assistant"]{display:none!important}
+body.fo-auto_backup [data-feature="auto_backup"]{display:none!important}
+body.fo-quick_cmd [data-feature="quick_cmd"]{display:none!important}
+body.fo-theme_switch [data-feature="theme_switch"]{display:none!important}
 </style>
 </head>
 <body>
@@ -1177,22 +1244,22 @@ kbd{font-family:var(--sans);font-size:10px;line-height:1.4;padding:1px 5px;borde
     <div class="nav-item on" data-nav="shelf"><svg viewBox="0 0 24 24"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/></svg><span>书架</span><span class="n" id="n-all">0</span></div>
     <div class="nav-item" data-nav="reading"><svg viewBox="0 0 24 24"><path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z"/><path d="M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z"/></svg><span>在读</span><span class="n" id="n-reading">0</span></div>
     <div class="nav-item" data-nav="fav"><svg viewBox="0 0 24 24"><path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z"/></svg><span>收藏</span><span class="n" id="n-fav">0</span></div>
-    <div class="nav-item" data-nav="notes"><svg viewBox="0 0 24 24"><path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4z"/></svg><span>批注笔记</span><span class="n" id="n-notes">0</span></div>
-    <div class="nav-item" data-nav="stats"><svg viewBox="0 0 24 24"><polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/></svg><span>阅读统计</span></div>
-    <div class="nav-item" data-nav="authors"><svg viewBox="0 0 24 24"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg><span>作者</span><span class="n" id="n-authors">0</span></div>
-    <div class="nav-item" data-nav="series"><svg viewBox="0 0 24 24"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/><line x1="9" y1="8" x2="16" y2="8"/><line x1="9" y1="12" x2="16" y2="12"/></svg><span>系列</span><span class="n" id="n-series">0</span></div>
+    <div class="nav-item" data-nav="notes" data-feature="sidebar_notes"><svg viewBox="0 0 24 24"><path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4z"/></svg><span>批注笔记</span><span class="n" id="n-notes">0</span></div>
+    <div class="nav-item" data-nav="stats" data-feature="sidebar_stats"><svg viewBox="0 0 24 24"><polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/></svg><span>阅读统计</span></div>
+    <div class="nav-item" data-nav="authors" data-feature="sidebar_authors"><svg viewBox="0 0 24 24"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg><span>作者</span><span class="n" id="n-authors">0</span></div>
+    <div class="nav-item" data-nav="series" data-feature="sidebar_series"><svg viewBox="0 0 24 24"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/><line x1="9" y1="8" x2="16" y2="8"/><line x1="9" y1="12" x2="16" y2="12"/></svg><span>系列</span><span class="n" id="n-series">0</span></div>
     <div class="side-sec" style="display:flex;align-items:center;justify-content:space-between;padding-right:8px">我的书架<button id="btn-shelf-mgr" style="font-size:10.5px;letter-spacing:0;color:var(--tx3);padding:2px 6px;border-radius:5px;border:1px solid var(--line)">管理</button></div>
     <div id="shelflist"></div>
-    <div class="nav-item" data-nav="archives"><svg viewBox="0 0 24 24"><polyline points="21 8 21 21 3 21 3 8"/><rect x="1" y="3" width="22" height="5"/><line x1="10" y1="12" x2="14" y2="12"/></svg><span>压缩包</span><span class="n" id="n-arch">0</span></div>
-    <div class="nav-item" data-nav="curate"><svg viewBox="0 0 24 24"><path d="M12 2l2.2 6.8L21 11l-6.8 2.2L12 20l-2.2-6.8L3 11l6.8-2.2z"/></svg><span>整理中心</span></div>
+    <div class="nav-item" data-nav="archives" data-feature="sidebar_archives"><svg viewBox="0 0 24 24"><polyline points="21 8 21 21 3 21 3 8"/><rect x="1" y="3" width="22" height="5"/><line x1="10" y1="12" x2="14" y2="12"/></svg><span>压缩包</span><span class="n" id="n-arch">0</span></div>
+    <div class="nav-item" data-nav="curate" data-feature="organizer"><svg viewBox="0 0 24 24"><path d="M12 2l2.2 6.8L21 11l-6.8 2.2L12 20l-2.2-6.8L3 11l6.8-2.2z"/></svg><span>整理中心</span></div>
     <div class="side-sec" style="display:flex;align-items:center;justify-content:space-between;padding-right:8px">标 签<button id="btn-tagmgr" style="font-size:10.5px;letter-spacing:0;color:var(--tx3);padding:2px 6px;border-radius:5px;border:1px solid var(--line)">管理</button></div>
     <div id="taglist"><div class="tag-empty">还没有标签。<br>在书籍详情里添加。</div></div>
     <div class="side-foot">
-      <button class="side-btn" id="btn-upload"><svg viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg><span>上传书籍</span></button>
+      <button class="side-btn" id="btn-upload" data-feature="upload"><svg viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg><span>上传书籍</span></button>
       <button class="side-btn" id="btn-settings"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.01a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.01a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg><span>设置 / 局域网 / 备份</span></button>
       <button class="side-btn" id="btn-scan"><svg viewBox="0 0 24 24"><polyline points="23 4 23 10 17 10"/><polyline points="1 20 1 14 7 14"/><path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"/></svg><span>重新整理书库</span></button>
       <button class="side-btn" id="btn-changelib"><svg viewBox="0 0 24 24"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg><span>更换书库文件夹</span></button>
-      <button class="side-btn" id="btn-theme"><svg id="ic-theme" viewBox="0 0 24 24"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg><span id="theme-label">夜间模式</span></button>
+      <button class="side-btn" id="btn-theme" data-feature="theme_switch"><svg id="ic-theme" viewBox="0 0 24 24"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg><span id="theme-label">夜间模式</span></button>
       <button class="side-btn" id="btn-lang" title="Switch language / 切换语言"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><line x1="2" y1="12" x2="22" y2="12"/><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/></svg><span id="lang-label">English</span></button>
       <button class="side-btn" id="btn-logout" style="display:none"><svg viewBox="0 0 24 24"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/></svg><span>退出登录</span></button>
       <div class="libpath" id="libpath" title=""></div>
@@ -1213,10 +1280,10 @@ kbd{font-family:var(--sans);font-size:10px;line-height:1.4;padding:1px 5px;borde
           <button class="qclear" id="q-clear" title="清空搜索" aria-label="清空搜索">×</button>
           <button class="qfull" id="qfull" title="同时用全文索引搜索正文">全文</button>
         </div>
-        <button class="top-btn cmdk" id="btn-cmdk" title="快速操作（Ctrl+K）" aria-label="快速操作">⌘</button>
-        <button class="top-btn" id="btn-overview" title="书库分类总览：所有大类小类的数字统计"><svg viewBox="0 0 24 24" style="width:14px;height:14px"><path d="M3 3v18h18"/><path d="M7 16v-5M12 16V8M17 16V5"/></svg><span class="tl">总览</span></button>
-        <button class="top-btn" id="btn-batch" title="批量选择书籍"><svg viewBox="0 0 24 24" style="width:14px;height:14px"><polyline points="9 11 12 14 22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/></svg><span class="tl">批量</span></button>
-        <button class="top-btn" id="btn-upload2" title="上传书籍到书库"><svg viewBox="0 0 24 24" style="width:14px;height:14px"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg><span class="tl">上传</span></button>
+        <button class="top-btn cmdk" id="btn-cmdk" title="快速操作（Ctrl+K）" aria-label="快速操作" data-feature="quick_cmd">⌘</button>
+        <button class="top-btn" id="btn-overview" title="书库分类总览：所有大类小类的数字统计" data-feature="organizer"><svg viewBox="0 0 24 24" style="width:14px;height:14px"><path d="M3 3v18h18"/><path d="M7 16v-5M12 16V8M17 16V5"/></svg><span class="tl">总览</span></button>
+        <button class="top-btn" id="btn-batch" title="批量选择书籍" data-feature="batch"><svg viewBox="0 0 24 24" style="width:14px;height:14px"><polyline points="9 11 12 14 22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/></svg><span class="tl">批量</span></button>
+        <button class="top-btn" id="btn-upload2" title="上传书籍到书库" data-feature="upload"><svg viewBox="0 0 24 24" style="width:14px;height:14px"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg><span class="tl">上传</span></button>
         <select class="sel" id="sort">
           <option value="recent">最近阅读</option>
           <option value="title">按书名</option>
@@ -1255,6 +1322,11 @@ kbd{font-family:var(--sans);font-size:10px;line-height:1.4;padding:1px 5px;borde
 
 <!-- 阅读器 -->
 <div id="reader">
+  <div id="r-wplayer" aria-hidden="true"></div>
+  <div id="r-conflict" role="status" aria-live="polite">
+    <span class="rc-msg"></span>
+    <span class="rc-btns"><button type="button" data-rc="jump">跳过去</button><button type="button" data-rc="here">继续这里</button></span>
+  </div>
   <div class="r-top">
     <button id="r-back" title="返回书架"><svg viewBox="0 0 24 24"><polyline points="15 18 9 12 15 6"/></svg></button>
     <div class="r-ttl">
@@ -1263,9 +1335,9 @@ kbd{font-family:var(--sans);font-size:10px;line-height:1.4;padding:1px 5px;borde
     </div>
     <div class="r-pct" id="r-pct">0%</div>
     <button id="r-toc-btn" class="wide" title="目录"><svg viewBox="0 0 24 24"><line x1="8" y1="6" x2="21" y2="6"/><line x1="8" y1="12" x2="21" y2="12"/><line x1="8" y1="18" x2="21" y2="18"/><line x1="3" y1="6" x2="3.01" y2="6"/><line x1="3" y1="12" x2="3.01" y2="12"/><line x1="3" y1="18" x2="3.01" y2="18"/></svg><span>目录</span></button>
-    <button id="r-bm-btn" title="书签"><svg viewBox="0 0 24 24"><path d="M19 21l-7-5-7 5V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z"/></svg></button>
-    <button id="r-search-btn" title="书内搜索"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4.3-4.3"/></svg></button>
-    <button id="r-tts-btn" title="朗读 / 暂停"><svg viewBox="0 0 24 24"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/></svg></button>
+    <button id="r-bm-btn" title="书签" data-feature="reader_bookmark"><svg viewBox="0 0 24 24"><path d="M19 21l-7-5-7 5V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z"/></svg></button>
+    <button id="r-search-btn" title="书内搜索" data-feature="reader_search"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4.3-4.3"/></svg></button>
+    <button id="r-tts-btn" title="朗读 / 暂停" data-feature="reader_tts"><svg viewBox="0 0 24 24"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/></svg></button>
     <button id="r-set-btn" title="阅读设置"><svg viewBox="0 0 24 24"><path d="M4 7V4h16v3"/><path d="M9 20h6"/><path d="M12 4v16"/></svg></button>
     <div class="r-barline"><i id="r-bar"></i></div>
   </div>
@@ -1276,11 +1348,11 @@ kbd{font-family:var(--sans);font-size:10px;line-height:1.4;padding:1px 5px;borde
     <button data-pdf="zoomout">A−</button>
     <button data-pdf="zoomin">A+</button>
     <button data-pdf="night">夜间</button>
-    <button data-pdf="reflow" id="pdf-reflow-btn">文本重排</button>
+    <button data-pdf="reflow" id="pdf-reflow-btn" data-feature="reader_reflow">文本重排</button>
     <span class="hint" style="margin:0;font-size:11.5px">在页面上拖选文字即可批注；批注保存在本机</span>
   </div>
   <div id="r-scroll">
-    <article id="r-content"></article>
+    <article id="r-content" lang="zh-CN"></article>
     <div id="r-pdfwrap"><div id="r-pdfstage"><canvas id="r-pdfcanvas"></canvas><div id="r-pdftextlayer" class="pdf-textlayer"></div><div id="r-pdfoverlay" class="pdf-overlay"></div></div><div id="r-pdfreflow" class="pdf-reflow" style="display:none"></div></div>
     <div class="r-end" id="r-end">
       <button id="r-prev">← 上一章</button>
@@ -1292,9 +1364,9 @@ kbd{font-family:var(--sans);font-size:10px;line-height:1.4;padding:1px 5px;borde
   <div id="r-panel">
     <div class="p-tabs">
       <button data-ptab="toc" class="on">目录</button>
-      <button data-ptab="bm">书签</button>
-      <button data-ptab="ann">批注</button>
-      <button data-ptab="search">搜索</button>
+      <button data-ptab="bm" data-feature="reader_bookmark">书签</button>
+      <button data-ptab="ann" data-feature="reader_annot">批注</button>
+      <button data-ptab="search" data-feature="reader_search">搜索</button>
       <button id="p-close" style="flex:none;width:44px" title="收起">✕</button>
     </div>
     <div class="p-list" id="p-list"></div>
@@ -1304,9 +1376,9 @@ kbd{font-family:var(--sans);font-size:10px;line-height:1.4;padding:1px 5px;borde
     <div class="rb-prog"><input type="range" id="r-prog" min="0" max="1000" value="0" aria-label="本章进度"><span id="r-prog-t">0%</span></div>
     <div class="rb-row">
       <button data-rb="toc" aria-label="目录"><svg viewBox="0 0 24 24"><line x1="8" y1="6" x2="21" y2="6"/><line x1="8" y1="12" x2="21" y2="12"/><line x1="8" y1="18" x2="21" y2="18"/><line x1="3" y1="6" x2="3.01" y2="6"/><line x1="3" y1="12" x2="3.01" y2="12"/><line x1="3" y1="18" x2="3.01" y2="18"/></svg><span>目录</span></button>
-      <button data-rb="search" aria-label="搜索"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4.3-4.3"/></svg><span>搜索</span></button>
-      <button data-rb="bm" aria-label="书签"><svg viewBox="0 0 24 24"><path d="M19 21l-7-5-7 5V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z"/></svg><span>书签</span></button>
-      <button data-rb="ann" aria-label="批注"><svg viewBox="0 0 24 24"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg><span>批注</span></button>
+      <button data-rb="search" aria-label="搜索" data-feature="reader_search"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4.3-4.3"/></svg><span>搜索</span></button>
+      <button data-rb="bm" aria-label="书签" data-feature="reader_bookmark"><svg viewBox="0 0 24 24"><path d="M19 21l-7-5-7 5V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z"/></svg><span>书签</span></button>
+      <button data-rb="ann" aria-label="批注" data-feature="reader_annot"><svg viewBox="0 0 24 24"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg><span>批注</span></button>
       <button data-rb="set" aria-label="排版"><svg viewBox="0 0 24 24"><path d="M4 7V4h16v3"/><path d="M9 20h6"/><path d="M12 4v16"/></svg><span>排版</span></button>
     </div>
   </div>
@@ -1328,7 +1400,7 @@ kbd{font-family:var(--sans);font-size:10px;line-height:1.4;padding:1px 5px;borde
 <div id="dropzone" aria-hidden="true"><div class="dz-inner"><b>松开鼠标，导入到星流书阁</b><span>支持 EPUB / TXT / PDF / MOBI / AZW3 / 漫画 / 压缩包等；文件会复制到书库 _上传</span></div></div>
 <div id="toast" role="status" aria-live="polite"></div>
 
-<script src="/i18n.js?v=2.5.20261230.5"></script>
-<script src="/app.js?v=2.5.20261230.5"></script>
+<script src="/i18n.js?v=2.5.20261230.6"></script>
+<script src="/app.js?v=2.5.20261230.6"></script>
 </body>
 </html>

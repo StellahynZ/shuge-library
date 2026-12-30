@@ -8,7 +8,7 @@
 2. 保持改动聚焦、可审查；涉及界面或行为的改动请在 PR 描述里说明原因与影响范围。
 3. 提交前至少运行：
    ```powershell
-   python -m py_compile server.py shuge_auth.py shuge_ext.py shuge_formats.py shuge_fts.py shuge_ops.py shuge_qr.py
+   python -m py_compile server.py shuge_auth.py shuge_ext.py shuge_formats.py shuge_fts.py shuge_ops.py shuge_qr.py shuge_errors.py shuge_offline.py shuge_safety.py
    ```
    并在本地启动 `python server.py --data-dir .\build\dev-data --library .\build\dev-library --port 18765 --no-browser` 做基本冒烟。
 4. 提交 Pull Request，说明测试方式和截图（如涉及界面）。

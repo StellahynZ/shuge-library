@@ -1,4 +1,501 @@
 /* ============================================================
+   星流书阁 · 设置中心（v3.1）
+   本地优先：设置先落本机 localStorage，再尽力同步 /api/settings/prefs；
+   后端未就绪或请求失败时，本机设置仍然可用，页面不报错、不堵塞。
+   本文件不引入任何外链 / eval / 任意 CSS / JS 注入。
+============================================================ */
+(function () {
+  'use strict';
+
+  var esc = function (s) {
+    return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) {
+      return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
+    });
+  };
+
+  var LS_KEY = 'shuge_prefs';
+  var EXPORT_MARK = 'shuge-prefs';
+  var EXPORT_VERSION = 1;
+
+  /* ---------- 字段清洗与默认值（未知字段忽略，极值钳制） ---------- */
+  var num = function (v, d, lo, hi) {
+    v = +v;
+    if (!isFinite(v)) return d;
+    return Math.max(lo, Math.min(hi, v));
+  };
+  var int = function (v, d, lo, hi) { return Math.round(num(v, d, lo, hi)); };
+  var str = function (v, d, ok) {
+    v = String(v == null ? '' : v).trim();
+    if (!v) return d;
+    return ok.indexOf(v) >= 0 ? v : d;
+  };
+  var bool = function (v, d) { return typeof v === 'boolean' ? v : (v == null ? d : !!v); };
+  var hexColor = function (v, d) {
+    v = String(v == null ? '' : v).trim();
+    if (/^#[0-9a-fA-F]{6}$/.test(v)) return v.toLowerCase();
+    if (/^#[0-9a-fA-F]{3}$/.test(v)) return v.toLowerCase();
+    return d;
+  };
+
+  /* schema: type 决定控件；clean 负责把外部值夹紧到合法范围 */
+  var SCHEMA = {
+    reading: [
+      { key: 'ff', label: '字体', desc: '正文字体：宋体 / 黑体 / 楷体 / 系统默认', keywords: 'font 字体 song hei kai system 宋体 黑体 楷体', type: 'seg', options: [['serif', '宋体'], ['sans', '黑体'], ['kai', '楷体'], ['system', '系统默认']], def: 'serif', clean: function (v) { return str(v, 'serif', ['serif', 'sans', 'kai', 'system']); } },
+      { key: 'fs', label: '字号', desc: '正文字号（14–32 px）', keywords: 'font size 字号 大小 A+ A-', type: 'slider', min: 14, max: 32, step: 1, def: 20, clean: function (v) { return int(v, 20, 14, 32); } },
+      { key: 'lh', label: '行距', desc: '行与行之间的松紧', keywords: 'line height 行距 行间距', type: 'slider', min: 1.2, max: 3.0, step: 0.05, def: 1.9, clean: function (v) { return Math.round(num(v, 1.9, 1.2, 3.0) * 100) / 100; } },
+      { key: 'ds', label: '段距', desc: '段落之间的间距（em）', keywords: 'paragraph spacing 段距 段落', type: 'slider', min: 0.4, max: 1.8, step: 0.05, def: 0.95, clean: function (v) { return Math.round(num(v, 0.95, 0.4, 1.8) * 100) / 100; } },
+      { key: 'ind', label: '首行缩进', desc: '每段开头缩进两字', keywords: 'indent 缩进 首行', type: 'toggle', def: 1, clean: function (v) { return bool(v, true) ? 1 : 0; } },
+      { key: 'w', label: '版心宽度', desc: '正文一行最大宽度（480–1400 px）', keywords: 'measure width 版心 宽度 一行', type: 'slider', min: 480, max: 1400, step: 20, def: 720, clean: function (v) { return int(v, 720, 480, 1400); } },
+      { key: 'margin', label: '左右页边距', desc: '正文到屏幕两侧的留白（12–60 px）', keywords: 'margin 边距 留白 padding', type: 'number', min: 12, max: 60, step: 1, def: 34, advanced: true, clean: function (v) { return int(v, 34, 12, 60); } },
+      { key: 'align', label: '对齐方式', desc: '两端对齐或靠左对齐', keywords: 'align justify left 对齐 两端 靠左', type: 'seg', options: [['justify', '两端对齐'], ['left', '靠左对齐']], def: 'justify', advanced: true, clean: function (v) { return str(v, 'justify', ['justify', 'left']); } },
+      { key: 'dp', label: '双页排版', desc: '宽屏上左右两栏并排显示', keywords: 'double page 双页 两栏 并排', type: 'toggle', def: false, clean: function (v) { return bool(v, false); } },
+      { key: 'th', label: '阅读底色', desc: '纸张 / 护眼 / 夜黑等阅读背景', keywords: 'theme background color 底色 背景 护眼 夜间', type: 'theme', def: 'paper', clean: function (v) { return str(v, 'paper', ['paper', 'green', 'night', 'sepia']); } },
+      { key: 'customBg', label: '自定义背景色', desc: '覆盖阅读底色的自定义颜色（留空跟随底色）', keywords: 'custom background color 自定义 背景色 颜色', type: 'color', def: '', advanced: true, clean: function (v) { return hexColor(v, ''); } },
+      { key: 'wpDim', label: '壁纸暗化', desc: '阅读壁纸压暗程度（0.15–0.8）', keywords: 'wallpaper dim 壁纸 暗化 压暗', type: 'slider', min: 0.15, max: 0.8, step: 0.05, def: 0.45, advanced: true, clean: function (v) { return Math.round(num(v, 0.45, 0.15, 0.8) * 100) / 100; } },
+      { key: 'wpBlur', label: '壁纸模糊强度', desc: '阅读壁纸高斯模糊强度（0–12 px）', keywords: 'wallpaper blur 壁纸 模糊', type: 'slider', min: 0, max: 12, step: 1, def: 0, advanced: true, clean: function (v) { return int(v, 0, 0, 12); } },
+      { key: 'autoHideChrome', label: '工具栏自动显隐', desc: '阅读时轻点正文隐藏工具栏，再点恢复', keywords: 'auto hide toolbar chrome 工具栏 自动 显隐 隐藏', type: 'toggle', def: true, clean: function (v) { return bool(v, true); } },
+      { key: 'autoMarkReading', label: '打开书自动标在读', desc: '打开一本书时自动把状态标为在读', keywords: 'auto mark reading 在读 自动 标记', type: 'toggle', def: true, clean: function (v) { return bool(v, true); } },
+      { key: 'autoMarkDone', label: '读完自动标已读', desc: '进度到末尾时自动标为已读', keywords: 'auto mark done 已读 读完 自动', type: 'toggle', def: true, clean: function (v) { return bool(v, true); } },
+      { key: 'swipe', label: '翻章防误触灵敏度', desc: '低：更容易翻章；高：更不容易误触（不弱于默认安全阈值）', keywords: 'swipe sensitivity touch 翻章 滑动 误触 灵敏度', type: 'seg', options: [['low', '低'], ['mid', '中'], ['high', '高']], def: 'mid', clean: function (v) { return str(v, 'mid', ['low', 'mid', 'high']); } }
+    ],
+    shelf: [
+      { key: 'layout', label: '书架视图', desc: '封面墙网格或列表行', keywords: 'layout grid list 视图 网格 列表 封面墙', type: 'seg', options: [['grid', '网格'], ['list', '列表']], def: 'grid', clean: function (v) { return str(v, 'grid', ['grid', 'list']); } },
+      { key: 'cardSize', label: '卡片尺寸', desc: '书架卡片封面大小', keywords: 'card size cover 卡片 尺寸 封面 大小', type: 'seg', options: [['small', '小'], ['normal', '标准'], ['large', '大']], def: 'normal', clean: function (v) { return str(v, 'normal', ['small', 'normal', 'large']); } },
+      { key: 'density', label: '卡片密度', desc: '卡片之间的疏密程度', keywords: 'density compact loose 密度 紧凑 疏松', type: 'seg', options: [['compact', '紧凑'], ['normal', '标准'], ['loose', '疏松']], def: 'normal', clean: function (v) { return str(v, 'normal', ['compact', 'normal', 'loose']); } },
+      { key: 'pageSize', label: '每页数量', desc: '书架一次加载显示的册数（60 / 100 / 200）', keywords: 'page size limit per page 每页 数量 加载', type: 'select', options: [['60', '60 本'], ['100', '100 本'], ['200', '200 本']], def: 60, clean: function (v) { return int(v, 60, 60, 200); } },
+      { key: 'sort', label: '默认排序', desc: '书架默认按什么排序', keywords: 'sort order 默认排序 最近 书名 大小 进度', type: 'select', options: [['recent', '最近阅读'], ['added', '最近入库'], ['title', '书名'], ['size', '大小'], ['progress', '进度'], ['author', '作者'], ['words', '字数']], def: 'recent', clean: function (v) { return str(v, 'recent', ['recent', 'added', 'title', 'size', 'progress', 'author', 'words']); } },
+      { key: 'view', label: '启动默认视图', desc: '打开星流书阁时进入的页面', keywords: 'default view home startup 启动 默认 页面 视图', type: 'select', options: [['shelf', '书架'], ['reading', '在读'], ['fav', '收藏'], ['notes', '批注笔记']], def: 'shelf', clean: function (v) { return str(v, 'shelf', ['shelf', 'reading', 'fav', 'notes']); } },
+      { key: 'rememberPos', label: '记住上次位置', desc: '返回书架时恢复上次滚动位置', keywords: 'remember scroll position 记住 位置 滚动', type: 'toggle', def: true, clean: function (v) { return bool(v, true); } },
+      { key: 'continueCard', label: '继续阅读卡片', desc: '书架顶部显示「继续阅读」横条', keywords: 'continue reading card 继续阅读 卡片 横条', type: 'toggle', def: true, clean: function (v) { return bool(v, true); } },
+      { key: 'showAuthor', label: '显示作者', desc: '卡片上显示作者名', keywords: 'show author 作者 显示', type: 'toggle', def: true, clean: function (v) { return bool(v, true); } },
+      { key: 'showSeries', label: '显示系列', desc: '卡片上显示所属系列', keywords: 'show series 系列 显示', type: 'toggle', def: true, clean: function (v) { return bool(v, true); } },
+      { key: 'showProgress', label: '显示进度', desc: '卡片上显示阅读进度', keywords: 'show progress 进度 显示', type: 'toggle', def: true, clean: function (v) { return bool(v, true); } },
+      { key: 'showTags', label: '显示标签', desc: '卡片上显示标签', keywords: 'show tags 标签 显示', type: 'toggle', def: false, advanced: true, clean: function (v) { return bool(v, false); } },
+      { key: 'zoom', label: '界面缩放', desc: '整体界面大小（90%–120%）', keywords: 'zoom scale font size 缩放 界面 大小', type: 'slider', min: 90, max: 120, step: 5, def: 100, clean: function (v) { return int(v, 100, 90, 120); } },
+      { key: 'theme', label: '外观主题', desc: '浅色 / 深色 / 跟随系统', keywords: 'theme light dark system 主题 浅色 深色 跟随系统', type: 'seg', options: [['dark', '深色'], ['light', '浅色'], ['system', '跟随系统']], def: 'dark', clean: function (v) { return str(v, 'dark', ['dark', 'light', 'system']); } },
+      { key: 'reduceMotion', label: '减少动效', desc: '尽量关闭界面过渡动画', keywords: 'reduce motion animation 动效 动画 减少', type: 'toggle', def: false, clean: function (v) { return bool(v, false); } }
+    ],
+    library: [
+      { key: 'autoScan', label: '启动自动扫描', desc: '打开程序时自动整理书库文件夹', keywords: 'auto scan startup 启动 扫描 整理', type: 'toggle', def: false, clean: function (v) { return bool(v, false); } },
+      { key: 'autoExtract', label: '导入自动解压', desc: '导入压缩包时自动解压并入库', keywords: 'auto extract archive 解压 压缩包 导入', type: 'toggle', def: true, clean: function (v) { return bool(v, true); } },
+      { key: 'authorFromName', label: '按文件名补作者', desc: '文件名含「作者 - 书名」时自动拆分作者', keywords: 'author filename 作者 文件名 拆分 补全', type: 'toggle', def: true, clean: function (v) { return bool(v, true); } },
+      { key: 'coverPlaceholder', label: '自动生成封面占位', desc: '没有封面时用书名生成渐变占位封面', keywords: 'cover placeholder 封面 占位 生成', type: 'toggle', def: true, clean: function (v) { return bool(v, true); } },
+      { key: 'backupWhen', label: '自动备份时机', desc: '什么时候自动创建完整备份', keywords: 'backup auto when 备份 时机 自动 每日 关闭', type: 'seg', options: [['scan', '每次扫描前'], ['daily', '每天首次启动'], ['close', '关闭程序时']], def: 'daily', clean: function (v) { return str(v, 'daily', ['scan', 'daily', 'close']); } },
+      { key: 'backupKeep', label: '备份保留份数', desc: '自动备份最多保留份数（3–30）', keywords: 'backup keep copies 备份 保留 份数', type: 'number', min: 3, max: 30, step: 1, def: 14, clean: function (v) { return int(v, 14, 3, 30); } },
+      { key: 'fts', label: '自动全文索引', desc: '扫描后后台建立正文索引，供顶部「全文」搜索', keywords: 'fulltext index fts 全文 索引 搜索', type: 'toggle', def: true, clean: function (v) { return bool(v, true); } }
+    ],
+    network: [
+      { key: 'port', label: '服务端口', desc: '局域网访问端口（1024–65535），改后需重启程序生效', keywords: 'port 端口 局域网 访问', type: 'number', min: 1024, max: 65535, step: 1, def: 8765, clean: function (v) { return int(v, 8765, 1024, 65535); } }
+    ],
+    assistant: [
+      { key: 'allowWrite', label: '允许本机豆包整理', desc: '关闭时只读；开启后允许本机自动化工具做低风险整理（每批可撤销）', keywords: 'assistant write organize 本机豆包 整理 只读 写操作', type: 'toggle', def: false, clean: function (v) { return bool(v, false); } }
+    ]
+  };
+
+  var GROUP_ORDER = ['reading', 'shelf', 'library', 'network', 'assistant'];
+  var GROUP_TITLES = {
+    reading: '阅读',
+    shelf: '书架与界面',
+    library: '书库与备份',
+    network: '局域网与共享',
+    assistant: '本机豆包'
+  };
+
+  /* 功能开关：默认全开；核心阅读 / 书库基础管理 / 备份恢复 / 安全能力不可关 */
+  var FEATURE_SECS = ['阅读', '书库与整理', '局域网与自动化', '外观与辅助'];
+  var FEATURES = [
+    { key: 'reader_tts', sec: '阅读', label: '朗读（TTS）', desc: '关闭后阅读器顶部朗读按钮、选字朗读项与相关快捷键停用；书本文字与批注保留。', keywords: 'tts read aloud 朗读 语音 播放' },
+    { key: 'reader_annot', sec: '阅读', label: '批注与想法', desc: '关闭后批注按钮、批注标签页、选字批注项与写想法弹窗隐藏；已有批注仍在笔记页可查。', keywords: 'annot note highlight 批注 想法 高亮 选字' },
+    { key: 'reader_bookmark', sec: '阅读', label: '书签', desc: '关闭后书签按钮与书签标签页隐藏；已存书签保留。', keywords: 'bookmark 书签' },
+    { key: 'reader_search', sec: '阅读', label: '书内搜索', desc: '关闭后阅读器搜索按钮与搜索标签页隐藏；不影响书架搜索。', keywords: 'search in book 书内 搜索 查找' },
+    { key: 'reader_wallpaper', sec: '阅读', label: '阅读壁纸', desc: '关闭后阅读设置里的壁纸选项隐藏；已存壁纸保留在本机。', keywords: 'wallpaper 壁纸 背景图' },
+    { key: 'reader_reflow', sec: '阅读', label: 'PDF 文本重排', desc: '关闭后 PDF 重排按钮隐藏；原书页面阅读不受影响。', keywords: 'pdf reflow 重排 排版' },
+    { key: 'sidebar_stats', sec: '书库与整理', label: '阅读统计', desc: '关闭后侧栏「阅读统计」入口与快捷命令消失；统计数据保留。', keywords: 'stats chart 统计 图表' },
+    { key: 'sidebar_notes', sec: '书库与整理', label: '批注笔记页', desc: '关闭后侧栏「批注笔记」入口消失；批注内容不删除。', keywords: 'notes 笔记 批注' },
+    { key: 'sidebar_authors', sec: '书库与整理', label: '作者浏览', desc: '关闭后侧栏「作者」入口消失；作者信息保留。', keywords: 'authors 作者' },
+    { key: 'sidebar_series', sec: '书库与整理', label: '系列浏览', desc: '关闭后侧栏「系列」入口消失；系列信息保留。', keywords: 'series 系列' },
+    { key: 'sidebar_archives', sec: '书库与整理', label: '压缩包', desc: '关闭后侧栏「压缩包」入口消失；压缩文件保留在书库目录。', keywords: 'archives zip 压缩包 归档' },
+    { key: 'organizer', sec: '书库与整理', label: '整理中心', desc: '关闭后侧栏「整理中心」入口与分类总览按钮消失；整理规则保留。', keywords: 'organizer curate overview 整理 中心 总览' },
+    { key: 'batch', sec: '书库与整理', label: '批量管理', desc: '关闭后顶栏「批量」按钮与批量操作条隐藏；仍可单本管理。', keywords: 'batch select 批量 选择' },
+    { key: 'upload', sec: '书库与整理', label: '上传书籍', desc: '关闭后侧栏与顶栏上传按钮隐藏；仍可通过扫描书库目录导入。', keywords: 'upload import 上传 导入' },
+    { key: 'continue_card', sec: '书库与整理', label: '首页继续阅读卡', desc: '关闭后书架顶部继续阅读横条隐藏；阅读进度保留。', keywords: 'continue card 继续阅读 卡片 首页' },
+    { key: 'lan_share', sec: '局域网与自动化', label: '局域网共享', desc: '复用原共享开关；关闭后回到本机模式，其它设备不可访问。书库数据不删。', keywords: 'lan share 局域网 共享 设备' },
+    { key: 'assistant', sec: '局域网与自动化', label: '本机豆包自动化', desc: '复用原只读/整理开关；关闭后只读，不做写操作。令牌与记录保留。', keywords: 'assistant 本机豆包 自动化 整理' },
+    { key: 'auto_backup', sec: '局域网与自动化', label: '自动备份', desc: '复用原自动备份开关；关闭后不再自动备份，可手动创建；备份文件保留。', keywords: 'backup auto 自动备份' },
+    { key: 'quick_cmd', sec: '外观与辅助', label: '快捷命令面板', desc: '关闭后 ⌘ 按钮与 Ctrl+K 面板停用，对应快捷键不触发。', keywords: 'command palette quick cmd 快捷 命令 面板 ctrl k' },
+    { key: 'theme_switch', sec: '外观与辅助', label: '主题切换', desc: '关闭后侧栏深浅色切换按钮隐藏；沿用当前外观。', keywords: 'theme dark light 主题 深色 浅色 夜间' }
+  ];
+  var FEATURE_KEYS = FEATURES.map(function (f) { return f.key; });
+  function cleanFeatures(raw) {
+    var out = {};
+    FEATURE_KEYS.forEach(function (k) { out[k] = true; });
+    if (raw && typeof raw === 'object' && !Array.isArray(raw)) {
+      FEATURE_KEYS.forEach(function (k) {
+        if (Object.prototype.hasOwnProperty.call(raw, k)) out[k] = !!raw[k];
+      });
+    }
+    return out;
+  }
+
+  var bridge = null;   // 由 app.js 注入：对接既有状态 / 后端动作
+  var state = null;    // 本机权威 prefs（已清洗）
+
+  function defaults() {
+    var out = {};
+    GROUP_ORDER.forEach(function (g) {
+      out[g] = {};
+      SCHEMA[g].forEach(function (f) { out[g][f.key] = f.def; });
+    });
+    out.features = cleanFeatures(null);
+    return out;
+  }
+
+  function cleanGroup(group, raw) {
+    var out = {};
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return out;
+    SCHEMA[group].forEach(function (f) {
+      if (Object.prototype.hasOwnProperty.call(raw, f.key)) out[f.key] = f.clean(raw[f.key]);
+    });
+    // 未知字段一律忽略，不保留、不下发
+    return out;
+  }
+
+  function cleanAll(raw) {
+    var out = defaults();
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return out;
+    GROUP_ORDER.forEach(function (g) {
+      out[g] = Object.assign(out[g], cleanGroup(g, raw[g]));
+    });
+    out.features = cleanFeatures(raw.features);
+    return out;
+  }
+
+  function readLocal() {
+    try {
+      var s = localStorage.getItem(LS_KEY);
+      if (!s) return null;
+      var j = JSON.parse(s);
+      if (!j || typeof j !== 'object') return null;
+      return cleanAll(j.prefs || j);
+    } catch (e) { return null; }
+  }
+  function writeLocal(prefs) {
+    try { localStorage.setItem(LS_KEY, JSON.stringify({ app: EXPORT_MARK, version: EXPORT_VERSION, prefs: prefs })); } catch (e) {}
+  }
+
+  function get(group, key) {
+    if (bridge && typeof bridge.get === 'function') {
+      var v = bridge.get(group, key);
+      if (v !== undefined) return v;
+    }
+    return state && state[group] ? state[group][key] : undefined;
+  }
+  function def(group, key) {
+    var f = SCHEMA[group] ? SCHEMA[group].find(function (x) { return x.key === key; }) : null;
+    return f ? f.def : undefined;
+  }
+  function isModified(group, key) {
+    if (!SCHEMA[group]) return false;
+    var cur = get(group, key), d = def(group, key);
+    if (typeof d === 'boolean') return !!cur !== !!d;
+    return String(cur) !== String(d);
+  }
+
+  /* ---------- 服务端规范字段（camelCase）与本机短键互转，兼容 /api/settings/prefs ---------- */
+  function toServerGroup(group, vals) {
+    vals = vals || {};
+    if (group === 'reading') {
+      var bgMap = { paper: '#f3ede0', green: '#e6efe0', night: '#1a1a1a', sepia: '#f0e6d2' };
+      return {
+        font: ({ serif: 'song', sans: 'hei', kai: 'kai', system: 'system' })[vals.ff] || 'song',
+        fontSize: vals.fs, lineHeight: vals.lh, paraSpacing: vals.ds, indent: vals.ind,
+        pageWidth: vals.w, pageMargin: vals.margin, justify: vals.align === 'justify', dualPage: !!vals.dp,
+        bgColor: (/^#[0-9a-fA-F]{6}$/.test(vals.customBg || '') ? vals.customBg : (bgMap[vals.th] || '#f3ede0')),
+        wallpaperDim: Math.max(0, Math.min(80, Math.round((+vals.wpDim || 0.45) * 100))),
+        wallpaperBlur: vals.wpBlur, autoHideToolbar: !!vals.autoHideChrome,
+        autoMarkReading: !!vals.autoMarkReading, autoMarkRead: !!vals.autoMarkDone,
+        edgeFlipSensitivity: vals.swipe || 'mid', perBookOverride: !!vals.perBookOverride
+      };
+    }
+    if (group === 'shelf') {
+      return {
+        layout: vals.layout, cardSize: ({ small: 0.8, normal: 1.0, large: 1.25 })[vals.cardSize] || 1.0,
+        density: vals.density || 'normal', pageSize: vals.pageSize,
+        defaultSort: ({ recent: 'recent', title: 'title', author: 'author', progress: 'progress' })[vals.sort] || 'recent',
+        defaultView: ({ shelf: 'shelf', reading: 'reading', fav: 'fav', notes: 'shelf' })[vals.view] || 'shelf',
+        rememberPosition: !!vals.rememberPos, showContinue: !!vals.continueCard,
+        showAuthor: !!vals.showAuthor, showSeries: !!vals.showSeries, showProgress: !!vals.showProgress,
+        showTags: !!vals.showTags, uiScale: vals.zoom, theme: vals.theme, reduceMotion: !!vals.reduceMotion
+      };
+    }
+    if (group === 'library') {
+      return {
+        autoScanOnStart: !!vals.autoScan, autoUnpack: !!vals.autoExtract,
+        autoAuthorFromFilename: !!vals.authorFromName, autoPlaceholderCover: !!vals.coverPlaceholder,
+        backupTiming: ({ scan: 'before_scan', daily: 'daily', close: 'close' })[vals.backupWhen] || 'daily',
+        backupKeep: vals.backupKeep, ftsEnabled: !!vals.fts
+      };
+    }
+    if (group === 'network') return { port: vals.port === 8765 ? 0 : vals.port };
+    if (group === 'assistant') return null;
+    return vals;
+  }
+  function fromServerPrefs(sp) {
+    sp = sp && typeof sp === 'object' ? sp : {};
+    var out = {};
+    if (sp.reading && typeof sp.reading === 'object') {
+      var r = sp.reading;
+      var th = ({ '#f3ede0': 'paper', '#e6efe0': 'green', '#1a1a1a': 'night', '#f0e6d2': 'sepia' })[String(r.bgColor || '').toLowerCase()] || 'paper';
+      out.reading = {
+        ff: ({ song: 'serif', hei: 'sans', kai: 'kai', system: 'system' })[r.font] || 'serif',
+        fs: r.fontSize, lh: r.lineHeight, ds: r.paraSpacing, ind: r.indent, w: r.pageWidth, margin: r.pageMargin,
+        align: r.justify === false ? 'left' : 'justify', dp: !!r.dualPage, th: th, customBg: '',
+        wpDim: r.wallpaperDim != null ? Math.max(0.15, Math.min(0.8, r.wallpaperDim / 100)) : undefined,
+        wpBlur: r.wallpaperBlur, autoHideChrome: r.autoHideToolbar, autoMarkReading: r.autoMarkReading,
+        autoMarkDone: r.autoMarkRead, swipe: r.edgeFlipSensitivity, perBookOverride: !!r.perBookOverride
+      };
+    }
+    if (sp.shelf && typeof sp.shelf === 'object') {
+      var sh = sp.shelf;
+      out.shelf = {
+        layout: sh.layout, cardSize: sh.cardSize <= 0.9 ? 'small' : (sh.cardSize >= 1.15 ? 'large' : 'normal'),
+        density: sh.density || 'normal', pageSize: sh.pageSize, sort: sh.defaultSort, view: sh.defaultView,
+        rememberPos: sh.rememberPosition, continueCard: sh.showContinue, showAuthor: sh.showAuthor,
+        showSeries: sh.showSeries, showProgress: sh.showProgress, showTags: sh.showTags,
+        zoom: sh.uiScale, theme: sh.theme, reduceMotion: sh.reduceMotion
+      };
+    }
+    if (sp.library && typeof sp.library === 'object') {
+      var l = sp.library;
+      out.library = {
+        autoScan: l.autoScanOnStart, autoExtract: l.autoUnpack, authorFromName: l.autoAuthorFromFilename,
+        coverPlaceholder: l.autoPlaceholderCover,
+        backupWhen: ({ before_scan: 'scan', daily: 'daily', close: 'close', never: 'close' })[l.backupTiming] || 'daily',
+        backupKeep: l.backupKeep, fts: l.ftsEnabled
+      };
+    }
+    if (sp.network && typeof sp.network === 'object') {
+      out.network = { port: sp.network.port ? sp.network.port : 8765 };
+      if (sp.network.assistantEnabled != null) out.assistant = { allowWrite: !!sp.network.assistantEnabled };
+    }
+    return out;
+  }
+  function toServerPrefs() {
+    state = state || defaults();
+    return {
+      reading: toServerGroup('reading', state.reading),
+      shelf: toServerGroup('shelf', state.shelf),
+      library: toServerGroup('library', state.library),
+      network: { port: (state.network && state.network.port === 8765 ? 0 : (state.network && state.network.port)) || 0,
+                 assistantEnabled: !!(state.assistant && state.assistant.allowWrite) },
+      features: cleanFeatures(state.features)
+    };
+  }
+
+  var SC = {
+    SCHEMA: SCHEMA,
+    GROUPS: GROUP_ORDER,
+    GROUP_TITLES: GROUP_TITLES,
+
+    /* 由 app.js 注册既有状态桥接：get(group,key) / set(group,key,value) / apply(group) */
+    setBridge: function (b) { bridge = b || null; },
+
+    init: function () {
+      state = cleanAll(readLocal());
+      // 尽力从后端拉取；失败则保留本机默认 / 本地缓存，不报错堵塞
+      this.fetchFromServer().catch(function () {});
+    },
+
+    fetchFromServer: function () {
+      var self = this;
+      return fetch('/api/settings/prefs', { headers: { 'Accept': 'application/json' } })
+        .then(function (r) { if (!r.ok) throw new Error('http ' + r.status); return r.json(); })
+        .then(function (j) {
+          var server = cleanAll(Object.assign(defaults(), fromServerPrefs((j && j.prefs) || j)));
+          var base = state || cleanAll(readLocal());
+          var hadLocal = false;
+          try { hadLocal = !!localStorage.getItem(LS_KEY); } catch (e) {}
+          Object.keys(server).forEach(function (g) {
+            if (typeof server[g] !== 'object' || server[g] == null) return;
+            if (g === 'features') {
+              base.features = Object.assign({}, server.features, hadLocal ? (base.features || {}) : {});
+              return;
+            }
+            // 本机已有显式设置时本地优先；首次无本机缓存则采纳服务端
+            base[g] = hadLocal ? Object.assign({}, server[g], base[g]) : server[g];
+          });
+          state = cleanAll(base);
+          writeLocal(state);
+          if (bridge && typeof bridge.applyAll === 'function') bridge.applyAll();
+        });
+    },
+
+    /* 读取当前有效 prefs（深拷贝，供导出 / 回归断言） */
+    snapshot: function () {
+      var out = {};
+      GROUP_ORDER.forEach(function (g) {
+        out[g] = {};
+        SCHEMA[g].forEach(function (f) { out[g][f.key] = get(g, f.key); });
+      });
+      out.features = cleanFeatures(state && state.features);
+      return out;
+    },
+    featureOn: function (key) {
+      if (!state || !state.features) return true;
+      return state.features[key] !== false;
+    },
+    featureSet: function (key, on) {
+      if (FEATURE_KEYS.indexOf(key) < 0) return;
+      if (!state.features) state.features = cleanFeatures(null);
+      state.features[key] = !!on;
+      writeLocal(state);
+      var patch = { features: cleanFeatures(state.features) };
+      this.pushPatch(patch, null).catch(function () {});
+      if (bridge && typeof bridge.applyFeatures === 'function') bridge.applyFeatures();
+    },
+    resetFeatures: function () {
+      state.features = cleanFeatures(null);
+      writeLocal(state);
+      this.pushPatch({ features: state.features }, null).catch(function () {});
+      if (bridge && typeof bridge.applyFeatures === 'function') bridge.applyFeatures();
+    },
+    FEATURES: FEATURES,
+    FEATURE_SECS: FEATURE_SECS,
+
+    set: function (group, key, value) {
+      var f = SCHEMA[group].find(function (x) { return x.key === key; });
+      if (!f) return;
+      var clean = f.clean(value);
+      if (state && state[group]) state[group][key] = clean;
+      if (bridge && typeof bridge.set === 'function') bridge.set(group, key, clean);
+      // 本地先落盘，再尽力同步后端
+      writeLocal(state);
+      var mapped = toServerGroup(group, state[group]);
+      if (mapped) {
+        if (group === 'network') {
+          // 端口属于 config，服务端 prefs 亦接收 network；assistant 写开关走既有专用接口
+          this.pushPatch(mapped, group).catch(function () {});
+        } else {
+          this.pushPatch(mapped, group).catch(function () {});
+        }
+      }
+      if (bridge && typeof bridge.apply === 'function') bridge.apply(group);
+    },
+
+    pushPatch: function (patch, group) {
+      var body = { patch: {} };
+      if (group) body.patch[group] = patch; else body.patch = patch;
+      return fetch('/api/settings/prefs', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': (typeof S !== 'undefined' ? S.csrf : '') || '' },
+        body: JSON.stringify(body)
+      }).then(function (r) { if (!r.ok) throw new Error('http ' + r.status); return r.json(); }).catch(function () {});
+    },
+
+    resetGroup: function (group) {
+      var self = this;
+      var d = defaults();
+      if (state && state[group]) state[group] = Object.assign({}, d[group]);
+      if (bridge && typeof bridge.resetGroup === 'function') bridge.resetGroup(group);
+      writeLocal(state);
+      if (group === 'assistant') return Promise.resolve();
+      // 后端重置；失败时本机已回退默认，不破坏当前其它设置
+      return fetch('/api/settings/prefs/reset', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': (typeof S !== 'undefined' ? S.csrf : '') || '' },
+        body: JSON.stringify({ group: group })
+      }).then(function (r) { if (!r.ok) throw new Error('http ' + r.status); return r.json(); }).catch(function () {})
+        .then(function () { if (bridge && typeof bridge.apply === 'function') bridge.apply(group); });
+    },
+
+    resetAll: function () {
+      var self = this;
+      state = defaults();
+      if (bridge && typeof bridge.applyFeatures === 'function') bridge.applyFeatures();
+      if (bridge && typeof bridge.resetAll === 'function') bridge.resetAll();
+      writeLocal(state);
+      return fetch('/api/settings/prefs/reset', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': (typeof S !== 'undefined' ? S.csrf : '') || '' },
+        body: JSON.stringify({ scope: 'all' })
+      }).then(function (r) { if (!r.ok) throw new Error('http ' + r.status); return r.json(); }).catch(function () {})
+        .then(function () { if (bridge && typeof bridge.applyAll === 'function') bridge.applyAll(); });
+    },
+
+    /* 导出：不含令牌、路径、用户等敏感信息 */
+    buildExport: function () {
+      return { app: EXPORT_MARK, version: EXPORT_VERSION, prefs: this.snapshot() };
+    },
+
+    /* 导入校验：返回 { ok, prefs, errors:[] }；损坏 / 结构错误一律拒绝，不覆盖当前设置 */
+    validateImport: function (obj) {
+      var errors = [];
+      if (!obj || typeof obj !== 'object' || Array.isArray(obj)) return { ok: false, prefs: null, errors: ['数据不是有效的 JSON 对象'] };
+      var raw = obj.prefs && typeof obj.prefs === 'object' ? obj.prefs : obj;
+      if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return { ok: false, prefs: null, errors: ['缺少 prefs 设置段'] };
+      if (!raw.reading && !raw.shelf && !raw.library && !raw.network) return { ok: false, prefs: null, errors: ['缺少设置分组'] };
+      if ((raw.reading && (raw.reading.font || raw.reading.fontSize)) || (raw.shelf && raw.shelf.uiScale)) {
+        var conv = fromServerPrefs(raw);
+        var baseImp = defaults();
+        Object.keys(conv).forEach(function (g) { if (conv[g] && typeof conv[g] === 'object') baseImp[g] = Object.assign(baseImp[g], conv[g]); });
+        if (raw.features && typeof raw.features === 'object') baseImp.features = cleanFeatures(raw.features);
+        raw = baseImp;
+      }
+      var prefs = defaults();
+      GROUP_ORDER.forEach(function (g) {
+        if (raw[g] == null) return;
+        if (typeof raw[g] !== 'object' || Array.isArray(raw[g])) { errors.push(GROUP_TITLES[g] + '段格式不正确，已忽略'); return; }
+        prefs[g] = Object.assign(prefs[g], cleanGroup(g, raw[g]));
+      });
+      prefs.features = cleanFeatures(raw.features);
+      if (errors.length) return { ok: false, prefs: null, errors: errors };
+      return { ok: true, prefs: prefs, errors: [] };
+    },
+
+    applyImport: function (obj) {
+      var v = this.validateImport(obj);
+      if (!v.ok) return Promise.reject({ errors: v.errors });
+      state = v.prefs;
+      writeLocal(state);
+      if (bridge && typeof bridge.applyAll === 'function') bridge.applyAll();
+      var srvPrefs = toServerPrefs();
+      return fetch('/api/settings/import', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': (typeof S !== 'undefined' ? S.csrf : '') || '' },
+        body: JSON.stringify({ data: { format: 'xingliu-settings', version: 1, prefs: srvPrefs } })
+      }).then(function (r) {
+        if (!r.ok) {
+          return r.json().catch(function () { return {}; }).then(function (j) {
+            throw { errors: [j.message || j.error || ('导入失败（HTTP ' + r.status + '）')], code: j.code || '' };
+          });
+        }
+        return r.json();
+      });
+    },
+
+    /* 搜索：返回 [{group, items:[...]}]，关键词命中标题 / 说明 / 英文关键词 */
+    search: function (q) {
+      q = String(q || '').trim().toLowerCase();
+      if (!q) return GROUP_ORDER.map(function (g) { return { group: g, items: SCHEMA[g].slice() }; });
+      return GROUP_ORDER.map(function (g) {
+        var items = SCHEMA[g].filter(function (f) {
+          var hay = (f.label + ' ' + f.desc + ' ' + (f.keywords || '')).toLowerCase();
+          return hay.indexOf(q) >= 0;
+        });
+        return { group: g, items: items };
+      });
+    },
+
+    isModified: isModified,
+    get: get,
+    esc: esc
+  };
+  Object.defineProperty(SC, 'state', { configurable: true, get: function () { return state; } });
+
+  window.SC = SC;
+})();
+
+/* ============================================================
    星流书阁 · 前端（书架 / 阅读器 / 批注 / 整理中心 / 局域网共享）
 ============================================================ */
 const $ = s => document.querySelector(s);
@@ -174,7 +671,8 @@ function buildBooksQuery(append, viewOpt) {
   if (S.newOnly) qs.set('new', '1');
   qs.set('sort', S.sort);
   qs.set('offset', append ? S.books.length : 0);
-  qs.set('limit', 60);
+  const pg = (SC.state && SC.state.shelf) ? SC.state.shelf.pageSize : 60;
+  qs.set('limit', Math.max(60, Math.min(200, +pg || 60)));
   qs.set('slim', '1');
   return qs.toString();
 }
@@ -485,10 +983,20 @@ function cardSubLabel(b) {
   return '';
 }
 
+function shelfPref(k) { const p = SC.state && SC.state.shelf; return p ? p[k] : undefined; }
+function fmtOnlyLabel(b) {
+  if (COMIC_EXT_LIST.includes(b.ext)) return '漫画 · ' + fmtLabel(b.ext);
+  if (b.ext === 'txt') return 'TXT 文本';
+  if (b.ext === 'pdf') return 'PDF 文档';
+  if (b.ext === 'epub') return 'EPUB 电子书';
+  return FMT_LABELS[b.ext] || fmtLabel(b.ext) || '';
+}
 function cardHtml(b) {
   const pct = Math.max(0, Math.min(100, +b.pct || 0));
   const title = b.title || b.name;
-  const sub = cardSubLabel(b);
+  const showA = shelfPref('showAuthor') !== false, showP = shelfPref('showProgress') !== false;
+  let sub = cardSubLabel(b);
+  if (!showA && b.author) sub = fmtOnlyLabel(b);
   const sel = S.batchMode && S.selected.has(b.id);
   const aria = title + (sub ? ' · ' + sub : '') + (b.status === 'done' ? ' · 已读' : (b.status === 'reading' ? ' · 在读' + (pct > 0.5 ? ' ' + Math.round(pct) + '%' : '') : ' · 未读'));
   return '<article class="card' + (sel ? ' sel' : '') + '" data-id="' + b.id + '" title="' + esc(title) + '" role="button" tabindex="0" aria-label="' + esc(aria) + '">' +
@@ -499,7 +1007,7 @@ function cardHtml(b) {
     (S.batchMode ? '' : '<button class="more" data-act="detail" data-id="' + b.id + '" title="详情" aria-label="详情"><svg viewBox="0 0 24 24"><circle cx="5" cy="12" r="1.6" fill="currentColor" stroke="none"/><circle cx="12" cy="12" r="1.6" fill="currentColor" stroke="none"/><circle cx="19" cy="12" r="1.6" fill="currentColor" stroke="none"/></svg></button>') +
     (b.status === 'done' ? '<span class="done-chip">已读</span>' : '') +
     (b.broken ? '<span class="broken-chip">残缺</span>' : '') +
-    (pct > 0.5 ? '<div class="prog"><i style="width:' + pct + '%"></i></div>' : '') +
+    (showP && pct > 0.5 ? '<div class="prog"><i style="width:' + pct + '%"></i></div>' : '') +
     '</div>' +
     '<div class="ctitle">' + esc(title) + '</div>' +
     '<div class="cmeta">' + esc(sub || '—') + '</div>' +
@@ -508,15 +1016,16 @@ function cardHtml(b) {
 
 function rowHtml(b) {
   const title = b.title || b.name;
+  const showA = shelfPref('showAuthor') !== false, showP = shelfPref('showProgress') !== false;
   const st = b.status === 'done' ? '已读' : (b.status === 'reading' ? '在读' + (b.pct > 0 ? ' ' + Math.round(b.pct) + '%' : '') : '未读');
-  const sub = [b.author || '—', b.chapters ? b.chapters + ' 章' : '', (b.remaining_minutes != null && !(b.status === 'done')) ? ('预计还需 ' + (b.remaining_minutes >= 60 ? (Math.floor(b.remaining_minutes / 60) + ' 小时 ' + (b.remaining_minutes % 60) + ' 分') : (b.remaining_minutes + ' 分钟'))) : '', b.last_read ? relTime(b.last_read) : ''].filter(Boolean).join(' · ');
+  const sub = [showA ? (b.author || '') : '', b.chapters ? b.chapters + ' 章' : '', (b.remaining_minutes != null && !(b.status === 'done')) ? ('预计还需 ' + (b.remaining_minutes >= 60 ? (Math.floor(b.remaining_minutes / 60) + ' 小时 ' + (b.remaining_minutes % 60) + ' 分') : (b.remaining_minutes + ' 分钟'))) : '', b.last_read ? relTime(b.last_read) : ''].filter(Boolean).join(' · ');
   const sel = S.batchMode && S.selected.has(b.id);
   const bpct = Math.max(0, Math.min(100, +b.pct || 0));
   return '<div class="row' + (sel ? ' sel' : '') + '" data-id="' + b.id + '" role="button" tabindex="0" aria-label="' + esc(title + ' · ' + st) + '">' +
     (S.batchMode ? '<input type="checkbox" class="selchk" data-sel="' + b.id + '"' + (sel ? ' checked' : '') + ' aria-label="选择 ' + esc(title) + '">' : '') +
     '<div class="rcover">' + (b.has_cover ? '<img loading="lazy" decoding="async" src="/api/book/' + b.id + '/cover" alt="" onerror="this.remove()">' : esc(b.ext)) + '</div>' +
     '<div class="rmain"><div class="rtitle">' + esc(title) + '<span class="rext">' + esc((b.ext || '').toUpperCase()) + '</span></div><div class="rsub">' + esc(sub) + '</div>' +
-    (bpct > 0.5 ? '<div class="rprog" title="阅读进度 ' + Math.round(bpct) + '%"><i style="width:' + bpct + '%"></i></div>' : '') + '</div>' +
+    (showP && bpct > 0.5 ? '<div class="rprog" title="阅读进度 ' + Math.round(bpct) + '%"><i style="width:' + bpct + '%"></i></div>' : '') + '</div>' +
     '<div class="rmeta">' + fmtSize(b.size) + '</div>' +
     (bpct > 0.5 && b.status !== 'done' ? '<div class="rmeta rpct">' + Math.round(bpct) + '%</div>' : '') +
     '<div class="rmeta">' + esc(st) + '</div>' +
@@ -558,6 +1067,8 @@ function batchBarHtml() {
 }
 
 function continueHtml() {
+  if (!SC.featureOn('continue_card')) return '';
+  if (shelfPref('continueCard') === false) return '';
   if (S.view !== 'shelf' || S.q || S.batchMode) return '';
   const list = S.continueBooks || [];
   if (!list.length) return '';
@@ -1787,26 +2298,27 @@ function showShortcutsHelp() {
 
 /* ---------- 快速操作面板（Ctrl+K / ⌘K，本地离线，无网络） ---------- */
 function cmdkStaticList() {
-  const N = (label, hint, nav) => ({ kind: 'act', icon: '▤', label: label, hint: hint || '', run: () => { const el = document.querySelector('.nav-item[data-nav="' + nav + '"]'); if (el) el.click(); } });
-  return [
-    { kind: 'act', icon: '▦', label: '打开书库分类总览', hint: '统计', keywords: '总览 分类 统计 数字 overview stats', run: openLibraryOverview },
+  const N = (label, hint, nav, feat) => ({ kind: 'act', icon: '▤', label: label, hint: hint || '', feat: feat, run: () => { const el = document.querySelector('.nav-item[data-nav="' + nav + '"]'); if (el) el.click(); } });
+  const list = [
+    { kind: 'act', icon: '▦', label: '打开书库分类总览', hint: '统计', keywords: '总览 分类 统计 数字 overview stats', feat: 'organizer', run: openLibraryOverview },
     { kind: 'act', icon: '⌕', label: '聚焦顶部搜索框', hint: '/', keywords: '搜索 查找 search', run: () => { const q = $('#q'); if (q) q.focus(); } },
     { kind: 'act', icon: '⇄', label: '切换封面墙 / 列表视图', hint: '', keywords: '封面 列表 视图 layout grid list', run: () => { S.layout = S.layout === 'grid' ? 'list' : 'grid'; localStorage.setItem('shuge_layout', S.layout); syncSide(); if (['shelf', 'reading', 'fav', 'tag', 'custom', 'author', 'series'].includes(S.view)) renderBooks($('#view')); } },
-    { kind: 'act', icon: '◐', label: S.theme === 'dark' ? '切换到日间模式' : '切换到夜间模式', hint: '', keywords: '主题 夜间 日间 深浅 theme dark light', run: toggleTheme },
+    { kind: 'act', icon: '◐', label: S.theme === 'dark' ? '切换到日间模式' : '切换到夜间模式', hint: '', keywords: '主题 夜间 日间 深浅 theme dark light', feat: 'theme_switch', run: toggleTheme },
     { kind: 'act', icon: '文', label: S.lang === 'en' ? '切换到中文界面' : 'Switch to English', hint: '', keywords: '语言 中文 英文 language english', run: () => { const b = $('#btn-lang'); if (b) b.click(); } },
     { kind: 'act', icon: '⚙', label: '打开设置 / 局域网 / 备份', hint: '', keywords: '设置 局域网 备份 扫码 settings lan backup', run: openSettings },
     { kind: 'act', icon: '↻', label: '重新整理书库', hint: '', keywords: '扫描 整理 刷新 rescan scan', run: doScan },
-    { kind: 'act', icon: '↑', label: '上传书籍', hint: '', keywords: '上传 导入 upload import', run: pickUpload },
+    { kind: 'act', icon: '↑', label: '上传书籍', hint: '', keywords: '上传 导入 upload import', feat: 'upload', run: pickUpload },
     N('前往：书架', 'Alt+1', 'shelf'),
     N('前往：在读', 'Alt+2', 'reading'),
     N('前往：收藏', 'Alt+3', 'fav'),
-    N('前往：批注笔记', 'Alt+4', 'notes'),
-    N('前往：阅读统计', 'Alt+5', 'stats'),
-    N('前往：作者', 'Alt+6', 'authors'),
-    N('前往：系列', 'Alt+7', 'series'),
-    N('前往：整理中心', 'Alt+8', 'curate'),
-    N('前往：压缩包', 'Alt+9', 'archives'),
+    N('前往：批注笔记', 'Alt+4', 'notes', 'sidebar_notes'),
+    N('前往：阅读统计', 'Alt+5', 'stats', 'sidebar_stats'),
+    N('前往：作者', 'Alt+6', 'authors', 'sidebar_authors'),
+    N('前往：系列', 'Alt+7', 'series', 'sidebar_series'),
+    N('前往：整理中心', 'Alt+8', 'curate', 'organizer'),
+    N('前往：压缩包', 'Alt+9', 'archives', 'sidebar_archives'),
   ];
+  return list.filter(c => !c.feat || SC.featureOn(c.feat));
 }
 function cmdkBookItem(b) {
   return { kind: 'book', icon: '▸', label: '打开《' + (b.title || b.name) + '》', hint: (b.author || (b.ext || '').toUpperCase()), run: () => openReader(b.id) };
@@ -1843,6 +2355,7 @@ function closeCmdk() {
   if (prev && prev.focus) { try { prev.focus(); } catch (e) {} }
 }
 function openCmdk() {
+  if (!SC.featureOn('quick_cmd')) return;
   if (S.cmdkOpen) { closeCmdk(); return; }
   if (R.open || document.body.classList.contains('setup-mode')) return;
   if ($('#modal').classList.contains('on') || $('#editor').classList.contains('on')) return;
@@ -1964,54 +2477,311 @@ function openShelfMgr() {
     '<div class="mrow"><button type="button" class="btn ghost" data-toolact="shelf-cond-add">+ 添加条件</button><button class="btn gold" data-toolact="shelf-save">创建书架</button></div>');
 }
 
-async function openSettings() {
-  const a = S.auth || {};
-  let html = '<h3>设置</h3>';
-  html += '<h4>账号</h4>';
-  if (a.share_mode && a.user) {
-    html += '<div class="v2-msg">当前' + (a.local_auto ? '本机访问（自动免登录的本机管理员）' : '登录') + '：<b>' + esc(a.user.username) + '</b>（' + roleLabel(a.user.role) + '） · 局域网共享已开启（仅同一 Wi-Fi / 局域网可访问，公网 IP 自动拒绝）</div>';
-    if (a.user.role === 'admin' && !a.local_auto) html += '<div class="mrow" style="margin-top:8px"><button class="btn ghost" data-toolact="share-disable">关闭局域网共享（重启后生效）</button><button class="btn ghost" data-toolact="recover-local">立即关闭共享并回到本机模式</button></div>';
-    if (a.local_auto) html += '<div class="mrow" style="margin-top:8px"><button class="btn ghost" data-toolact="recover-local">关闭局域网共享并回到本机模式</button></div>';
-    html += '<div class="form-row" style="margin-top:8px"><label>改密码</label><input id="set-oldpw" type="password" placeholder="原密码"><input id="set-newpw" type="password" placeholder="新密码（≥4位）"><button class="btn" data-toolact="pwd-change">修改</button></div><div class="v2-msg" id="set-msg"></div>';
-  } else {
-    html += '<div class="v2-msg">当前为本机单机模式：只监听 127.0.0.1，免登录，别的设备访问不了；星流书阁不连互联网。' + (a.share_mode === false && S.config.share_mode ? '（配置里共享开关为开，本机模式按本机地址判定）' : '') + '</div>';
+/* ============================================================
+   设置中心（v3.1）：偏好桥接 + 分组渲染 + 搜索 + 恢复默认 + 导出/导入
+============================================================ */
+function resolveThemePref(t) {
+  if (t === 'system') {
+    try { return (window.matchMedia && matchMedia('(prefers-color-scheme: dark)').matches) ? 'dark' : 'light'; } catch (e) { return 'dark'; }
   }
-  html += '<h4>局域网共享（手机 / 平板访问，仅限同一 Wi-Fi）</h4>';
-  if (!a.share_mode) {
-    html += '<div class="v2-msg">开启后只允许<b>同一 Wi-Fi / 局域网内</b>的手机、平板、电脑访问本机书库（需要登录，支持多账号、访客只读）。<b>星流书阁不连互联网、不做端口映射，来自公网 IP 的请求一律拒绝</b>；不放心就保持关闭。需要重启星流书阁生效。</div>' +
-      '<div class="form-row" style="margin-top:8px"><label>管理员</label><input id="set-sh-user" placeholder="用户名（≤32字）" value="admin"><input id="set-sh-pass" type="password" placeholder="密码（至少4位）"><button class="btn gold" data-toolact="share-enable">开启局域网共享</button></div>';
-  } else {
-    html += '<div class="v2-msg">局域网共享运行中（仅同一 Wi-Fi 可访问；公网 IP 会被拒绝，不连互联网）。手机/平板浏览器打开：' + ((a.lan_urls || []).length ? (a.lan_urls || []).map(u => '<code>' + esc(u) + '</code>').join(' ') : '（未检测到局域网 IP，请确认电脑已连接 Wi-Fi/路由器）') + '</div>';
-  }
-  html += '<div class="v2-msg" id="set-share-msg"></div><div id="set-lan" class="lan-box">正在读取本机 / 局域网诊断…</div>';
-  if (a.share_mode && a.user && a.user.role === 'admin') {
-    html += '<h4>用户管理</h4><div id="set-users" class="v2-list">正在加载…</div>' +
-      '<div class="form-row" style="margin-top:8px"><label>新增用户</label><input id="set-u-name" placeholder="用户名"><input id="set-u-pass" type="password" placeholder="密码（≥4位）"><select id="set-u-role"><option value="user">普通用户</option><option value="guest">访客（只读）</option><option value="admin">管理员</option></select><button class="btn" data-toolact="user-add">添加</button></div>';
-  }
-  html += '<h4>全文检索</h4><div class="v2-msg">索引 EPUB 与各类文本文档（TXT/MD/FB2/HTML/DOCX/ODT/RTF/UMD/MOBI/AZW3 等）正文，供书架顶部「全文」搜索使用。当前配置：' + (S.config.fulltext ? '已开启（扫描后自动后台索引）' : '已关闭') + '</div><button class="btn" data-toolact="fulltext-toggle">' + (S.config.fulltext ? '关闭自动全文索引' : '开启自动全文索引') + '</button>';
-  html += '<h4>全文索引占用与释放</h4><div class="v2-msg" id="set-idx">正在读取索引占用…</div>' +
-    '<div class="mrow"><button class="btn" data-toolact="fts-rebuild">重建全文索引</button><button class="btn ghost" data-toolact="fts-clear">释放索引空间</button></div>' +
-    '<div class="hint" style="margin:0 0 8px">全文索引单独存放，不占书库备份体积；释放后只是暂时搜不到正文，重新整理书库或点“重建全文索引”会自动恢复。</div>';
-  html += '<h4>备份</h4><div class="v2-msg">备份包含：书库数据库（进度/标签/批注/设置/用户）、封面缓存、配置、密码字典。书籍原文件不包含在备份包内。</div>' +
-    '<div class="mrow"><button class="btn" data-toolact="backup-create">立即创建完整备份</button>' +
-    '<button class="btn ghost" data-toolact="daily-backup-toggle">每天首次启动自动完整备份：' + (S.config.auto_backup_daily ? '已开启（点击关闭）' : '已关闭（点击开启）') + '</button></div>' +
-    '<div class="hint" style="margin:0 0 8px">开启后每天第一次启动星流书阁会自动创建完整备份（文件名 shuge-daily-日期.zip，最多保留最近 14 份，手动备份不会被自动清理）。恢复前会先做 SQLite integrity_check 完整性检查与版本兼容检查。</div>' +
-    '<div id="set-baks" class="v2-list">正在加载…</div><div class="v2-msg" id="set-bak-msg"></div>';
-  html += '<h4>本机豆包控制（自动化整理）</h4><div class="v2-msg">仅在本机回环调用，令牌存在本机 data 目录，不上传互联网。默认只读；开启后允许本机自动化工具做标签/状态/书架/书签/批注等低风险整理，每批可撤销。</div>' +
-    '<div class="mrow" style="margin-top:8px"><button class="btn" data-toolact="assistant-toggle">' + ((S.config && S.config.assistant_enabled) ? '关闭写操作（回到只读）' : '开启允许本机豆包整理书库') + '</button>' +
-    '<button class="btn ghost" data-toolact="assistant-token-reveal">显示本机令牌</button>' +
-    '<button class="btn ghost" data-toolact="assistant-token-reset">重置令牌</button></div>' +
-    '<div class="hint" style="margin:4px 0 0" id="set-ai-token"></div><div class="v2-msg" id="set-ai-msg"></div>';
-  html += '<h4>界面语言与无障碍</h4><div class="v2-msg">界面支持中文 / English 一键切换（侧栏底部也有「中文 / EN」按钮）；侧栏、书架卡片、弹窗和阅读器支持键盘操作，按 <code>?</code> 查看快捷键，按 <code>Alt+1</code>~<code>Alt+9</code> 切换页面，弹窗内 <code>Esc</code> 关闭，<code>Tab</code> 依次聚焦。正文与次要文字对比度按 WCAG AA 调整。</div>' +
-    '<div class="mrow"><button class="btn" data-toolact="lang-toggle">' + (S.lang === 'en' ? '切换到中文界面' : 'Switch to English') + '</button>' +
-    '<span class="hint" style="margin:0">当前语言：' + (S.lang === 'en' ? 'English' : '中文') + '</span></div>';
-  html += '<h4>关于</h4><div class="v2-msg">星流书阁 ' + esc(S.version || '') + ' · 本地优先 · 完全离线 · 零遥测 · 不发起任何外部网络请求。<br>服务只在本机（127.0.0.1）或你主动开启的局域网共享（仅同一 Wi-Fi / 局域网）下运行；所有数据保存在程序的 data 文件夹里。<br>局域网互联策略：仅私网地址（10/8、172.16/12、192.168/16、127/8、fc00::/7、fe80::/10）可访问；任何公网来源请求返回 403；不主动向外发起连接。</div>';
-  modalCard(html);
-  if (a.share_mode && a.user && a.user.role === 'admin') loadUsersIntoModal();
-  loadBackupsIntoModal();
-  loadLanInfoIntoModal();
-  loadIndexInfoIntoModal();
+  return t === 'light' ? 'light' : 'dark';
 }
+function applyZoomPref(z) {
+  const el = document.documentElement;
+  z = Math.max(90, Math.min(120, +z || 100));
+  el.style.zoom = (z / 100).toFixed(3);
+}
+function applyMotionPref(reduce) {
+  document.body.classList.toggle('reduce-motion', !!reduce);
+}
+function shelfPrefGet(key) {
+  if (key === 'layout') return S.layout;
+  if (key === 'sort') return S.sort;
+  if (key === 'theme') return S.theme === 'light' ? 'light' : 'dark';
+  return undefined;
+}
+function shelfPrefSet(key, v) {
+  if (key === 'layout') {
+    S.layout = v; try { localStorage.setItem('shuge_layout', v); } catch (e) {}
+    syncSide(); if (['shelf', 'reading', 'fav', 'tag', 'custom', 'author', 'series'].includes(S.view)) renderBooks($('#view'));
+  } else if (key === 'sort') {
+    S.sort = v; const se = $('#sort'); if (se) se.value = v;
+    if (!S.q && ['shelf', 'reading', 'fav', 'tag', 'custom', 'author', 'series'].includes(S.view)) reloadBooks(false, renderToken);
+  } else if (key === 'theme') {
+    S.theme = resolveThemePref(v);
+    try { localStorage.setItem('shuge_theme', S.theme); } catch (e) {}
+    applyTheme();
+  }
+}
+
+function featureOn(key) { return SC.featureOn(key); }
+function applyFeatures() {
+  SC.FEATURES.forEach(function (f) {
+    document.body.classList.toggle('fo-' + f.key, !SC.featureOn(f.key));
+  });
+  // 若当前停留在被关闭的视图，退回书架，避免空白页
+  const navMap = { notes: 'sidebar_notes', stats: 'sidebar_stats', authors: 'sidebar_authors', series: 'sidebar_series', archives: 'sidebar_archives', curate: 'organizer' };
+  const flag = navMap[S.view];
+  if (flag && !SC.featureOn(flag)) {
+    S.view = 'shelf'; S.tag = null; S.author = ''; S.series = ''; S.shelfId = null;
+    resetBrowseState(); renderView(); syncSide();
+  }
+}
+const SC_BRIDGE = {
+  applyFeatures: applyFeatures,
+  get: function (group, key) {
+    if (group === 'reading') return R.settings[key];
+    if (group === 'shelf') return shelfPrefGet(key);
+    if (group === 'assistant') return !!(S.config && S.config.assistant_enabled);
+    return undefined;
+  },
+  set: function (group, key, v) {
+    if (group === 'reading') { R.settings[key] = v; saveReaderSettings(false); }
+    else if (group === 'shelf') shelfPrefSet(key, v);
+    else if (group === 'library' && key === 'fts') { S.config.fulltext = !!v; post('/api/config', { fulltext: !!v }).catch(() => {}); }
+    else if (group === 'assistant') { /* 开关动作走下方独立按钮，避免直接写后端 */ }
+  },
+  apply: function (group) {
+    if (group === 'reading') { applyReaderSettings({ keepAnchor: true }); }
+    else if (group === 'shelf') {
+      const p = SC.state.shelf;
+      applyZoomPref(p.zoom); applyMotionPref(p.reduceMotion);
+      const v = $('#view'); if (v) { v.dataset.density = p.density; v.dataset.cardsize = p.cardSize; }
+      if (['shelf', 'reading', 'fav', 'tag', 'custom', 'author', 'series'].includes(S.view)) renderBooks($('#view'));
+    } else if (group === 'library') {
+      const p = SC.state.library;
+      if (S.config.fulltext !== !!p.fts) { S.config.fulltext = !!p.fts; }
+    }
+  },
+  resetGroup: function (group) {
+    if (group === 'reading') { R.settings = cleanReaderSettings({}); saveReaderSettings(false); applyReaderSettings({ keepAnchor: true }); }
+    else if (group === 'shelf') {
+      S.layout = 'grid'; try { localStorage.setItem('shuge_layout', 'grid'); } catch (e) {}
+      S.sort = 'recent'; try { localStorage.setItem('shuge_ui', JSON.stringify({ sort: 'recent' })); } catch (e) {}
+      applyZoomPref(100); applyMotionPref(false);
+      applyTheme(); syncSide(); if (['shelf', 'reading', 'fav', 'tag', 'custom', 'author', 'series'].includes(S.view)) renderBooks($('#view'));
+    }
+  },
+  resetAll: function () {
+    this.resetGroup('reading'); this.resetGroup('shelf');
+  },
+  applyAll: function () {
+    ['reading', 'shelf', 'library'].forEach(g => this.apply(g));
+    this.applyFeatures();
+  },
+  groupPayload: function (group, vals) { return vals; }
+};
+
+/* ---------- 控件渲染 ---------- */
+function scControlHtml(group, f) {
+  const v = SC.get(group, f.key);
+  if (f.type === 'toggle') {
+    const on = !!v;
+    return '<button type="button" class="sc-toggle' + (on ? ' on' : '') + '" data-scctl="toggle" data-group="' + group + '" data-key="' + f.key + '" role="switch" aria-checked="' + on + '"><span></span></button>';
+  }
+  if (f.type === 'seg' || f.type === 'theme') {
+    const opts = f.options || [];
+    if (f.type === 'theme') {
+      return '<div class="opt">' + Object.keys(RTHEMES).map(k => '<button class="swatch' + (v === k ? ' on' : '') + '" data-scctl="seg" data-group="' + group + '" data-key="' + f.key + '" data-val="' + k + '" style="background:' + RTHEMES[k].sw + '" title="' + RTHEMES[k].label + '"></button>').join('') + '</div>';
+    }
+    return '<div class="opt">' + opts.map(o => '<button class="' + (String(v) === o[0] ? 'on' : '') + '" data-scctl="seg" data-group="' + group + '" data-key="' + f.key + '" data-val="' + o[0] + '">' + esc(o[1]) + '</button>').join('') + '</div>';
+  }
+  if (f.type === 'select') {
+    const opts = f.options || [];
+    return '<select data-scctl="select" data-group="' + group + '" data-key="' + f.key + '">' +
+      opts.map(o => '<option value="' + esc(o[0]) + '"' + (String(v) === o[0] ? ' selected' : '') + '>' + esc(o[1]) + '</option>').join('') + '</select>';
+  }
+  if (f.type === 'slider') {
+    return '<div class="sc-num"><input type="range" min="' + f.min + '" max="' + f.max + '" step="' + f.step + '" value="' + esc(v) + '" data-scctl="slider" data-group="' + group + '" data-key="' + f.key + '"><span class="sc-val">' + esc(v) + '</span></div>';
+  }
+  if (f.type === 'number') {
+    return '<input type="number" min="' + f.min + '" max="' + f.max + '" step="' + f.step + '" value="' + esc(v) + '" data-scctl="number" data-group="' + group + '" data-key="' + f.key + '">';
+  }
+  if (f.type === 'color') {
+    return '<div class="sc-num"><input type="color" value="' + (v || '#f4efe4') + '" data-scctl="color" data-group="' + group + '" data-key="' + f.key + '"><button type="button" class="btn ghost" data-scctl="colorclear" data-group="' + group + '" data-key="' + f.key + '">清除</button></div>';
+  }
+  return '';
+}
+function scItemHtml(group, f) {
+  const mod = SC.isModified(group, f.key);
+  return '<div class="sc-item' + (f.advanced ? ' sc-adv' : '') + '" data-group="' + group + '" data-key="' + f.key + '">' +
+    '<div class="sc-it-main"><div class="sc-it-label">' + esc(f.label) + '<span class="sc-mod' + (mod ? '' : ' off') + '">已修改</span></div>' +
+    '<div class="sc-it-desc">' + esc(f.desc) + '</div></div>' +
+    '<div class="sc-it-ctl">' + scControlHtml(group, f) + '</div></div>';
+}
+
+/* ---------- 既有（后端对接）区块，按分组嵌入设置中心 ---------- */
+function scLegacyHtml(group) {
+  const a = S.auth || {};
+  if (group === 'network') {
+    let h = '<div class="sc-legacy" data-feature="lan_share"><h4>共享状态与接入</h4><div id="set-lan" class="lan-box">正在读取本机 / 局域网诊断…</div>';
+    if (!a.share_mode) {
+      h += '<div class="v2-msg" style="margin-top:8px">开启后只允许<b>同一 Wi-Fi / 局域网内</b>的设备访问（需要登录，支持访客只读）。星流书阁不连互联网、不做端口映射，公网 IP 请求一律拒绝；需要重启程序生效。</div>' +
+        '<div class="form-row" style="margin-top:8px"><label>管理员</label><input id="set-sh-user" placeholder="用户名（≤32字）" value="admin"><input id="set-sh-pass" type="password" placeholder="密码（至少4位）"><button class="btn gold" data-toolact="share-enable">开启局域网共享</button></div>';
+    }
+    h += '<div class="v2-msg" id="set-share-msg"></div></div>';
+    return h;
+  }
+  if (group === 'assistant') {
+    let h = '<div class="sc-legacy" data-feature="assistant"><h4>本机豆包（自动化整理）</h4>' +
+      '<div class="v2-msg">仅在本机回环调用，令牌存在本机 data 目录，不上传互联网。默认只读；开启后允许低风险整理，每批可撤销。</div>' +
+      '<div class="mrow" style="margin-top:8px"><button class="btn" data-toolact="assistant-toggle">' + ((S.config && S.config.assistant_enabled) ? '关闭写操作（回到只读）' : '开启允许本机豆包整理书库') + '</button>' +
+      '<button class="btn ghost" data-toolact="assistant-token-reveal">显示本机令牌</button>' +
+      '<button class="btn ghost" data-toolact="assistant-token-reset">重置令牌</button></div>' +
+      '<div class="hint" style="margin:4px 0 0" id="set-ai-token"></div><div class="v2-msg" id="set-ai-msg"></div>' +
+      '<h4>操作记录</h4><div class="mrow"><button class="btn ghost" data-toolact="audit-open">查看最近操作记录</button><button class="btn ghost" data-toolact="logs-view">运行日志</button></div>';
+    if (a.share_mode && a.user && a.user.role === 'admin') {
+      h += '<h4>用户管理</h4><div id="set-users" class="v2-list">正在加载…</div>' +
+        '<div class="form-row" style="margin-top:8px"><label>新增用户</label><input id="set-u-name" placeholder="用户名"><input id="set-u-pass" type="password" placeholder="密码（≥4位）"><select id="set-u-role"><option value="user">普通用户</option><option value="guest">访客（只读）</option><option value="admin">管理员</option></select><button class="btn" data-toolact="user-add">添加</button></div>';
+    }
+    h += '</div>';
+    return h;
+  }
+  if (group === 'library') {
+    return '<div class="sc-legacy"><h4>全文索引</h4><div class="v2-msg" id="set-idx">正在读取索引占用…</div>' +
+      '<div class="mrow"><button class="btn" data-toolact="fts-rebuild">重建全文索引</button><button class="btn ghost" data-toolact="fts-clear">释放索引空间</button></div>' +
+      '<div class="hint" style="margin:0 0 8px">全文索引单独存放，不占书库备份体积；释放后暂时搜不到正文，重新整理书库或重建索引即可恢复。</div>' +
+      '<h4>缓存与清理</h4><div class="mrow"><button class="btn ghost" data-toolact="cache-trash">清空回收站</button></div>' +
+      '<div class="hint" style="margin:0 0 8px">封面缓存与临时文件由程序在扫描 / 退出时自动回收；回收站可在这里彻底清理（不可恢复）。</div>' +
+      '<div data-feature="auto_backup"><h4>备份</h4><div class="v2-msg">备份包含：数据库（进度/标签/批注/设置/用户）、封面缓存、配置、密码字典；不含书籍原文件。</div>' +
+      '<div class="mrow"><button class="btn" data-toolact="backup-create">立即创建完整备份</button></div>' +
+      '<div id="set-baks" class="v2-list">正在加载…</div><div class="v2-msg" id="set-bak-msg"></div></div></div>';
+  }
+  return '';
+}
+
+function featItemHtml(f) {
+  const on = SC.featureOn(f.key);
+  return '<div class="sc-item" data-feat="' + f.key + '">' +
+    '<div class="sc-it-main"><div class="sc-it-label">' + esc(f.label) + '<span class="sc-mod' + (on ? ' off' : '') + '">已关闭</span></div>' +
+    '<div class="sc-it-desc">' + esc(f.desc) + '</div></div>' +
+    '<div class="sc-it-ctl"><button type="button" class="sc-toggle' + (on ? ' on' : '') + '" data-scfeat="' + f.key + '" role="switch" aria-checked="' + on + '"><span></span></button></div></div>';
+}
+function featureSectionHtml() {
+  let h = '<section class="sc-group" data-group="features">' +
+    '<header class="sc-group-h"><b>功能开关</b>' +
+    '<button type="button" class="btn ghost" id="sc-feat-on">全部开启</button></header>' +
+    '<div class="v2-msg" style="margin:0 0 10px">默认全开；关闭后对应入口、按钮、快捷键与选菜单项立即隐藏，数据保留不删。核心阅读、书库基础管理、备份恢复与安全能力不可关闭。</div>';
+  SC.FEATURE_SECS.forEach(sec => {
+    const items = SC.FEATURES.filter(f => f.sec === sec);
+    if (!items.length) return;
+    h += '<div class="sc-leg-sec">' + esc(sec) + '</div><div class="sc-items">' + items.map(featItemHtml).join('') + '</div>';
+  });
+  return h + '</section>';
+}
+function renderSettingsCenter() {
+  const groups = SC.search('');
+  let body = '';
+  groups.forEach(g => {
+    const basics = g.items.filter(x => !x.advanced);
+    const adv = g.items.filter(x => x.advanced);
+    body += '<section class="sc-group" data-group="' + g.group + '">' +
+      '<header class="sc-group-h"><b>' + esc(SC.GROUP_TITLES[g.group]) + '</b>' +
+      '<button type="button" class="btn ghost sc-grp-reset" data-group="' + g.group + '">恢复默认</button></header>' +
+      '<div class="sc-items">' + basics.map(f => scItemHtml(g.group, f)).join('') + '</div>' +
+      (adv.length ? '<details class="sc-more"><summary>更多选项</summary><div class="sc-items">' + adv.map(f => scItemHtml(g.group, f)).join('') + '</div></details>' : '') +
+      scLegacyHtml(g.group) + '</section>';
+  });
+  body += featureSectionHtml();
+  const navItems = SC.GROUPS.map(g => '<button type="button" class="sc-nav-item" data-scnav="' + g + '">' + esc(SC.GROUP_TITLES[g]) + '</button>').join('') +
+    '<button type="button" class="sc-nav-item" data-scnav="features">功能开关</button>';
+  const html =
+    '<div class="sc-wrap"><nav class="sc-nav" id="sc-nav">' + navItems +
+    '</nav><div class="sc-body">' +
+      '<div class="sc-toolbar"><input id="sc-search" placeholder="搜索设置（中文 / English）" autocomplete="off">' +
+      '<span class="sc-tb-btns"><button type="button" class="btn ghost" id="sc-export">导出设置</button>' +
+      '<button type="button" class="btn ghost" id="sc-import">导入设置</button>' +
+      '<button type="button" class="btn ghost" id="sc-reset-all">全部恢复默认</button></span></div>' +
+      '<div class="sc-groups" id="sc-groups">' + body + '</div>' +
+      '<div class="v2-msg" style="margin-top:14px">星流书阁 ' + esc(S.version || '') + ' · 本地优先 · 完全离线 · 零遥测。所有数据保存在程序 data 文件夹；仅私网地址可访问，公网来源请求返回 403，不主动向外连接。</div>' +
+    '</div></div>' +
+    '<input type="file" id="sc-import-file" accept="application/json,.json" style="display:none">';
+  modalCard(html, 'sc-card');
+  // 既有数据加载
+  const a = S.auth || {};
+  if (a.share_mode && a.user && a.user.role === 'admin') loadUsersIntoModal();
+  loadBackupsIntoModal(); loadLanInfoIntoModal(); loadIndexInfoIntoModal();
+  refreshScBadges();
+}
+
+function refreshScBadges() {
+  $$('#sc-groups .sc-item').forEach(el => {
+    if (el.dataset.feat) return;
+    const g = el.dataset.group, k = el.dataset.key;
+    const mod = SC.isModified(g, k);
+    const b = el.querySelector('.sc-mod'); if (b) b.classList.toggle('off', !mod);
+  });
+}
+function scControlClick(ctl) {
+  const g = ctl.dataset.group, k = ctl.dataset.key, type = ctl.dataset.scctl;
+  if (type === 'toggle') {
+    const cur = !!SC.get(g, k), next = !cur;
+    SC.set(g, k, next);
+    ctl.classList.toggle('on', next); ctl.setAttribute('aria-checked', String(next));
+    refreshScBadges();
+  } else if (type === 'seg' || type === 'theme') {
+    SC.set(g, k, ctl.dataset.val);
+    const wrap = ctl.closest('.opt');
+    if (wrap) wrap.querySelectorAll('button').forEach(b => b.classList.toggle('on', b === ctl));
+    refreshScBadges();
+  }
+}
+
+function scFilter(q) {
+  q = String(q || '').trim().toLowerCase();
+  $$('#sc-groups .sc-group').forEach(grp => {
+    let visible = 0;
+    grp.querySelectorAll('.sc-item').forEach(it => {
+      let f = null, hay = '';
+      if (it.dataset.feat) {
+        f = SC.FEATURES.find(x => x.key === it.dataset.feat);
+        hay = f ? (f.label + ' ' + f.desc + ' ' + (f.keywords || '')).toLowerCase() : '';
+      } else {
+        const sch = SC.SCHEMA[grp.dataset.group];
+        f = sch ? sch.find(x => x.key === it.dataset.key) : null;
+        hay = f ? (f.label + ' ' + f.desc + ' ' + (f.keywords || '')).toLowerCase() : '';
+      }
+      const show = !q || hay.indexOf(q) >= 0;
+      it.style.display = show ? '' : 'none';
+      if (show) visible++;
+    });
+    const more = grp.querySelector('.sc-more');
+    if (more && q) { more.open = true; more.querySelectorAll('.sc-item').forEach(it => { if (it.style.display !== 'none') visible++; }); }
+    grp.style.display = visible || grp.querySelector('.sc-legacy') ? '' : 'none';
+  });
+}
+
+async function scExportPrefs() {
+  try {
+    const data = SC.buildExport();
+    const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url; a.download = 'xingliu-prefs.json'; document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 800);
+    toast('设置已导出（不含令牌与路径）');
+  } catch (e) { toast('导出失败：' + (e.message || '未知错误')); }
+}
+function scImportPrefsFile(file) {
+  if (!file) return;
+  const reader = new FileReader();
+  reader.onload = async () => {
+    let obj = null;
+    try { obj = JSON.parse(String(reader.result || '')); } catch (e) { toast('导入失败：文件不是有效的 JSON（已保留当前设置）'); return; }
+    try {
+      await SC.applyImport(obj);
+      toast('设置已导入并应用');
+      renderSettingsCenter();
+    } catch (e) {
+      const errs = (e && e.errors) || [(e && e.message) || '导入失败'];
+      toast('导入被拒绝：' + errs.join('；') + '（当前设置未改动）');
+    }
+  };
+  reader.onerror = () => toast('读取文件失败（当前设置未改动）');
+  reader.readAsText(file);
+}
+
+async function openSettings() { renderSettingsCenter(); }
 
 function build_lan_info_note(r) {
   return '<div class="hint" style="margin:4px 0 0">手机/平板与电脑连同一个 Wi-Fi 后，在浏览器打开上面的「局域网」地址即可；也可以点下方按钮生成二维码，手机扫码直接接入。完全离线，不经过互联网。若打不开，请在 Windows 防火墙允许「专用网络」访问星流书阁。</div>';
@@ -2269,6 +3039,7 @@ async function modalToolAction(act, el) {
       await refreshData(true); return;
     }
     if (act === 'share-enable') {
+      if (!SC.featureOn('lan_share')) return;
       const u = ($('#set-sh-user').value || '').trim(), p = $('#set-sh-pass').value || '';
       const msg = $('#set-share-msg'); msg.textContent = '正在开启…';
       try {
@@ -2332,13 +3103,28 @@ async function modalToolAction(act, el) {
       const r = await post('/api/config', { fulltext: !S.config.fulltext });
       S.config.fulltext = !!r.fulltext; toast('已' + (r.fulltext ? '开启' : '关闭') + '自动全文索引'); openSettings(); return;
     }
+    if (act === 'audit-open') {
+      let items = [];
+      try { const d = await api('/api/oplog?limit=50'); items = d.items || []; } catch (e) { items = []; }
+      const rows = items.length ? items.map(x => '<div class="v2-item"><span class="nm">' + esc(x.action || '') + '</span><span class="mt">' + esc(x.detail || '') + ' · ' + fmtFullDate(x.ts) + '</span></div>').join('') : '<div class="hint" style="padding:10px">暂无操作记录，或当前版本未提供该接口。</div>';
+      modalCard('<h3>最近操作记录</h3><div class="v2-list" style="max-height:50vh">' + rows + '</div><div class="mrow" style="margin-top:10px"><button class="btn ghost" data-toolact="close">关闭</button></div>');
+      return;
+    }
+    if (act === 'cache-trash') {
+      if (!confirm('彻底清空回收站？回收站里的文件将不可恢复。')) return;
+      try { const r = await post('/api/quarantine/purge', { all: true, confirm: true }); toast('已清理回收站：删除文件 ' + (r.deleted_files || 0) + ' 个'); await refreshData(true); openSettings(); }
+      catch (e) { errToast(e, '清理失败：'); }
+      return;
+    }
     if (act === 'daily-backup-toggle') {
+      if (!SC.featureOn('auto_backup')) return;
       const r = await post('/api/config', { auto_backup_daily: !S.config.auto_backup_daily });
       S.config.auto_backup_daily = !!r.auto_backup_daily;
       toast('已' + (r.auto_backup_daily ? '开启' : '关闭') + '「每天首次启动自动完整备份」');
       openSettings(); return;
     }
     if (act === 'assistant-toggle') {
+      if (!SC.featureOn('assistant')) return;
       const r = await post('/api/assistant/settings', { enable: !!(S.config && S.config.assistant_enabled) });
       if (r.error) return toast(r.error);
       S.config.assistant_enabled = !!r.enabled;
@@ -2944,9 +3730,11 @@ const RFF = {
   serif: '"Noto Serif SC","Source Han Serif SC","Songti SC","STSong","SimSun",serif',
   sans: '"Microsoft YaHei UI","Microsoft YaHei","PingFang SC",sans-serif',
   kai: '"Kaiti SC","STKaiti","KaiTi","楷体",serif',
+  system: 'system-ui,-apple-system,"Segoe UI","Microsoft YaHei UI","PingFang SC",sans-serif'
 };
 function cleanReaderSettings(v) {
-  const d = { fs: 20, lh: 1.9, w: 720, th: 'paper', ff: 'serif', dp: false, goal: 30, ds: 0.95, ind: 1, wpOn: false, wpDim: 0.45 };
+  const d = { fs: 20, lh: 1.9, w: 720, th: 'paper', ff: 'serif', dp: false, goal: 30, ds: 0.95, ind: 1, wpOn: false, wpDim: 0.45,
+    margin: 34, align: 'justify', customBg: '', wpBlur: 0, autoHideChrome: true, autoMarkReading: true, autoMarkDone: true, swipe: 'mid' };
   if (!v || typeof v !== 'object' || Array.isArray(v)) return d;
   const num = (x, f, lo, hi) => { x = +x; return Number.isFinite(x) ? Math.max(lo, Math.min(hi, x)) : f; };
   d.fs = Math.round(num(v.fs, 20, 14, 32));
@@ -2960,7 +3748,28 @@ function cleanReaderSettings(v) {
   d.ind = Math.round(num(v.ind, 1, 0, 1));
   d.wpOn = !!v.wpOn;
   d.wpDim = Math.round(num(v.wpDim, 0.45, 0.15, 0.8) * 100) / 100;
+  d.margin = Math.round(num(v.margin, 34, 12, 60));
+  d.align = ['justify', 'left'].indexOf(v.align) >= 0 ? v.align : 'justify';
+  d.customBg = /^#[0-9a-fA-F]{6}$/.test(v.customBg || '') || /^#[0-9a-fA-F]{3}$/.test(v.customBg || '') ? String(v.customBg).toLowerCase() : '';
+  d.wpBlur = Math.round(num(v.wpBlur, 0, 0, 12));
+  d.autoHideChrome = v.autoHideChrome == null ? true : !!v.autoHideChrome;
+  d.autoMarkReading = v.autoMarkReading == null ? true : !!v.autoMarkReading;
+  d.autoMarkDone = v.autoMarkDone == null ? true : !!v.autoMarkDone;
+  d.swipe = ['low', 'mid', 'high'].indexOf(v.swipe) >= 0 ? v.swipe : 'mid';
   return d;
+}
+/* ---------- 本书独立排版：覆盖项存本机 localStorage，不影响全局 ---------- */
+function bookFmtKey(id) { return 'shuge_bookfmt_' + id; }
+function readBookFmt(id) {
+  if (!id) return null;
+  try { const v = JSON.parse(localStorage.getItem(bookFmtKey(id)) || 'null'); return (v && typeof v === 'object' && !Array.isArray(v)) ? v : null; } catch (e) { return null; }
+}
+function writeBookFmt(id, obj) {
+  if (!id) return;
+  try {
+    if (!obj) { localStorage.removeItem(bookFmtKey(id)); return; }
+    localStorage.setItem(bookFmtKey(id), JSON.stringify(obj));
+  } catch (e) {}
 }
 const R = {
   book: null, kind: '', chapters: [], total: 0, idx: 0, pct: 0, frac: 0, open: false,
@@ -2970,39 +3779,87 @@ const R = {
     try { const p = JSON.parse(localStorage.getItem('shuge_reader') || '{}'); if (p && typeof p === 'object' && !Array.isArray(p)) saved = p; } catch (e) {}
     return cleanReaderSettings(saved);
   })(),
+  ownFmt: false,            // 本书是否使用独立排版覆盖
   sel: null, searchHits: [], searchQuery: '', pendingChapter: null, pendingSnip: '', pendingAnchor: null,
   annLocated: {},
   tts: { active: false },
   pdf: null, pdfPage: 0, pdfScale: 1.35, pdfNight: false,
   lastTrack: Date.now(),
+  activeSecs: 0,             // 本次阅读累计的「活跃时长」（不含闲置/后台）
+  lastActive: Date.now(),
+  lastRev: null,             // 已知服务端进度版本（乐观并发用）
+  conflict: null,            // 多端冲突提示状态
 };
 
 let settingsTimer = null;
 function saveReaderSettings(syncServer) {
-  try { localStorage.setItem('shuge_reader', JSON.stringify(R.settings)); } catch (e) {}
+  // 独立排版覆盖写入本书键；全局设置写入全局键
+  if (R.ownFmt && R.book) writeBookFmt(R.book.id, R.settings);
+  else { try { localStorage.setItem('shuge_reader', JSON.stringify(R.settings)); } catch (e) {} }
   if (syncServer === false) return;
   clearTimeout(settingsTimer);
   settingsTimer = setTimeout(() => { post('/api/settings/reader', { settings: R.settings }).catch(() => {}); }, 800);
 }
-function applyReaderSettings() {
+/* ---------- 排版变化保锚点：重绘前捕获可视区首个文字节点，重绘后恢复 ---------- */
+function captureReaderAnchor() {
+  const sc = $('#r-scroll'), c = $('#r-content');
+  if (!sc || !c || !R.open) return null;
+  const ps = Array.from(c.querySelectorAll('p'));
+  const ratio = sc.scrollTop / Math.max(1, sc.scrollHeight);
+  if (!ps.length) return { ratio: ratio };
+  const viewTop = sc.scrollTop;
+  for (let i = 0; i < ps.length; i++) {
+    const top = ps[i].getBoundingClientRect().top + sc.scrollTop;
+    if (top >= viewTop - 6) return { idx: i, ratio: ratio };
+  }
+  return { ratio: ratio };
+}
+function restoreReaderAnchor(a) {
+  if (!a) return;
+  const sc = $('#r-scroll'); if (!sc) return;
+  const ps = Array.from($('#r-content').querySelectorAll('p'));
+  if (a.idx != null && ps[a.idx]) {
+    const top = ps[a.idx].getBoundingClientRect().top + sc.scrollTop;
+    sc.scrollTop = Math.max(0, top - 12);
+  } else if (a.ratio != null) {
+    sc.scrollTop = a.ratio * sc.scrollHeight;
+  }
+}
+
+function applyReaderSettings(opts) {
   const rd = $('#reader');
   if (!rd) return;
+  const keepAnchor = !!(opts && opts.keepAnchor);
+  const anchor = keepAnchor ? captureReaderAnchor() : null;
   const th = RTHEMES[R.settings.th] || RTHEMES.paper;
   rd.dataset.rtheme = R.settings.th;
-  rd.style.setProperty('--rbg', th.bg); rd.style.setProperty('--rtx', th.tx); rd.style.setProperty('--rline', th.line);
+  const bg = R.settings.customBg || th.bg;
+  rd.style.setProperty('--rbg', bg); rd.style.setProperty('--rtx', th.tx); rd.style.setProperty('--rline', th.line);
   rd.style.setProperty('--rfs', R.settings.fs + 'px'); rd.style.setProperty('--rlh', R.settings.lh);
   rd.style.setProperty('--rw', R.settings.w + 'px'); rd.style.setProperty('--rff', RFF[R.settings.ff] || RFF.serif);
   rd.style.setProperty('--rds', (R.settings.ds != null ? R.settings.ds : 0.95) + 'em');
   rd.style.setProperty('--rind', (R.settings.ind ? '2em' : '0'));
-  const c = $('#r-content'); if (c) c.classList.toggle('dp', !!R.settings.dp && (R.kind === 'epub' || R.kind === 'txt'));
+  const c = $('#r-content');
+  if (c) {
+    c.classList.toggle('dp', !!R.settings.dp && (R.kind === 'epub' || R.kind === 'txt'));
+    c.style.paddingLeft = R.settings.margin + 'px';
+    c.style.paddingRight = R.settings.margin + 'px';
+    c.dataset.align = R.settings.align === 'left' ? 'left' : 'justify';
+  }
   // 壁纸：只从本地缓存读取，不联网；未选/已恢复默认时清除
+  const wpLayer = $('#r-wplayer');
   if (R.settings.wpOn && R.wpUrl) {
     rd.classList.add('has-wp');
-    rd.style.setProperty('--rwp', 'url("' + R.wpUrl + '")');
     rd.style.setProperty('--rwpdim', String(R.settings.wpDim != null ? R.settings.wpDim : 0.45));
+    if (wpLayer) {
+      const dim = R.settings.wpDim != null ? R.settings.wpDim : 0.45;
+      wpLayer.style.backgroundImage = 'linear-gradient(rgba(0,0,0,' + dim + '),rgba(0,0,0,' + dim + ')),url("' + R.wpUrl + '")';
+      wpLayer.style.filter = R.settings.wpBlur ? ('blur(' + R.settings.wpBlur + 'px)') : 'none';
+    }
   } else {
     rd.classList.remove('has-wp');
     rd.style.removeProperty('--rwp');
+    if (wpLayer) { wpLayer.style.backgroundImage = ''; wpLayer.style.filter = 'none'; }
   }
   const wpv = $('#r-set .wp-prev'); if (wpv) { if (R.settings.wpOn && R.wpUrl) { wpv.classList.add('on'); wpv.style.backgroundImage = 'url("' + R.wpUrl + '")'; } else { wpv.classList.remove('on'); wpv.style.backgroundImage = ''; } }
   $$('#r-set [data-wpdim]').forEach(x => x.classList.toggle('on', Math.abs(+x.dataset.wpdim - (+R.settings.wpDim || 0.45)) < 0.04));
@@ -3015,9 +3872,11 @@ function applyReaderSettings() {
     $$('#r-set [data-dp]').forEach(x => x.classList.toggle('on', (x.dataset.dp === '1') === !!R.settings.dp));
     $$('#r-set [data-ds]').forEach(x => x.classList.toggle('on', Math.abs(+x.dataset.ds - (+R.settings.ds || 0.95)) < 0.05));
     $$('#r-set [data-ind]').forEach(x => x.classList.toggle('on', (+x.dataset.ind === 1) === !!R.settings.ind));
+    $$('#r-set [data-ff]').forEach(x => x.classList.toggle('on', x.dataset.ff === R.settings.ff));
     $$('#r-set [data-th]').forEach(x => x.textContent = (x.dataset.th === 'night' ? '🌙 夜间' : (x.dataset.th === 'paper' ? '☀ 白天' : RTHEMES[x.dataset.th].label)));
     const fv = $('#fs-val'); if (fv) fv.textContent = R.settings.fs;
   }
+  if (anchor) requestAnimationFrame(() => restoreReaderAnchor(anchor));
 }
 /* ---------- 阅读壁纸：仅本地压缩保存（IndexedDB），严格校验真实图片格式，拒绝 SVG/HTML ---------- */
 const WP_DB = 'shuge_wallpaper', WP_STORE = 'kv', WP_KEY = 'reader_bg';
@@ -3107,20 +3966,23 @@ async function resetWallpaper() {
 
 function buildSettingsPanel() {
   const thBtns = Object.keys(RTHEMES).map(k => '<button class="swatch" data-th="' + k + '" style="background:' + RTHEMES[k].sw + '" title="' + RTHEMES[k].label + '"></button>').join('');
+  const s = R.settings;
   $('#r-set').innerHTML =
-    '<div class="set-row"><span class="lab">字号</span><div class="opt" style="align-items:center"><button data-fs="-1">A-</button><span class="fs-val" id="fs-val">' + R.settings.fs + '</span><button data-fs="1">A+</button></div></div>' +
+    '<div class="set-row"><span class="lab">本书排版</span><div class="opt"><button data-bookfmt="on" class="' + (R.ownFmt ? 'on' : '') + '">独立排版</button><button data-bookfmt="off" class="' + (R.ownFmt ? '' : 'on') + '">跟随全局</button></div></div>' +
+    '<div class="set-row"><span class="lab">字号</span><div class="opt" style="align-items:center"><button data-fs="-1">A-</button><span class="fs-val" id="fs-val">' + s.fs + '</span><button data-fs="1">A+</button></div></div>' +
     '<div class="set-row"><span class="lab">行距</span><div class="opt"><button data-lh="1.65">紧</button><button data-lh="1.9">标准</button><button data-lh="2.2">松</button></div></div>' +
     '<div class="set-row"><span class="lab">段距</span><div class="opt"><button data-ds="0.6">紧凑</button><button data-ds="0.95">标准</button><button data-ds="1.35">宽松</button></div></div>' +
     '<div class="set-row"><span class="lab">首行缩进</span><div class="opt"><button data-ind="1">缩进两字</button><button data-ind="0">不缩进</button></div></div>' +
     '<div class="set-row"><span class="lab">版心</span><div class="opt"><button data-w="600">窄</button><button data-w="720">中</button><button data-w="880">宽</button></div></div>' +
-    '<div class="set-row"><span class="lab">字体</span><div class="opt"><button data-ff="serif">宋体</button><button data-ff="sans">黑体</button><button data-ff="kai">楷体</button></div></div>' +
+    '<div class="set-row"><span class="lab">字体</span><div class="opt"><button data-ff="serif">宋体</button><button data-ff="sans">黑体</button><button data-ff="kai">楷体</button><button data-ff="system">默认</button></div></div>' +
     '<div class="set-row"><span class="lab">底色</span><div class="opt">' + thBtns + '</div></div>' +
+    '<div class="set-row"><span class="lab">对齐</span><div class="opt"><button data-align="justify">两端</button><button data-align="left">靠左</button></div></div>' +
     '<div class="set-row"><span class="lab">双页</span><div class="opt"><button data-dp="0">单页</button><button data-dp="1">双页</button></div></div>' +
-    '<div class="set-row" style="flex-wrap:wrap"><span class="lab">阅读壁纸</span><div class="opt" style="flex-wrap:wrap"><button data-wp="pick">选本机图片</button><button data-wp="reset">恢复默认</button></div>' +
+    '<div class="set-row" data-feature="reader_wallpaper" style="flex-wrap:wrap"><span class="lab">阅读壁纸</span><div class="opt" style="flex-wrap:wrap"><button data-wp="pick">选本机图片</button><button data-wp="reset">恢复默认</button></div>' +
       '<div class="wp-prev" id="wp-prev"></div>' +
       '<div class="hint" style="margin:0;width:100%">照片只压小后存在这台设备上，不会上传、不会联网。</div>' +
       '<div class="opt" style="margin-top:6px"><span style="font-size:12px;opacity:.7;margin-right:6px">暗化</span><button data-wpdim="0.25">浅</button><button data-wpdim="0.45">中</button><button data-wpdim="0.65">深</button></div></div>';
-  applyReaderSettings();
+  applyReaderSettings({ keepAnchor: false });
 }
 
 function stopTts() { R.tts.active = false; try { window.speechSynthesis && speechSynthesis.cancel(); } catch (e) {} const b = $('#r-tts-btn'); if (b) b.classList.remove('on'); }
@@ -3143,6 +4005,12 @@ async function openReader(id, opt) {
   if (b.broken) { toast('这个文件是残缺的（没下载完整），无法阅读'); return; }
   R.book = b; R.open = true; R.kind = ''; R.idx = 0; R.pct = b.pct || 0; R.frac = 0;
   R.chapters = []; R.total = 0; R.bookmarks = []; R.annotations = []; R.searchHits = []; R.searchQuery = '';
+  R.activeSecs = 0; R.lastTrack = Date.now(); R.lastActive = Date.now(); R.lastRev = (b && b.rev != null) ? b.rev : null; R.conflict = null;
+  // 先恢复全局排版，再叠加本书独立排版覆盖（若有）
+  let g = {}; try { g = JSON.parse(localStorage.getItem('shuge_reader') || '{}'); } catch (e) {}
+  R.settings = cleanReaderSettings(g);
+  const bf = readBookFmt(b.id);
+  if (bf) { R.settings = cleanReaderSettings(Object.assign({}, R.settings, bf)); R.ownFmt = true; } else { R.ownFmt = false; }
   if (R.cacheBook !== b.id) { R.cache = new Map(); R.cacheBook = b.id; }
   R.pendingChapter = opt && opt.chapter != null ? opt.chapter : null;
   R.pendingSnip = opt && opt.snip ? opt.snip : '';
@@ -3338,9 +4206,18 @@ async function flushProgressQueue() {
     }
   } finally { progFlushing = false; }
 }
+const IDLE_MS = 3 * 60 * 1000; // 闲置 3 分钟暂停计时
+function markReaderActive() { R.lastActive = Date.now(); }
+function readerIsActive() {
+  if (document.visibilityState === 'hidden') return false;
+  return (Date.now() - R.lastActive) < IDLE_MS;
+}
 function progressBody(b) {
-  const secs = Math.min(120, Math.max(0, (Date.now() - R.lastTrack) / 1000));
-  return { chapter: R.idx, pct: Math.round(R.pct * 10) / 10, frac: Math.round((R.frac || 0) * 1000) / 1000, seconds: secs > 1 ? Math.round(secs * 10) / 10 : 0 };
+  const now = Date.now();
+  let secs = 0;
+  if (readerIsActive()) secs = Math.min(120, Math.max(0, (now - R.lastTrack) / 1000));
+  R.activeSecs += secs;
+  return { chapter: R.idx, pct: Math.round(R.pct * 10) / 10, frac: Math.round((R.frac || 0) * 1000) / 1000, seconds: secs > 1 ? Math.round(secs * 10) / 10 : 0, base_rev: R.lastRev != null ? R.lastRev : undefined };
 }
 function sendProgressKeepalive() {
   if (!R.book || !R.total || R.kind === 'ext' || R.kind === 'pdf') return;
@@ -3354,6 +4231,21 @@ function sendProgressKeepalive() {
     fetch('/api/book/' + b.id + '/progress', { method: 'POST', headers: headers, body: JSON.stringify(body), keepalive: true }).catch(() => { queueProgress(b.id, body); });
   } catch (e) {}
 }
+/* 多端进度冲突提示条：不打断阅读，可跳过去 / 继续这里 */
+function showConflictBanner(current) {
+  if (!R.book) return;
+  R.conflict = current || null;
+  const bar = $('#r-conflict');
+  if (!bar) return;
+  const ch = (current && current.chapter != null) ? (current.chapter + 1) : '?';
+  bar.querySelector('.rc-msg').textContent = '另一台设备已读到第 ' + ch + ' 章';
+  bar.classList.add('on');
+  bar.dataset.rev = (current && current.rev != null) ? String(current.rev) : '';
+}
+function hideConflictBanner() {
+  const bar = $('#r-conflict'); if (bar) bar.classList.remove('on');
+  R.conflict = null;
+}
 function saveProgress(now) {
   if (!R.book || R.kind === 'ext') return;
   if (!R.total && R.kind !== 'pdf') return;
@@ -3366,11 +4258,23 @@ function saveProgress(now) {
     saveLocalPos(b, body.chapter, body.pct, body.frac);
     b.cur = body.chapter; b.pct = body.pct;
     try {
-      const r = await api('/api/book/' + b.id + '/progress', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
-      if (!r || !r.ok) { queueProgress(b.id, body); return; }
+      const headers = { 'Content-Type': 'application/json' };
+      if (S.csrf) headers['X-CSRF-Token'] = S.csrf;
+      const r = await fetch('/api/book/' + b.id + '/progress', { method: 'POST', headers: headers, body: JSON.stringify(body) });
+      if (r.status === 409) {
+        // 冲突：服务端更新，不覆盖；读取 current 供用户选择
+        let j = {}; try { j = await r.json(); } catch (e) {}
+        const cur = j.current || (j.error && j.error.current) || null;
+        if (j.code === 'SH-PROG-002' || r.status === 409) showConflictBanner(cur);
+        queueProgress(b.id, body); // 本地备份队列保留，不丢
+        return;
+      }
+      if (!r.ok) { queueProgress(b.id, body); return; }
+      const j = await r.json().catch(() => ({}));
+      if (j.rev != null) R.lastRev = j.rev;
       const q = progQueueRead(); if (q[b.id]) { delete q[b.id]; progQueueWrite(q); }
-      b.last_read = r.last_read || Date.now() / 1000;
-      const prev = b.status; b.status = r.status || b.status;
+      b.last_read = j.last_read || Date.now() / 1000;
+      const prev = b.status; b.status = j.status || b.status;
       if (prev !== b.status) syncSide();
     } catch (e) { queueProgress(b.id, body); }
   };
@@ -3378,6 +4282,7 @@ function saveProgress(now) {
   saveTimer = setTimeout(doSave, 400);
 }
 function markReading(b) {
+  if (!R.settings.autoMarkReading) return;
   if (b.status === 'unread') {
     b.status = 'reading';
     post('/api/book/' + b.id + '/progress', { chapter: b.cur || 0, pct: b.pct || 0 }).then(r => { if (r && r.status) { b.status = r.status; syncSide(); } }).catch(() => {});
@@ -3534,7 +4439,7 @@ function jumpToAnnotation(a) {
 }
 function selbarHtml() {
   const cols = COLORS.map(c => '<span class="cdot" data-sact="' + c + '" role="button" aria-label="标为' + c + '" style="background:' + ({ yellow: '#f0cd5a', green: '#84c482', blue: '#7eb0e6', pink: '#f096be', purple: '#be96f0' }[c]) + '"></span>').join('');
-  return cols + '<button class="sb" data-sact="copy">复制</button><button class="sb" data-sact="note">批注</button><button class="sb" data-sact="close" aria-label="取消">✕</button>';
+  return cols + '<button class="sb" data-sact="copy">复制</button><button class="sb" data-sact="note" data-feature="reader_annot">批注</button><button class="sb" data-sact="close" aria-label="取消">✕</button>';
 }
 function onContentPick() {
   if (!R.open || (R.kind !== 'epub' && R.kind !== 'txt')) return;
@@ -3656,7 +4561,7 @@ async function selbarAction(el) {
   if (act === 'close') { hideSelbar(); return; }
   if (!R.sel || !R.book) return;
   if (act === 'copy') { const ok = await copyText(R.sel.quote); hideSelbar(); toast(ok ? '已复制' : '复制失败，请长按选中的文字手动复制'); return; }
-  if (act === 'note') { openNotebox({ mode: 'new', sel: R.sel }); return; }
+  if (act === 'note') { if (!SC.featureOn('reader_annot')) return; openNotebox({ mode: 'new', sel: R.sel }); return; }
   if (COLORS.includes(act)) { try { const a = await saveAnnotationFromSel(act, ''); if (a) toast('已标记', { act: '撤销', fn: () => deleteAnnotation(a) }); } catch (e) { errToast(e, '保存失败：'); } }
 }
 async function deleteAnnotation(a) {
@@ -4065,6 +4970,8 @@ function bindStatic() {
   $('#side').addEventListener('click', e => {
     const nav = e.target.closest('[data-nav]');
     if (nav) {
+      const navFlag = { notes: 'sidebar_notes', stats: 'sidebar_stats', authors: 'sidebar_authors', series: 'sidebar_series', archives: 'sidebar_archives', curate: 'organizer' }[nav.dataset.nav];
+      if (navFlag && !SC.featureOn(navFlag)) return;
       S.view = nav.dataset.nav === 'series' ? 'seriesidx' : nav.dataset.nav;
       S.tag = null; S.author = ''; S.series = ''; S.shelfId = null;
       resetBrowseState();
@@ -4157,7 +5064,7 @@ function bindStatic() {
     const now = Date.now();
     if (now - viewScrollSave > 300) {
       viewScrollSave = now;
-      try { localStorage.setItem('shuge_scroll_' + S.view, String(v.scrollTop)); } catch (e) {}
+      if (shelfPref('rememberPos') !== false) { try { localStorage.setItem('shuge_scroll_' + S.view, String(v.scrollTop)); } catch (e) {} }
     }
     if (v.scrollTop + v.clientHeight > v.scrollHeight - 400) {
       if (!S.q && ['shelf', 'reading', 'fav', 'tag', 'custom', 'author', 'series'].includes(S.view) && S.books.length < S.total && !window._loadingMore) {
@@ -4262,6 +5169,34 @@ function bindStatic() {
   // 弹窗事件
   $('#modal').addEventListener('click', e => {
     if (e.target.id === 'modal') return closeModal();
+    // 功能开关
+    const featBtn = e.target.closest('[data-scfeat]');
+    if (featBtn) {
+      const k = featBtn.dataset.scfeat, next = !SC.featureOn(k);
+      SC.featureSet(k, next);
+      featBtn.classList.toggle('on', next); featBtn.setAttribute('aria-checked', String(next));
+      const row = featBtn.closest('.sc-item'); const m = row && row.querySelector('.sc-mod'); if (m) m.classList.toggle('off', next);
+      return;
+    }
+    if (e.target.closest('#sc-feat-on')) { SC.resetFeatures(); renderSettingsCenter(); return; }
+    // 设置中心导航 / 恢复 / 导入导出 / 控件
+    const scNav = e.target.closest('[data-scnav]');
+    if (scNav) {
+      $$('#sc-nav .sc-nav-item').forEach(x => x.classList.toggle('on', x === scNav));
+      const grp = document.querySelector('.sc-group[data-group="' + scNav.dataset.scnav + '"]');
+      if (grp) grp.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      return;
+    }
+    const scReset = e.target.closest('.sc-grp-reset');
+    if (scReset) { SC.resetGroup(scReset.dataset.group).then(() => renderSettingsCenter()); return; }
+    if (e.target.closest('#sc-reset-all')) {
+      if (!confirm('全部恢复默认设置吗？本机当前设置将回到默认值。')) return;
+      SC.resetAll().then(() => renderSettingsCenter()); return;
+    }
+    if (e.target.closest('#sc-export')) { scExportPrefs(); return; }
+    if (e.target.closest('#sc-import')) { const f = $('#sc-import-file'); if (f) { f.value = ''; f.click(); } return; }
+    const ctl = e.target.closest('[data-scctl]');
+    if (ctl) { scControlClick(ctl); return; }
     const ovEl = e.target.closest('[data-ov]');
     if (ovEl) { ovNavigate(ovEl.dataset); return; }
     const toolEl = e.target.closest('[data-toolact]');
@@ -4271,6 +5206,35 @@ function bindStatic() {
     const actEl = e.target.closest('[data-mact]');
     if (actEl) { modalAction(actEl.dataset.mact, actEl.dataset.v, actEl); return; }
   });
+  $('#modal').addEventListener('input', e => {
+    const s = $('#sc-search');
+    if (s && e.target === s) { scFilter(s.value); return; }
+    const ctl = e.target.closest('[data-scctl]'); if (!ctl) return;
+    const g = ctl.dataset.group, k = ctl.dataset.key, type = ctl.dataset.scctl;
+    if (type === 'slider') { SC.set(g, k, +ctl.value); const val = ctl.parentElement.querySelector('.sc-val'); if (val) val.textContent = ctl.value; refreshScBadges(); }
+    else if (type === 'number') { SC.set(g, k, ctl.value); refreshScBadges(); }
+    else if (type === 'color') { SC.set(g, k, ctl.value); refreshScBadges(); }
+  });
+  $('#modal').addEventListener('change', e => {
+    const ctl = e.target.closest('[data-scctl]'); if (!ctl) return;
+    const g = ctl.dataset.group, k = ctl.dataset.key, type = ctl.dataset.scctl;
+    if (type === 'select') { SC.set(g, k, ctl.value); refreshScBadges(); }
+    else if (type === 'number') {
+      const f = (SC.SCHEMA[g] || []).find(x => x.key === k);
+      const raw = ctl.value.trim();
+      const num = Number(raw);
+      const lo = f && f.min != null ? f.min : -Infinity, hi = f && f.max != null ? f.max : Infinity;
+      if (raw === '' || !isFinite(num) || num < lo || num > hi) {
+        toast('输入需在 ' + lo + ' – ' + hi + ' 之间，已保留上一个可用值' + (k === 'port' ? '；端口修改后需重启程序生效' : ''));
+        ctl.value = SC.get(g, k);
+        return;
+      }
+      SC.set(g, k, ctl.value); ctl.value = SC.get(g, k); refreshScBadges();
+    }
+    else if (type === 'colorclear') { SC.set(g, k, ''); renderSettingsCenter(); }
+  });
+  const scImpFile = $('#sc-import-file');
+  if (scImpFile) scImpFile.addEventListener('change', e => { scImportPrefsFile(e.target.files && e.target.files[0]); });
   $('#modal').addEventListener('keydown', e => {
     if (e.target.id === 'tagadd' && e.key === 'Enter') {
       const v = e.target.value.trim(); if (!v || !S.modalData) return;
@@ -4299,7 +5263,9 @@ function bindStatic() {
   // 阅读器
   $('#r-back').addEventListener('click', closeReader);
   $('#r-scroll').addEventListener('scroll', () => {
-    if (!R.open || (R.kind !== 'epub' && R.kind !== 'txt')) return;
+    if (!R.open) return;
+    markReaderActive();
+    if (R.kind !== 'epub' && R.kind !== 'txt') return;
     if (!R._rafScroll) {
       R._rafScroll = requestAnimationFrame(() => { R._rafScroll = 0; updatePct(); });
     }
@@ -4309,12 +5275,17 @@ function bindStatic() {
   $('#r-prev').addEventListener('click', () => gotoChapter(R.idx - 1));
   $('#r-next').addEventListener('click', () => gotoChapter(R.idx + 1));
   $('#r-toc-btn').addEventListener('click', () => { const p = $('#r-panel'); p.classList.toggle('open'); if (p.classList.contains('open')) switchPanelTab('toc'); });
-  $('#r-bm-btn').addEventListener('click', addBookmark);
-  $('#r-search-btn').addEventListener('click', openSearchPanel);
-  $('#r-tts-btn').addEventListener('click', toggleTts);
+  $('#r-bm-btn').addEventListener('click', () => { if (SC.featureOn('reader_bookmark')) addBookmark(); });
+  $('#r-search-btn').addEventListener('click', () => { if (SC.featureOn('reader_search')) openSearchPanel(); });
+  $('#r-tts-btn').addEventListener('click', () => { if (SC.featureOn('reader_tts')) toggleTts(); });
   $('#r-set-btn').addEventListener('click', () => $('#r-set').classList.toggle('open'));
   $('#p-close').addEventListener('click', () => $('#r-panel').classList.remove('open'));
-  $('.p-tabs').addEventListener('click', e => { const t = e.target.closest('[data-ptab]'); if (t) switchPanelTab(t.dataset.ptab); });
+  $('.p-tabs').addEventListener('click', e => {
+    const t = e.target.closest('[data-ptab]'); if (!t) return;
+    const f = { bm: 'reader_bookmark', ann: 'reader_annot', search: 'reader_search' }[t.dataset.ptab];
+    if (f && !SC.featureOn(f)) return;
+    switchPanelTab(t.dataset.ptab);
+  });
   $('#p-list').addEventListener('click', async e => {
     const del = e.target.closest('[data-bmdel]');
     if (del && R.book) {
@@ -4361,7 +5332,24 @@ function bindStatic() {
       if (t.dataset.wp === 'pick') { const f = $('#r-wp-file'); if (f) { f.value = ''; f.click(); } } else resetWallpaper();
       return;
     }
-    if (t.dataset.wpdim) { s.wpDim = +t.dataset.wpdim; s.wpOn = !!R.wpUrl || s.wpOn; saveReaderSettings(true); applyReaderSettings(); return; }
+    if (t.dataset.wpdim) { s.wpDim = +t.dataset.wpdim; s.wpOn = !!R.wpUrl || s.wpOn; saveReaderSettings(true); applyReaderSettings({ keepAnchor: true }); return; }
+    if (t.dataset.bookfmt === 'on') {
+      R.ownFmt = true;
+      saveReaderSettings(true); applyReaderSettings();
+      $$('#r-set [data-bookfmt]').forEach(x => x.classList.toggle('on', x.dataset.bookfmt === 'on'));
+      return;
+    }
+    if (t.dataset.bookfmt === 'off') {
+      // 恢复跟全局：丢弃本书覆盖，回到全局排版
+      R.ownFmt = false;
+      let g = {};
+      try { g = JSON.parse(localStorage.getItem('shuge_reader') || '{}'); } catch (e) {}
+      R.settings = cleanReaderSettings(g);
+      if (R.book) writeBookFmt(R.book.id, null);
+      saveReaderSettings(true); applyReaderSettings({ keepAnchor: true });
+      $$('#r-set [data-bookfmt]').forEach(x => x.classList.toggle('on', x.dataset.bookfmt === 'off'));
+      return;
+    }
     if (t.dataset.fs) s.fs = Math.max(14, Math.min(32, s.fs + (+t.dataset.fs)));
     if (t.dataset.lh) s.lh = +t.dataset.lh;
     if (t.dataset.w) s.w = +t.dataset.w;
@@ -4369,8 +5357,9 @@ function bindStatic() {
     if (t.dataset.ind != null) s.ind = +t.dataset.ind;
     if (t.dataset.ff) s.ff = t.dataset.ff;
     if (t.dataset.th) s.th = t.dataset.th;
+    if (t.dataset.align) s.align = t.dataset.align;
     if (t.dataset.dp !== undefined) s.dp = t.dataset.dp === '1';
-    saveReaderSettings(true); applyReaderSettings();
+    saveReaderSettings(true); applyReaderSettings({ keepAnchor: true });
   });
   $('#r-pdfbar').addEventListener('click', e => { const t = e.target.closest('[data-pdf]'); if (t) pdfAction(t.dataset.pdf); });
   $('#r-selbar').addEventListener('click', e => { const t = e.target.closest('[data-sact]'); if (t) selbarAction(t); });
@@ -4399,6 +5388,8 @@ function bindStatic() {
   if (rbtm) rbtm.addEventListener('click', e => {
     const b = e.target.closest('[data-rb]'); if (!b) return;
     const k = b.dataset.rb;
+    const f = { search: 'reader_search', bm: 'reader_bookmark', ann: 'reader_annot' }[k];
+    if (f && !SC.featureOn(f)) return;
     if (k === 'toc') { const p = $('#r-panel'); if (p.classList.contains('open') && R.panelTab === 'toc') { p.classList.remove('open'); return; } p.classList.add('open'); switchPanelTab('toc'); return; }
     if (k === 'search') { const p = $('#r-panel'); if (p.classList.contains('open') && R.panelTab === 'search') { p.classList.remove('open'); return; } openSearchPanel(); return; }
     if (k === 'bm') { const p = $('#r-panel'); if (p.classList.contains('open') && R.panelTab === 'bm') { p.classList.remove('open'); return; } p.classList.add('open'); switchPanelTab('bm'); return; }
@@ -4431,13 +5422,16 @@ function bindStatic() {
   if (wpf) wpf.addEventListener('change', e => { const f = e.target.files && e.target.files[0]; e.target.value = ''; if (f) onPickWallpaper(f); });
   // 阅读区轻触：显隐工具条（不翻章）；左右边缘滑动翻章（位移阈值+方向+去抖，防误触）
   let tx0 = null, tapMoved = false, swipeLock = 0;
+  function swipePx() { return R.settings.swipe === 'high' ? 22 : (R.settings.swipe === 'low' ? 8 : 14); }
   $('#r-scroll').addEventListener('touchstart', e => {
+    if (!R.open) return;
+    markReaderActive();
     if (e.touches && e.touches.length === 1) {
       tx0 = { x: e.touches[0].clientX, y: e.touches[0].clientY, t: Date.now(), w: window.innerWidth };
       tapMoved = false;
     } else tx0 = null;
   }, { passive: true });
-  $('#r-scroll').addEventListener('touchmove', e => { if (tx0 && e.touches && e.touches[0]) { if (Math.abs(e.touches[0].clientX - tx0.x) > 8 || Math.abs(e.touches[0].clientY - tx0.y) > 8) tapMoved = true; } }, { passive: true });
+  $('#r-scroll').addEventListener('touchmove', e => { if (tx0 && e.touches && e.touches[0]) { const px = swipePx(); if (Math.abs(e.touches[0].clientX - tx0.x) > px || Math.abs(e.touches[0].clientY - tx0.y) > px) tapMoved = true; } }, { passive: true });
   $('#r-scroll').addEventListener('touchend', e => {
     if (!tx0 || !e.changedTouches || !e.changedTouches.length) return;
     const dx = e.changedTouches[0].clientX - tx0.x, dy = e.changedTouches[0].clientY - tx0.y, dt = Date.now() - tx0.t;
@@ -4470,16 +5464,31 @@ function bindStatic() {
   // 桌面/触屏点击正文显隐工具条（点高亮、按钮、链接、选中的文字除外）
   $('#r-scroll').addEventListener('click', e => {
     if (!R.open || R.kind === 'ext') return;
+    markReaderActive();
     if (e.target && e.target.closest && e.target.closest('mark[data-ann],button,a,input,textarea,.r-end,img')) return;
     const sel = window.getSelection(); if (sel && !sel.isCollapsed) return;
     if ($('#r-panel').classList.contains('open')) { $('#r-panel').classList.remove('open'); return; }
     if ($('#r-set').classList.contains('open')) { $('#r-set').classList.remove('open'); return; }
+    if (R.settings.autoHideChrome === false) return;
     if (e.pointerType === 'touch' || ('ontouchstart' in window)) { /* 触屏轻触已在 touchend 处理，避免双触发 */ return; }
     toggleChrome();
   });
   // 阅读进度：页面隐藏/关闭/切后台强制落盘（keepalive），联网或回到前台补传失败队列
   window.addEventListener('pagehide', () => { try { sendProgressKeepalive(); } catch (e) {} });
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') { try { sendProgressKeepalive(); } catch (e) {} } else { flushProgressQueue(); } });
+  const rcBar = $('#r-conflict');
+  if (rcBar) rcBar.addEventListener('click', e => {
+    const b = e.target.closest('[data-rc]'); if (!b) return;
+    const cur = R.conflict;
+    if (b.dataset.rc === 'jump' && cur) {
+      R.lastRev = cur.rev != null ? cur.rev : R.lastRev;
+      hideConflictBanner();
+      if (R.open) gotoChapter(cur.chapter || 0, cur.frac || 0);
+    } else {
+      if (rcBar.dataset.rev) R.lastRev = +rcBar.dataset.rev;
+      hideConflictBanner();
+    }
+  });
   window.addEventListener('online', () => { flushProgressQueue(); });
   setTimeout(flushProgressQueue, 2500);
   setTimeout(() => { if (R.settings.wpOn && !R.wpUrl) wpLoad().then(() => { try { applyReaderSettings(); } catch (e) {} }); }, 300);
@@ -4487,6 +5496,7 @@ function bindStatic() {
   document.addEventListener('keydown', e => {
     // 中文输入法组合输入中（isComposing / 229）不响应任何全局快捷键，避免选字回车误触命令
     if (e.isComposing || e.keyCode === 229) return;
+    if (R.open) markReaderActive();
     // 快速操作面板 Ctrl+K / ⌘K 与面板内导航（先于输入框守卫处理）
     if ((e.ctrlKey || e.metaKey) && !e.altKey && (e.key === 'k' || e.key === 'K')) {
       if (!$('#login').classList.contains('on')) { e.preventDefault(); openCmdk(); }
@@ -4617,9 +5627,17 @@ async function doScan() {
 
 /* 启动 */
 (async function init() {
+  SC.setBridge(SC_BRIDGE);
+  SC.init();
+  applyFeatures();
+  (function applyBootPrefs() {
+    const p = SC.state; if (!p) return;
+    applyZoomPref(p.shelf.zoom); applyMotionPref(p.shelf.reduceMotion);
+    const v = $('#view'); if (v) { v.dataset.density = p.shelf.density; v.dataset.cardsize = p.shelf.cardSize; }
+  })();
   applyTheme();
   restoreUiState();
-  try { const sc = localStorage.getItem('shuge_scroll_' + S.view); if (sc && +sc > 50 && !S.q) S._restoreScroll = +sc; } catch (e) {}
+  if (shelfPref('rememberPos') !== false) { try { const sc = localStorage.getItem('shuge_scroll_' + S.view); if (sc && +sc > 50 && !S.q) S._restoreScroll = +sc; } catch (e) {} }
   bindStatic();
   if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost' || location.hostname === '127.0.0.1')) {
     try { navigator.serviceWorker.register('/sw.js').catch(() => {}); } catch (e) {}

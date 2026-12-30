@@ -1,10 +1,17 @@
 # Code signing policy / 代码签名政策
 
-Free code signing provided by [SignPath.io](https://signpath.io), certificate by [SignPath Foundation](https://signpath.org).
+> 签名渠道备用：SignPath.io / SignPath Foundation（<https://signpath.org>）；当前未启用其免费签名，见下方状态说明。
 
-星流书阁（Xingliu Shuge）项目已开源（MIT），并采用本代码签名政策，申请由 SignPath Foundation 提供的免费开源项目代码签名；获批后证书签发给 SignPath Foundation。
+星流书阁（Xingliu Shuge）项目已开源（MIT），并采用本代码签名政策。本文档描述本项目若未来通过 SignPath Foundation 免费开源代码签名（或改用付费代码签名证书）时的签名范围、流程与责任边界。
 
-> 当前状态 / Status: **尚未提交/获批 SignPath Foundation 申请，GitHub Releases 中的构建在获批并完成首次签名发布之前都是未签名版本**。本文档描述本项目的签名范围、流程与责任边界；获批后按本文执行。
+> **当前状态（2026-12-30）/ Current status:**
+>
+> - 星流书阁当前所有发布包与 `星流书阁.exe` **均未签名（unsigned）**，暂不提供任何已签名包。
+> - 2026-12-30 向 SignPath Foundation 提交的首次免费开源代码签名申请**未获批准**。驳回原因是项目刚开源、公开可见度与外部声誉信号不足；**该判断针对项目公开度与声誉，不是对代码质量或安全性的评价**。
+> - 现阶段后续路径：积累公开使用量与外部反馈后可再次提交 SignPath 申请，或改用付费代码签名证书订阅。仓库内保留 SignPath 政策、`signpath/artifact-configuration.xml` 与 CI 工作流作为备用。
+> - 在此之前发布的构建一律标注 `unsigned`，文件名与 Release 说明如实写「未签名」，不做已签名宣传。
+>
+> **All current builds and `星流书阁.exe` are unsigned.** The first free open-source code-signing application submitted to SignPath Foundation on 2026-12-30 was **not approved** (newly open-sourced, insufficient public visibility / reputation signals; this reflects public exposure, not code quality or security). No signed build is provided for now; the SignPath policy, artifact configuration and CI workflow are retained as backup. After accumulating public usage and external feedback the application may be resubmitted, or a paid certificate subscription may be used. Every published build is labeled `unsigned` and is not advertised as signed.
 
 ## 1. 被签名的对象 / What is signed
 
@@ -40,11 +47,13 @@ Free code signing provided by [SignPath.io](https://signpath.io), certificate by
    - 组织、项目、签名策略、Artifact Configuration（`signpath/artifact-configuration.xml`，slug 默认 `shuge-windows-portable`）；
    - 只对 `星流书阁/星流书阁.exe` 执行 `authenticode-sign`（含可信时间戳）。
 4. 维护者在 SignPath 中批准请求；签名后的产物由 SignPath 返回工作流，再由工作流打包为 `XingliuShuge-<版本>-windows-portable-signed.zip` 并附到对应的 GitHub Release。
-5. 如果未配置 SignPath 凭据或申请尚未获批，工作流只会发布同样流程构建的未签名包（文件名带 `unsigned`），并在 Release 说明中如实标注。
+5. 如果未配置 SignPath 凭据、申请未获批或未配置付费签名证书，工作流只会发布同样流程构建的未签名包（文件名带 `unsigned`），并在 Release 说明中如实标注「未签名 / unsigned」。当前即处于这一状态。
 
 SignPath 的 API Token 只保存在 GitHub 仓库 Secrets（`SIGNPATH_API_TOKEN`）中，不写入代码、日志或文档；签名私钥始终保存在 SignPath 的受管签名环境中。
 
 ## 4. 如何验证 / Verification
+
+> 说明：当前发布的 `星流书阁.exe` **未签名**，下述有效签名结果仅在未来通过签名流程后才会出现。当前可先用哈希与源码比对（见末尾两条）核对下载包是否被改动。
 
 - Windows PowerShell：
   ```powershell
