@@ -44,7 +44,7 @@ for _k in ("http_proxy", "https_proxy", "all_proxy", "HTTP_PROXY", "HTTPS_PROXY"
 PORT_MAIN = int(os.environ.get("SHUGE_V35_MAIN_PORT", "18807"))
 PORT_AUX = int(os.environ.get("SHUGE_V35_AUX_PORT", "18809"))
 REMOTE_IP = None
-REMOTE_ALIAS = None  # 本脚本临时加到 lo 的模拟远端源地址，结束时清理
+REMOTE_ALIAS = None  # 临时加到 lo 的模拟远端源/目标地址，结束时清理
 
 # ---------------------------------------------------------------------------
 # 报告 / 断言
@@ -405,15 +405,29 @@ def _hostname_ipv4s():
     return ips
 
 
-def find_remote_ip():
-    """找一个服务器视为“非本机”的局域网源地址。
+def _sudo(args, timeout=8):
+    return subprocess.run(["sudo", "-n"] + list(args), capture_output=True, text=True,
+                          timeout=timeout, stdin=subprocess.DEVNULL)
 
-    1) 优先用已有的非回环 IPv4，但必须不在服务器 lan_urls（主机名解析）里；GitHub runner
-       的 eth0 地址会被解析到，不能直接用。
-    2) 若不存在（或该地址会触发本机自动管理员），有 sudo 时临时给 lo 添加一个
-       未在主机名解析中的私网地址（如 10.250.250.2），脚本结束时删除。
+
+def find_remote_ip():
+    """返回一个服务器视为“非本机”的访问地址，用于模拟另一台局域网设备。
+
+    首选：有 sudo 时临时把 10.250.250.2/32 加到 lo，直接访问该地址。它不是主机名解析
+    出的本机地址（不在 lan_urls），也不是 127/::1，服务端会走真正的远端登录/权限路径；
+    同时避开了 runner 上 docker0 等已有接口可能被代理/路由改写成本机来源的问题。
+    失败则回退到已有非回环、非主机名解析地址。
     """
     global REMOTE_ALIAS
+    alias = "10.250.250.2"
+    try:
+        r = _sudo(["ip", "addr", "add", alias + "/32", "dev", "lo"])
+        if r.returncode == 0 or "File exists" in (r.stderr or ""):
+            REMOTE_ALIAS = alias
+            return alias
+        print("别名远端模拟不可用，回退直接地址: %s" % ((r.stderr or "").strip()[:120]))
+    except Exception as e:
+        print("别名远端模拟不可用，回退直接地址: %s" % e)
     local_names = _hostname_ipv4s()
     try:
         out = subprocess.run(["ip", "-o", "-4", "addr"], capture_output=True,
@@ -424,17 +438,6 @@ def find_remote_ip():
                 return m.group(1)
     except Exception:
         pass
-    alias = "10.250.250.2"
-    try:
-        r = subprocess.run(["sudo", "-n", "ip", "addr", "add", alias + "/32", "dev", "lo"],
-                           capture_output=True, text=True, timeout=6, stdin=subprocess.DEVNULL)
-        # 已存在时 ip addr add 返回 2（File exists），继续尝试当作可用别名
-        exists = "File exists" in (r.stderr or "")
-        if r.returncode == 0 or exists:
-            REMOTE_ALIAS = alias if r.returncode == 0 else None
-            return alias
-    except Exception:
-        pass
     return None
 
 
@@ -443,12 +446,10 @@ def cleanup_remote_alias():
     if not REMOTE_ALIAS:
         return
     try:
-        subprocess.run(["sudo", "-n", "ip", "addr", "del", REMOTE_ALIAS + "/32", "dev", "lo"],
-                       capture_output=True, text=True, timeout=6, stdin=subprocess.DEVNULL)
+        _sudo(["ip", "addr", "del", REMOTE_ALIAS + "/32", "dev", "lo"])
     except Exception:
         pass
     REMOTE_ALIAS = None
-
 
 def wait_books(client, name_sub=None, timeout=18.0):
     t0 = time.time()
