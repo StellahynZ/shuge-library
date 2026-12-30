@@ -29,7 +29,6 @@ import posixpath
 import shutil
 import html as htmlmod
 import urllib.parse
-import urllib.request
 import mimetypes
 import secrets
 import socket
@@ -103,6 +102,20 @@ RULES_DIR = os.path.join(DATA_DIR, "rules")
 PASSWORD_DICT_PATH = os.path.join(DATA_DIR, "password_dict.txt")
 EXPORT_TEMPLATES_PATH = os.path.join(DATA_DIR, "export_templates.json")
 PIPELINE_DIR = os.path.join(DATA_DIR, "pipeline")
+# 本机豆包（自动化）控制接口：专用本地令牌 + 可撤销批次（详见 SECURITY.md「本机豆包控制接口」）
+ASSISTANT_TOKEN_PATH = os.path.join(DATA_DIR, "assistant_token")
+ASSISTANT_UNDO_PATH = os.path.join(DATA_DIR, "assistant_undo.json")
+ASSISTANT_LOCK = threading.Lock()
+ASSISTANT_MAX_BATCH = 200          # 单批写操作条目上限
+ASSISTANT_MAX_BODY = 16 * 1024     # 自动化请求体上限 16KB
+ASSISTANT_RATE_WINDOW = 60         # 限流窗口（秒）
+ASSISTANT_RATE_LIMIT = 240         # 窗口内最大请求数（读取+CLI 正常使用留足余量）
+_ASSISTANT_RATE_HITS = []          # 最近请求时间戳（内存滑动窗口）
+_ASSISTANT_TOKEN_CACHE = None
+_AI_WRITE_OPS = ["tag", "untag", "status-set", "shelf-add", "shelf-remove",
+                 "bookmark-add", "note-add", "shelf-create", "undo"]
+AI_TAG_MAX = 24
+AI_TAGS_PER_BOOK = 30
 
 # 书籍格式：EPUB/PDF + 所有文本文档类（txt/md/fb2/html/docx/odt/rtf/umd/mobi/azw3/…）+ 漫画（cbz/cbr/cb7/cbt）
 BOOK_EXTS = {"epub", "pdf"} | set(FORMATS.TEXT_EXTS) | set(FORMATS.COMIC_EXTS)
@@ -154,6 +167,29 @@ def _safe_int(v, default=0, lo=None, hi=None):
     if hi is not None and n > hi:
         return default if hi < 0 else hi
     return n
+
+
+class _JsonLimitError(ValueError):
+    pass
+
+
+def _check_json_limits(root, max_depth=120, max_nodes=50000):
+    """迭代校验 JSON 深度/节点数，防止深嵌套递归爆栈与超大结构耗尽资源。"""
+    stack = [(root, 0)]
+    nodes = 0
+    while stack:
+        v, d = stack.pop()
+        nodes += 1
+        if nodes > max_nodes or d > max_depth:
+            raise _JsonLimitError()
+        if isinstance(v, dict):
+            for k, val in v.items():
+                if not isinstance(k, str):
+                    raise _JsonLimitError()
+                stack.append((val, d + 1))
+        elif isinstance(v, (list, tuple)):
+            for val in v:
+                stack.append((val, d + 1))
 
 
 def _sanitize_json_value(v):
@@ -238,7 +274,7 @@ def log(msg):
 # 配置
 # --------------------------------------------------------------------------
 def load_config():
-    cfg = {"library_dir": "", "port": 8765, "share_mode": False, "fulltext": True, "auto_backup_daily": False, "export_template": "classic", "host": ""}
+    cfg = {"library_dir": "", "port": 8765, "share_mode": False, "fulltext": True, "auto_backup_daily": False, "export_template": "classic", "host": "", "assistant_enabled": False}
     if os.path.exists(CONFIG_PATH):
         try:
             with open(CONFIG_PATH, "r", encoding="utf-8") as f:
@@ -271,6 +307,7 @@ def save_config():
             "fulltext": bool(CFG.get("fulltext", True)),
             "auto_backup_daily": bool(CFG.get("auto_backup_daily", False)),
             "export_template": str(CFG.get("export_template") or "classic"),
+            "assistant_enabled": bool(CFG.get("assistant_enabled", False)),
         }
         if CFG.get("host"):
             out["host"] = CFG.get("host")
@@ -291,6 +328,103 @@ def share_mode():
     if HOST_ARG and HOST_ARG not in ("127.0.0.1", "localhost", "::1"):
         return True
     return False
+
+
+# ---------------- 本机豆包自动化控制（/api/assistant/*） ----------------
+def _assistant_enabled():
+    return bool(CFG.get("assistant_enabled", False))
+
+
+def _assistant_token():
+    """读取专用本地自动化令牌；首次自动生成 32+ 字节随机令牌，文件权限 600。令牌只在内存/文件中存在，绝不写日志与响应（除本机设置页显式 reveal）。"""
+    global _ASSISTANT_TOKEN_CACHE
+    if _ASSISTANT_TOKEN_CACHE:
+        return _ASSISTANT_TOKEN_CACHE
+    tok = ""
+    try:
+        if os.path.isfile(ASSISTANT_TOKEN_PATH):
+            with open(ASSISTANT_TOKEN_PATH, "r", encoding="utf-8") as f:
+                tok = f.read().strip()
+    except Exception:
+        tok = ""
+    if not tok:
+        tok = secrets.token_urlsafe(32)  # 32 字节熵，URL-safe
+        try:
+            os.makedirs(DATA_DIR, exist_ok=True)
+            with open(ASSISTANT_TOKEN_PATH, "w", encoding="utf-8") as f:
+                f.write(tok)
+            try:
+                os.chmod(ASSISTANT_TOKEN_PATH, 0o600)
+            except Exception:
+                pass
+        except Exception as e:
+            log("assistant token write failed: %s" % type(e).__name__)
+    _ASSISTANT_TOKEN_CACHE = tok
+    return tok
+
+
+def _assistant_reset_token():
+    global _ASSISTANT_TOKEN_CACHE
+    tok = secrets.token_urlsafe(32)
+    try:
+        os.makedirs(DATA_DIR, exist_ok=True)
+        tmp = ASSISTANT_TOKEN_PATH + ".tmp"
+        with open(tmp, "w", encoding="utf-8") as f:
+            f.write(tok)
+        try:
+            os.chmod(tmp, 0o600)
+        except Exception:
+            pass
+        os.replace(tmp, ASSISTANT_TOKEN_PATH)
+    except Exception as e:
+        log("assistant token reset failed: %s" % type(e).__name__)
+    _ASSISTANT_TOKEN_CACHE = tok
+    return tok
+
+
+def _assistant_rate_ok():
+    """滑动窗口限流：窗口内超过上限返回 False。"""
+    now = time.time()
+    window = ASSISTANT_RATE_WINDOW
+    with ASSISTANT_LOCK:
+        hits = [t for t in _ASSISTANT_RATE_HITS if now - t < window]
+        if len(hits) >= ASSISTANT_RATE_LIMIT:
+            _ASSISTANT_RATE_HITS[:] = hits
+            return False
+        hits.append(now)
+        _ASSISTANT_RATE_HITS[:] = hits
+    return True
+
+
+def _assistant_load_undo():
+    try:
+        if os.path.isfile(ASSISTANT_UNDO_PATH):
+            with open(ASSISTANT_UNDO_PATH, "r", encoding="utf-8") as f:
+                data = json.load(f)
+            if isinstance(data, dict) and isinstance(data.get("ops"), list):
+                return data
+    except Exception:
+        pass
+    return None
+
+
+def _assistant_save_undo(batch):
+    try:
+        tmp = ASSISTANT_UNDO_PATH + ".tmp"
+        with open(tmp, "w", encoding="utf-8") as f:
+            json.dump(batch, f, ensure_ascii=False)
+        os.replace(tmp, ASSISTANT_UNDO_PATH)
+    except Exception as e:
+        log("assistant undo snapshot save failed: %s" % type(e).__name__)
+
+
+def _assistant_clear_undo():
+    global _ASSISTANT_TOKEN_CACHE
+    try:
+        if os.path.isfile(ASSISTANT_UNDO_PATH):
+            os.remove(ASSISTANT_UNDO_PATH)
+    except Exception:
+        pass
 
 
 _LAN_NETS = (
@@ -549,6 +683,13 @@ def init_db():
                 rules TEXT DEFAULT '{}',
                 created REAL DEFAULT 0
             );
+            CREATE TABLE IF NOT EXISTS shelf_members (
+                user_id INTEGER DEFAULT 1,
+                shelf_id INTEGER NOT NULL,
+                book_id TEXT NOT NULL,
+                added REAL DEFAULT 0,
+                PRIMARY KEY (user_id, shelf_id, book_id)
+            );
             CREATE TABLE IF NOT EXISTS op_log (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
                 user_id INTEGER DEFAULT 1,
@@ -781,6 +922,14 @@ def get_book(conn, bid, uid=1):
     return row_to_book(r) if r else None
 
 
+def _shelf_member_ids(conn, sid, uid=1):
+    try:
+        return {r["book_id"] for r in conn.execute(
+            "SELECT book_id FROM shelf_members WHERE shelf_id=? AND user_id=?", (sid, uid))}
+    except Exception:
+        return set()
+
+
 def state_get(conn, uid, bid):
     r = conn.execute("SELECT * FROM user_book_state WHERE user_id=? AND book_id=?", (uid, bid)).fetchone()
     if r:
@@ -947,8 +1096,8 @@ class EpubBook:
         text = data.decode("utf-8", "ignore")
         root = None
         try:
-            import xml.etree.ElementTree as ET
-            root = ET.fromstring(data)
+            import shuge_safety as SAFE
+            root = SAFE.xml_fromstring(data)
         except Exception:
             root = None
         if root is not None:
@@ -1156,8 +1305,8 @@ class EpubBook:
     def _ncx_entries(data):
         out = []
         try:
-            import xml.etree.ElementTree as ET
-            root = ET.fromstring(data)
+            import shuge_safety as SAFE
+            root = SAFE.xml_fromstring(data)
         except Exception:
             txt = data.decode("utf-8", "ignore")
             for m in re.finditer(r"<navPoint\b.*?</navPoint>", txt, re.S):
@@ -1268,8 +1417,11 @@ class EpubBook:
             s = (src or "").strip()
             if not s:
                 return ""
-            if s.startswith(("http://", "https://", "data:")):
-                return s
+            # 只允许包内资源；外部 http(s) 图片一律置空，避免阅读/分享时被动外联泄露 IP
+            if s.lower().startswith(("http://", "https://", "//")):
+                return ""
+            if s.lower().startswith("data:"):
+                return s if s.lower().startswith(("data:image/png", "data:image/jpeg", "data:image/gif", "data:image/webp")) else ""
             fp = _resolve(ch_dir, s)
             return "/api/book/%s/asset?p=%s" % (bid, urllib.parse.quote(fp))
 
@@ -3311,15 +3463,24 @@ def _local_day_key(ts):
 # --------------------------------------------------------------------------
 # 完整备份：创建 / 每日首次启动自动备份 / 恢复前校验
 # --------------------------------------------------------------------------
+_FULL_BACKUP_LOCK = threading.Lock()
+
+
 def create_full_backup(prefix="shuge-backup", uid=1, note=""):
     """创建完整备份 zip（数据库 + 封面 + 配置 + 密码字典），返回 (name, dst, size)。"""
     if not lib_ready():
         raise ValueError("还没有选择书库")
     os.makedirs(FULL_BACKUP_DIR, exist_ok=True)
-    name = "%s-%s.zip" % (prefix, time.strftime("%Y%m%d-%H%M%S"))
+    # 串行化备份并给文件名加唯一后缀，根除并发创建同名 .part / rename 竞态
+    with _FULL_BACKUP_LOCK:
+        return _create_full_backup_locked(prefix=prefix, uid=uid, note=note)
+
+
+def _create_full_backup_locked(prefix="shuge-backup", uid=1, note=""):
+    name = "%s-%s-%s.zip" % (prefix, time.strftime("%Y%m%d-%H%M%S"), uuid.uuid4().hex[:8])
     dst = os.path.join(FULL_BACKUP_DIR, name)
     if os.path.exists(dst):
-        raise ValueError("同一秒内重复创建，请稍后再试")
+        raise ValueError("备份文件名冲突，请稍后再试")
     conn = db()
     try:
         conn.execute("PRAGMA wal_checkpoint(FULL)")
@@ -3485,11 +3646,19 @@ class Handler(BaseHTTPRequestHandler):
         if "x-frame-options" not in over:
             self.send_header("X-Frame-Options", "SAMEORIGIN")
         if "content-security-policy" not in over:
+            # 严格同源 CSP：不允许任何外域 script/style/font/frame/connect；离线包使用更严格的 connect-src 'none'
             self.send_header(
                 "Content-Security-Policy",
-                "default-src 'self'; script-src 'self' 'unsafe-inline' 'unsafe-eval'; style-src 'self' 'unsafe-inline'; "
+                "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; "
                 "img-src 'self' data: blob:; font-src 'self' data:; media-src 'self' blob:; connect-src 'self'; "
-                "worker-src 'self' blob:; frame-src 'self' blob: data:; object-src 'none'; base-uri 'self'; frame-ancestors 'self'")
+                "worker-src 'self' blob:; frame-src 'self' blob: data:; manifest-src 'self'; object-src 'none'; base-uri 'none'; "
+                "form-action 'self'; frame-ancestors 'self'")
+        if "cross-origin-resource-policy" not in over:
+            self.send_header("Cross-Origin-Resource-Policy", "same-origin")
+        if "x-permitted-cross-domain-policies" not in over:
+            self.send_header("X-Permitted-Cross-Domain-Policies", "none")
+        if "permissions-policy" not in over:
+            self.send_header("Permissions-Policy", "camera=(), microphone=(), geolocation=(), payment=(), usb=()")
 
     def send_json(self, obj, code=200):
         # 统一错误出口：所有 4xx/5xx 响应都带唯一错误码 + 用户人话 + 请求编号（rid）。
@@ -3660,6 +3829,11 @@ class Handler(BaseHTTPRequestHandler):
             def _reject_const(_x):
                 raise ValueError("invalid json constant")
             obj = json.loads(raw.decode("utf-8"), parse_constant=_reject_const)
+            _check_json_limits(obj)
+        except _JsonLimitError:
+            self.close_connection = True
+            self._body_error = (400, "JSON 嵌套层级过深或内容过大")
+            return {}
         except Exception:
             self.close_connection = True
             self._body_error = (400, "JSON 格式无效")
@@ -3680,7 +3854,9 @@ class Handler(BaseHTTPRequestHandler):
     def _hostname_allowed(self, name):
         name = (name or "").strip().lower().strip("[]")
         if not name:
-            return True
+            return False
+        if not re.fullmatch(r"[a-z0-9._:\-]+", name):
+            return False  # 含空格/@/斜杠等畸形 Host 一律拒绝
         if name in ("127.0.0.1", "localhost", "::1"):
             return True
         if not share_mode():
@@ -3698,10 +3874,23 @@ class Handler(BaseHTTPRequestHandler):
             return False
 
     def _host_ok(self):
+        """Host 头白名单：只接受 localhost/回环 IP/私网 IP 字面量/本机主机名/自身配置地址；防 DNS rebinding。"""
         host = (self.headers.get("Host") or "").strip().lower()
-        if not host:
-            return True
-        name = host.rsplit(":", 1)[0] if not host.startswith("[") else host.split("]")[0] + "]"
+        if not host or len(host) > 255 or any(c in host for c in " /\\@?#"):
+            return False
+        if host.startswith("["):
+            if "]" not in host:
+                return False
+            name, rest = host.split("]", 1)
+            name = name + "]"
+            if rest and not re.fullmatch(r":\d{1,5}", rest):
+                return False
+        elif ":" in host:
+            name, port = host.rsplit(":", 1)
+            if not re.fullmatch(r"\d{1,5}", port):
+                return False
+        else:
+            name = host
         return self._hostname_allowed(name)
 
     def _client_is_loopback(self):
@@ -3879,6 +4068,440 @@ class Handler(BaseHTTPRequestHandler):
             return False
         return True
 
+    # ---------------- 本机豆包自动化控制（/api/assistant/*） ----------------
+    # 边界：仅回环来源 + 专用本地令牌；读默认开放，写需设置开关；写操作白名单内、可撤销；不返回 CORS 头。
+    AI_STATUSES = ("unread", "reading", "done")
+
+    def _assistant_bearer(self):
+        tok = (self.headers.get("X-Assistant-Token") or "").strip()
+        if not tok:
+            auth = self.headers.get("Authorization") or ""
+            if auth[:7].lower() == "bearer ":
+                tok = auth[7:].strip()
+        return tok
+
+    def _assistant_deny(self, code):
+        ent = ERR.lookup(code) or ERR.lookup("SH-SYSTEM-001")
+        self.send_json({"code": code}, int(ent.get("http") or 403))
+        return False
+
+    def _assistant_guard(self, write):
+        # 1) 仅回环来源
+        if not self._client_is_loopback():
+            return self._assistant_deny("SH-AI-002")
+        # 2) Origin：CLI 不带 Origin 放行；带 Origin 必须同源，null / 跨站一律拒
+        origin = (self.headers.get("Origin") or "").strip()
+        if origin and not self._origin_ok():
+            return self._assistant_deny("SH-AI-010")
+        # 3) 专用令牌
+        tok = self._assistant_bearer()
+        try:
+            ok_tok = bool(tok) and secrets.compare_digest(tok, _assistant_token())
+        except Exception:
+            ok_tok = False
+        if not ok_tok:
+            return self._assistant_deny("SH-AI-001")
+        # 4) 限流
+        if not _assistant_rate_ok():
+            return self._assistant_deny("SH-AI-005")
+        # 5) 写开关默认关闭
+        if write and not _assistant_enabled():
+            return self._assistant_deny("SH-AI-004")
+        return True
+
+    def _assistant_read_body(self):
+        self._ai_body_error = None
+        try:
+            ln = int(self.headers.get("Content-Length") or 0)
+        except Exception:
+            ln = 0
+        if ln < 0 or ln > ASSISTANT_MAX_BODY:
+            self._ai_body_error = "SH-AI-006"
+            return {}
+        if ln == 0:
+            return {}
+        try:
+            raw = self.rfile.read(ln)
+            if len(raw) < ln:
+                raise ValueError("incomplete")
+            def _reject_const(_x):
+                raise ValueError("constant")
+            obj = json.loads(raw.decode("utf-8"), parse_constant=_reject_const)
+            _check_json_limits(obj)
+        except Exception:
+            self._ai_body_error = "SH-VALIDATION-001"
+            return {}
+        if not isinstance(obj, dict):
+            self._ai_body_error = "SH-AI-007"
+            return {}
+        return _sanitize_json_value(obj)
+
+    @staticmethod
+    def _ai_clean_tags(raw):
+        out = []
+        for t in (raw or []):
+            if not isinstance(t, (str, int)):
+                continue
+            t = str(t).strip()[:AI_TAG_MAX]
+            if t and t not in out:
+                out.append(t)
+        return out[:AI_TAGS_PER_BOOK]
+
+    def _ai_snapshot(self, conn, bid):
+        st = state_get(conn, self.uid, bid)
+        tags = st.get("tags")
+        if isinstance(tags, str):
+            try:
+                tags = json.loads(tags or "[]")
+            except Exception:
+                tags = []
+        if not isinstance(tags, list):
+            tags = []
+        return {"status": st.get("status") or "unread", "fav": int(st.get("fav") or 0),
+                "tags": [str(x) for x in tags][:AI_TAGS_PER_BOOK],
+                "cur": int(st.get("cur") or 0), "pct": float(st.get("pct") or 0),
+                "last_read": float(st.get("last_read") or 0)}
+
+    def _ai_book(self, conn, bid):
+        if not isinstance(bid, str) or not re.fullmatch(r"[0-9a-fA-F]{6,16}", bid.strip()):
+            return None
+        return get_book(conn, bid.strip(), self.uid)
+
+    def _ai_slim(self, b):
+        if not b:
+            return None
+        keep = ("id", "title", "name", "author", "series", "ext", "status", "fav", "tags",
+                "pct", "cur", "chapters", "wc", "last_read", "size", "broken")
+        return {k: b.get(k) for k in keep if k in b}
+
+    def handle_assistant_get(self, path, qs):
+        if not self._assistant_guard(write=False):
+            return
+        conn = db()
+        try:
+            if path == "/api/assistant/status":
+                total = conn.execute("SELECT COUNT(*) AS c FROM books WHERE COALESCE(missing,0)=0 AND kind='book'").fetchone()["c"]
+                return self.send_json({"ok": True, "app": APP, "version": VERSION, "lib_ready": lib_ready(),
+                                       "total": total, "assistant_enabled": _assistant_enabled(),
+                                       "read_only": not _assistant_enabled(), "write_ops": _AI_WRITE_OPS})
+            if path == "/api/assistant/search":
+                q = (qs.get("q", [""])[0] or "").strip()
+                tag = (qs.get("tag", [""])[0] or "").strip()
+                status = (qs.get("status", [""])[0] or "").strip()
+                author = (qs.get("author", [""])[0] or "").strip()
+                try:
+                    limit = min(100, max(1, _safe_int(qs.get("limit", ["50"])[0], 50, 1, 100)))
+                except Exception:
+                    limit = 50
+                rows = conn.execute(BOOK_SELECT + "WHERE COALESCE(b.missing,0)=0 AND b.kind='book' ORDER BY b.added DESC",
+                                    (self.uid,)).fetchall()
+                books = [row_to_book(r) for r in rows]
+                if q:
+                    ql = q.lower()
+                    books = [b for b in books if ql in ((b.get("title") or "") + " " + (b.get("author") or "") + " " +
+                             b.get("name", "") + " " + (b.get("series") or "") + " " + " ".join(b.get("tags") or [])).lower()]
+                if tag:
+                    books = [b for b in books if tag in (b.get("tags") or [])]
+                if status in self.AI_STATUSES:
+                    books = [b for b in books if (b.get("status") or "unread") == status]
+                if author:
+                    books = [b for b in books if (b.get("author") or "").strip() == author]
+                return self.send_json({"items": [self._ai_slim(b) for b in books[:limit]], "total": len(books)})
+            m = re.match(r"^/api/assistant/book/([0-9a-fA-F]{6,16})$", path)
+            if m:
+                b = self._ai_book(conn, m.group(1))
+                if not b:
+                    return self._assistant_deny("SH-AI-008")
+                return self.send_json({"book": self._ai_slim(b)})
+            m = re.match(r"^/api/assistant/book/([0-9a-fA-F]{6,16})/progress$", path)
+            if m:
+                b = self._ai_book(conn, m.group(1))
+                if not b:
+                    return self._assistant_deny("SH-AI-008")
+                st = self._ai_snapshot(conn, b["id"])
+                return self.send_json({"book_id": b["id"], "progress": st})
+            m = re.match(r"^/api/assistant/book/([0-9a-fA-F]{6,16})/bookmarks$", path)
+            if m:
+                bid = m.group(1)
+                if not self._ai_book(conn, bid):
+                    return self._assistant_deny("SH-AI-008")
+                bms = [dict(r) for r in conn.execute(
+                    "SELECT id, chapter, pct, snippet, note, created FROM bookmarks WHERE book_id=? AND user_id=? ORDER BY created DESC",
+                    (bid, self.uid))]
+                return self.send_json({"items": bms})
+            m = re.match(r"^/api/assistant/book/([0-9a-fA-F]{6,16})/annotations$", path)
+            if m:
+                bid = m.group(1)
+                if not self._ai_book(conn, bid):
+                    return self._assistant_deny("SH-AI-008")
+                rows = [dict(r) for r in conn.execute(
+                    "SELECT id, chapter, chapter_title, quote, note, color, pct, created, updated FROM annotations WHERE book_id=? AND user_id=? ORDER BY chapter, created",
+                    (bid, self.uid))]
+                return self.send_json({"items": rows})
+            if path == "/api/assistant/shelves":
+                return self.send_json({"items": self._shelves_rows(conn)})
+            if path == "/api/assistant/stats":
+                return self.send_json(self.build_stats())
+            if path == "/api/assistant/continue":
+                books, speed = self._continue_items(conn)
+                return self.send_json({"items": [self._ai_slim(b) for b in books], "speed_cpm": speed})
+            if path == "/api/assistant/notes":
+                q = (qs.get("q", [""])[0] or "").strip()
+                where = ["a.user_id=?"]
+                args = [self.uid]
+                if q:
+                    where.append("(a.quote LIKE ? OR a.note LIKE ?)")
+                    args.extend(["%" + q + "%", "%" + q + "%"])
+                rows = [dict(r) for r in conn.execute(
+                    "SELECT a.id, a.book_id, a.chapter, a.chapter_title, a.quote, a.note, a.color, a.pct, a.created, a.updated, "
+                    "COALESCE(NULLIF(b.title,''), b.name, '未知书籍') AS book_title, COALESCE(b.author,'') AS book_author "
+                    "FROM annotations a LEFT JOIN books b ON b.id=a.book_id WHERE " + " AND ".join(where) +
+                    " ORDER BY a.updated DESC, a.id DESC LIMIT 300", tuple(args))]
+                return self.send_json({"items": rows})
+            if path == "/api/assistant/export/notes":
+                return self.api_annotations_export_all(qs)
+            return self._assistant_deny("SH-SYSTEM-002")
+        finally:
+            conn.close()
+
+    def handle_assistant_post(self, path):
+        is_undo = path == "/api/assistant/undo"
+        if not self._assistant_guard(write=not is_undo):
+            return
+        body = self._assistant_read_body()
+        if self._ai_body_error:
+            return self._assistant_deny(self._ai_body_error)
+        conn = db()
+        batch = {"ts": time.time(), "source": "assistant", "ops": []}
+        try:
+            plan = self._ai_plan(path, body, conn)
+            if isinstance(plan, dict) and plan.get("_deny"):
+                return self._assistant_deny(plan["_deny"])
+            if plan == {"op": "undo"}:
+                plan = [plan]
+            if not plan:
+                return self._assistant_deny("SH-SYSTEM-002")
+            if is_undo and not _assistant_load_undo():
+                return self._assistant_deny("SH-AI-009")
+            # 写前轻量快照（整库 SQLite 备份），失败不阻断（批次内仍有前后值可撤销）
+            try:
+                backup_db()
+            except Exception:
+                pass
+            results = []
+            for item in plan:
+                rec = self._ai_exec(conn, item)
+                batch["ops"].append(rec)
+                results.append(rec)
+            conn.commit()
+            for rec in batch["ops"]:
+                add_oplog(conn, self.uid, "assistant_" + rec["op"],
+                          "%s %s" % (rec.get("book_id") or "", rec.get("shelf_id") or ""))
+            conn.commit()
+            if not any(r["op"] == "undo" for r in results):
+                _assistant_save_undo(batch)
+            return self.send_json({"ok": True, "applied": len(results), "batch": len(batch["ops"]),
+                                   "undoable": True, "ops": results})
+        finally:
+            conn.close()
+
+    def _ai_targets(self, body):
+        """支持单 book_id 或 book_ids 列表（≤200）。返回去重后的 bid 列表。"""
+        bids = body.get("book_ids")
+        if isinstance(bids, list):
+            if len(bids) > ASSISTANT_MAX_BATCH:
+                return None
+            out = []
+            for x in bids:
+                x = str(x or "").strip()
+                if x and x not in out:
+                    out.append(x)
+            return out[:ASSISTANT_MAX_BATCH]
+        bid = body.get("book_id")
+        if bid is None:
+            return []
+        bid = str(bid).strip()
+        return [bid] if bid else []
+
+    def _ai_plan(self, path, body, conn):
+        if path == "/api/assistant/tag":
+            bids = self._ai_targets(body)
+            tags = self._ai_clean_tags(body.get("tags"))
+            if not bids or not tags:
+                return {"_deny": "SH-AI-007"}
+            return [{"op": "tag", "book_id": b, "add": tags} for b in bids]
+        if path == "/api/assistant/untag":
+            bids = self._ai_targets(body)
+            tags = self._ai_clean_tags(body.get("tags"))
+            if not bids or not tags:
+                return {"_deny": "SH-AI-007"}
+            return [{"op": "untag", "book_id": b, "remove": tags} for b in bids]
+        if path == "/api/assistant/status-set":
+            bids = self._ai_targets(body)
+            status = str(body.get("status") or "").strip()
+            if not bids or status not in self.AI_STATUSES:
+                return {"_deny": "SH-AI-007"}
+            return [{"op": "status", "book_id": b, "status": status} for b in bids]
+        if path == "/api/assistant/shelf-add":
+            sid = _safe_int(body.get("shelf_id"), 0, 1, 9223372036854775807)
+            bids = self._ai_targets(body)
+            if sid <= 0 or not bids:
+                return {"_deny": "SH-AI-007"}
+            if not conn.execute("SELECT id FROM shelves WHERE id=? AND user_id=?", (sid, self.uid)).fetchone():
+                return {"_deny": "SH-AI-008"}
+            return [{"op": "member-add", "shelf_id": sid, "book_id": b} for b in bids]
+        if path == "/api/assistant/shelf-remove":
+            sid = _safe_int(body.get("shelf_id"), 0, 1, 9223372036854775807)
+            bids = self._ai_targets(body)
+            if sid <= 0 or not bids:
+                return {"_deny": "SH-AI-007"}
+            if not conn.execute("SELECT id FROM shelves WHERE id=? AND user_id=?", (sid, self.uid)).fetchone():
+                return {"_deny": "SH-AI-008"}
+            return [{"op": "member-remove", "shelf_id": sid, "book_id": b} for b in bids]
+        if path == "/api/assistant/bookmark-add":
+            bid = str(body.get("book_id") or "").strip()
+            if not self._ai_book(conn, bid):
+                return {"_deny": "SH-AI-008"}
+            return [{"op": "bookmark", "book_id": bid,
+                     "chapter": _safe_int(body.get("chapter"), 0, 0, 10_000_000),
+                     "pct": _safe_float(body.get("pct"), 0.0, 0.0, 100.0),
+                     "snippet": str(body.get("snippet") or "")[:120],
+                     "note": str(body.get("note") or "")[:300]}]
+        if path == "/api/assistant/note-add":
+            bid = str(body.get("book_id") or "").strip()
+            if not self._ai_book(conn, bid):
+                return {"_deny": "SH-AI-008"}
+            note = str(body.get("note") or "").strip()
+            quote = str(body.get("quote") or "").strip()
+            if not note and not quote:
+                return {"_deny": "SH-AI-007"}
+            color = str(body.get("color") or "yellow")[:16]
+            if color not in ("yellow", "green", "blue", "pink", "purple", "underline"):
+                color = "yellow"
+            return [{"op": "note", "book_id": bid, "quote": quote[:600], "note": note[:2000], "color": color,
+                     "chapter": _safe_int(body.get("chapter"), 0, 0, 10_000_000),
+                     "pct": _safe_float(body.get("pct"), 0.0, 0.0, 100.0),
+                     "chapter_title": str(body.get("chapter_title") or "").strip()[:120]}]
+        if path == "/api/assistant/shelf-create":
+            name = str(body.get("name") or "").strip()[:40]
+            if not name:
+                return {"_deny": "SH-AI-007"}
+            return [{"op": "shelf-create", "name": name}]
+        if path == "/api/assistant/undo":
+            return {"op": "undo"}
+        return None
+
+    def _ai_exec(self, conn, item):
+        op = item["op"]
+        if op == "undo":
+            return self._ai_undo(conn)
+        if op in ("tag", "untag", "status"):
+            b = self._ai_book(conn, item["book_id"])
+            if not b:
+                return {"op": op, "book_id": item["book_id"], "skipped": "missing"}
+            snap = self._ai_snapshot(conn, b["id"])
+            cur = list(snap["tags"])
+            if op == "tag":
+                for t in item["add"]:
+                    if t not in cur:
+                        cur.append(t)
+            elif op == "untag":
+                cur = [t for t in cur if t not in item["remove"]]
+            cur = cur[:AI_TAGS_PER_BOOK]
+            fields = {"tags": json.dumps(cur, ensure_ascii=False)}
+            if op == "status":
+                fields["status"] = item["status"]
+            state_update(conn, self.uid, b["id"], **fields)
+            return {"op": op, "book_id": b["id"], "before": snap, "after_tags": cur,
+                    "after_status": (item["status"] if op == "status" else snap["status"])}
+        if op in ("member-add", "member-remove"):
+            sid, bid = item["shelf_id"], item["book_id"]
+            if not self._ai_book(conn, bid):
+                return {"op": op, "shelf_id": sid, "book_id": bid, "skipped": "missing"}
+            existed = bool(conn.execute(
+                "SELECT 1 FROM shelf_members WHERE shelf_id=? AND book_id=? AND user_id=?",
+                (sid, bid, self.uid)).fetchone())
+            if op == "member-add" and not existed:
+                conn.execute("INSERT INTO shelf_members (user_id, shelf_id, book_id, added) VALUES (?,?,?,?)",
+                             (self.uid, sid, bid, time.time()))
+            elif op == "member-remove" and existed:
+                conn.execute("DELETE FROM shelf_members WHERE shelf_id=? AND book_id=? AND user_id=?",
+                             (sid, bid, self.uid))
+            return {"op": op, "shelf_id": sid, "book_id": bid, "before_member": existed}
+        if op == "bookmark":
+            cur = conn.execute(
+                "INSERT INTO bookmarks (user_id, book_id, chapter, pct, snippet, note, created) VALUES (?,?,?,?,?,?,?)",
+                (self.uid, item["book_id"], item["chapter"], item["pct"], item["snippet"], item["note"], time.time()))
+            return {"op": op, "book_id": item["book_id"], "row_id": cur.lastrowid}
+        if op == "note":
+            now = time.time()
+            cur = conn.execute(
+                "INSERT INTO annotations (user_id, book_id, chapter, chapter_title, quote, note, color, pct, created, updated) "
+                "VALUES (?,?,?,?,?,?,?,?,?,?)",
+                (self.uid, item["book_id"], item["chapter"], item["chapter_title"], item["quote"], item["note"],
+                 item["color"], item["pct"], now, now))
+            return {"op": op, "book_id": item["book_id"], "row_id": cur.lastrowid}
+        if op == "shelf-create":
+            cur = conn.execute(
+                "INSERT INTO shelves (user_id, name, rules, created) VALUES (?,?,?,?)",
+                (self.uid, item["name"], json.dumps({"manual": True}, ensure_ascii=False), time.time()))
+            return {"op": op, "shelf_id": cur.lastrowid, "name": item["name"]}
+        return {"op": op, "skipped": "unknown"}
+
+    def _ai_undo(self, conn):
+        batch = _assistant_load_undo()
+        if not batch or not isinstance(batch.get("ops"), list) or not batch["ops"]:
+            return {"op": "undo", "skipped": "empty"}
+        for rec in reversed(batch["ops"]):
+            op = rec.get("op")
+            try:
+                if op in ("tag", "untag", "status"):
+                    before = rec.get("before") or {}
+                    fields = {}
+                    if "tags" in before:
+                        fields["tags"] = json.dumps(before["tags"], ensure_ascii=False)
+                    if "status" in before:
+                        fields["status"] = before["status"]
+                    if fields:
+                        state_update(conn, self.uid, rec["book_id"], **fields)
+                elif op == "member-add":
+                    conn.execute("DELETE FROM shelf_members WHERE shelf_id=? AND book_id=? AND user_id=?",
+                                 (rec["shelf_id"], rec["book_id"], self.uid))
+                elif op == "member-remove":
+                    conn.execute("INSERT OR IGNORE INTO shelf_members (user_id, shelf_id, book_id, added) VALUES (?,?,?,?)",
+                                 (self.uid, rec["shelf_id"], rec["book_id"], time.time()))
+                elif op == "bookmark":
+                    conn.execute("DELETE FROM bookmarks WHERE id=? AND book_id=? AND user_id=?",
+                                 (rec.get("row_id"), rec.get("book_id"), self.uid))
+                elif op == "note":
+                    conn.execute("DELETE FROM annotations WHERE id=? AND book_id=? AND user_id=?",
+                                 (rec.get("row_id"), rec.get("book_id"), self.uid))
+                elif op == "shelf-create":
+                    conn.execute("DELETE FROM shelf_members WHERE shelf_id=? AND user_id=?", (rec["shelf_id"], self.uid))
+                    conn.execute("DELETE FROM shelves WHERE id=? AND user_id=?", (rec["shelf_id"], self.uid))
+            except Exception:
+                continue
+        _assistant_clear_undo()
+        return {"op": "undo", "restored": len(batch["ops"])}
+
+    # 本机设置页（走正常 Web 会话 + CSRF；不是自动化令牌入口）
+    def api_assistant_settings_get(self, qs):
+        reveal = (qs.get("reveal", [""])[0] or "").strip() in ("1", "true", "yes")
+        out = {"enabled": _assistant_enabled(), "token_present": bool(os.path.isfile(ASSISTANT_TOKEN_PATH))}
+        if reveal and self._client_is_loopback():
+            out["token"] = _assistant_token()
+        return self.send_json(out)
+
+    def api_assistant_settings_set(self, body):
+        enable = bool(body.get("enable"))
+        if body.get("action") == "reset":
+            _assistant_reset_token()
+        CFG["assistant_enabled"] = enable
+        save_config()
+        log("assistant control %s by local user %s" % ("enabled" if enable else "disabled", self.uid))
+        return self.send_json({"ok": True, "enabled": enable,
+                               "token_present": bool(os.path.isfile(ASSISTANT_TOKEN_PATH))})
+
     # ---------------- GET ----------------
     def _serve_web_static(self, rel, ctype=None, cache="no-cache"):
         rel = rel.replace("\\", "/").lstrip("/")
@@ -3942,6 +4565,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send_json({"auth": a})
             if path == "/api/bootstrap":
                 return self.send_json(self.build_bootstrap())
+            if path.startswith("/api/assistant/") and path != "/api/assistant/settings":
+                return self.handle_assistant_get(path, qs)
             m = re.match(r"^/api/share/([A-Za-z0-9_\-]+)/(info|toc|content/(\d+)|raw|cover|asset)$", path)
             if m:
                 return self.api_share_public(m.group(1), m.group(2), m.group(3), qs)
@@ -4030,6 +4655,8 @@ class Handler(BaseHTTPRequestHandler):
                     return self.api_annotations_export_all(qs)
                 if path == "/api/settings/reader":
                     return self.api_get_reader_settings()
+                if path == "/api/assistant/settings":
+                    return self.api_assistant_settings_get(qs)
                 m = re.match(r"^/api/book/([0-9a-f]{6,16})$", path)
                 if m:
                     return self.api_book_detail(m.group(1))
@@ -4129,6 +4756,8 @@ class Handler(BaseHTTPRequestHandler):
                 if self._check_body_error():
                     return
                 return self.api_local_recover(body)
+            if path.startswith("/api/assistant/") and path != "/api/assistant/settings":
+                return self.handle_assistant_post(path)
             if not self._need_auth():
                 return
             if path == "/api/upload":
@@ -4173,6 +4802,9 @@ class Handler(BaseHTTPRequestHandler):
             if path == "/api/config":
                 if not self._need_admin(): return
                 return self.api_config_set(body)
+            if path == "/api/assistant/settings":
+                if not self._need_admin(): return
+                return self.api_assistant_settings_set(body)
             if path == "/api/users/create":
                 if not self._need_admin(): return
                 return self.api_user_create(body)
@@ -4695,7 +5327,8 @@ class Handler(BaseHTTPRequestHandler):
                      "user": a["user"], "csrf": a["csrf"], "lan_urls": a["lan_urls"],
                      "local_auto": bool(a.get("local_auto", False))},
             "config": {"fulltext": bool(CFG.get("fulltext", True)), "share_mode": bool(CFG.get("share_mode")),
-                       "auto_backup_daily": bool(CFG.get("auto_backup_daily", False))},
+                       "auto_backup_daily": bool(CFG.get("auto_backup_daily", False)),
+                       "assistant_enabled": bool(CFG.get("assistant_enabled", False))},
             "books": [], "total": 0, "meta": {"counts": {}, "tags": [], "shelves": []}, "settings": {},
         }
         if a["need_login"]:
@@ -4942,7 +5575,8 @@ class Handler(BaseHTTPRequestHandler):
                     eb.close()
                 return self.send_json({"kind": "epub", "total": len(chs), "chapters": chs})
             except Exception as e:
-                return self.send_json({"kind": "error", "error": str(e), "total": 0, "chapters": []})
+                log("SH-BOOK-003 toc epub failed: %s" % type(e).__name__)
+                return self.send_json({"kind": "error", "error": "这本书的文件不完整或已损坏", "code": "SH-BOOK-003", "total": 0, "chapters": []}, 400)
         if ext in TEXT_READ_EXTS:
             try:
                 item = txt_get(bid, full)
@@ -4952,7 +5586,8 @@ class Handler(BaseHTTPRequestHandler):
                     out["warnings"] = item["warnings"]
                 return self.send_json(out)
             except Exception as e:
-                return self.send_json({"kind": "ext", "total": 0, "chapters": [], "message": str(e)[:500]})
+                log("SH-BOOK-003 toc format failed: %s" % type(e).__name__)
+                return self.send_json({"kind": "ext", "total": 0, "chapters": [], "message": "这本书的文件不完整或已损坏", "code": "SH-BOOK-003"}, 400)
         if ext in COMIC_EXTS:
             try:
                 imgs, _ci = _comic_list(full, ext)
@@ -4985,7 +5620,8 @@ class Handler(BaseHTTPRequestHandler):
                     eb.close()
                 return self.send_json({"i": idx, "html": html_out})
             except Exception as e:
-                return self.send_json({"i": idx, "html": "<p>加载失败：%s</p>" % htmlmod.escape(str(e))})
+                log("SH-BOOK-003 content epub failed: %s" % type(e).__name__)
+                return self.send_json({"i": idx, "error": "这本书的文件不完整或已损坏", "code": "SH-BOOK-003"}, 400)
         if ext in TEXT_READ_EXTS:
             try:
                 item = txt_get(bid, full)
@@ -4996,7 +5632,8 @@ class Handler(BaseHTTPRequestHandler):
                 end = chs[idx + 1][0] if idx + 1 < len(chs) else len(item["text"])
                 return self.send_json({"i": idx, "text": item["text"][start:end]})
             except Exception as e:
-                return self.send_json({"i": idx, "text": "加载失败：%s" % str(e)})
+                log("SH-BOOK-003 content txt failed: %s" % type(e).__name__)
+                return self.send_json({"i": idx, "error": "这本书的文件不完整或已损坏", "code": "SH-BOOK-003"}, 400)
         if ext in COMIC_EXTS:
             try:
                 data, ct = _comic_page(full, ext, idx)
@@ -5004,7 +5641,8 @@ class Handler(BaseHTTPRequestHandler):
             except IndexError:
                 return self.send_json({"error": "页码越界"}, 400)
             except Exception as e:
-                return self.send_json({"error": "加载失败：%s" % str(e)[:160]}, 500)
+                log("SH-BOOK-003 content comic failed: %s" % type(e).__name__)
+                return self.send_json({"error": "这本书的文件不完整或已损坏", "code": "SH-BOOK-003"}, 400)
         return self.send_404("不支持该格式")
 
     def api_book_cbz_page(self, bid, idx):
@@ -5474,7 +6112,11 @@ class Handler(BaseHTTPRequestHandler):
             if not isinstance(rules, dict):
                 rules = {}
             try:
-                cnt = sum(1 for b in book_briefs if shelf_rule_matches(b, rules))
+                if rules.get("manual"):
+                    members = _shelf_member_ids(conn, r["id"], self.uid)
+                    cnt = sum(1 for b in book_briefs if b["id"] in members)
+                else:
+                    cnt = sum(1 for b in book_briefs if shelf_rule_matches(b, rules))
             except Exception:
                 cnt = 0
             out.append({"id": r["id"], "name": r["name"], "rules": rules, "created": r["created"], "count": cnt})
@@ -5528,7 +6170,11 @@ class Handler(BaseHTTPRequestHandler):
             except Exception:
                 rules = {}
             if isinstance(rules, dict):
-                books = [b for b in books if shelf_rule_matches(b, rules)]
+                if rules.get("manual"):
+                    members = _shelf_member_ids(conn, sid, self.uid)
+                    books = [b for b in books if b["id"] in members]
+                else:
+                    books = [b for b in books if shelf_rule_matches(b, rules)]
         elif view == "reading":
             books = [b for b in books if b["status"] == "reading"]
         elif view == "fav":
@@ -7408,12 +8054,12 @@ class Handler(BaseHTTPRequestHandler):
         except Exception:
             ln = 0
         if ln <= 0 or ln > 600 * 1024 * 1024:
-            return self.send_json({"error": "文件为空或超过 600MB 上限"}, 400)
+            return self.send_json({"code": "SH-UPLOAD-001", "error": "文件为空或超过 600MB 上限"}, 413)
         raw_name = urllib.parse.unquote(self.headers.get("X-File-Name") or "upload.bin")
         base = OPS.safe_filename_part(os.path.basename(raw_name.replace("\\", "/")), 120)
         ext = file_ext(base)
         if ext not in BOOK_EXTS and not is_archive_name(base):
-            return self.send_json({"error": "不支持的文件类型：." + ext}, 400)
+            return self.send_json({"code": "SH-UPLOAD-003", "error": "不支持的文件类型：." + ext}, 415)
         updir = os.path.join(LIB_DIR, UPLOAD_DIRNAME)
         os.makedirs(updir, exist_ok=True)
         stem, e = os.path.splitext(base)
@@ -7441,7 +8087,7 @@ class Handler(BaseHTTPRequestHandler):
                 os.remove(tmp)
             except OSError:
                 pass
-            return self.send_json({"error": "上传中断：%s" % e}, 400)
+            return self.send_json({"code": "SH-UPLOAD-004", "error": "上传中断：%s" % e}, 400)
         magic_err = None
         if ext in ("epub", "zip", "docx", "docm", "odt", "cbz") and not first.startswith(b"PK"):
             magic_err = "不是有效的 %s 文件（缺少 ZIP 包文件头）" % ext.upper()
@@ -7462,7 +8108,7 @@ class Handler(BaseHTTPRequestHandler):
                 os.remove(tmp)
             except OSError:
                 pass
-            return self.send_json({"error": magic_err}, 400)
+            return self.send_json({"code": "SH-UPLOAD-006", "error": magic_err}, 400)
         os.replace(tmp, full)
         relpath = UPLOAD_DIRNAME + "/" + name
         bid = self._ingest_created_file(full, relpath)
@@ -7825,9 +8471,10 @@ class Handler(BaseHTTPRequestHandler):
             name, _dst, size = create_full_backup(prefix="shuge-backup", uid=self.uid, note="手动创建")
             return self.send_json({"ok": True, "name": name, "size": size})
         except ValueError as e:
-            return self.send_json({"error": "备份失败：%s" % e}, 400)
+            return self.send_json({"error": "备份失败：%s" % e, "code": "SH-VALIDATION-003"}, 400)
         except Exception as e:
-            return self.send_json({"error": "备份失败：%s" % e}, 500)
+            log("SH-IO-003 backup create failed: %s" % type(e).__name__)
+            return self.send_json({"error": "备份失败，请检查磁盘空间或文件权限后重试", "code": "SH-IO-003"}, 500)
 
     def api_backups_list(self):
         out = {"full": [], "db": []}
@@ -9257,11 +9904,27 @@ def build_annotations_html(title, sections, tpl=None):
 # 启动
 # --------------------------------------------------------------------------
 def _port_has_shuge(port):
+    """内部自检：只连回环 127.0.0.1，不引入任何通用 HTTP 外联客户端。"""
     try:
-        import urllib.request
-        with urllib.request.urlopen("http://127.0.0.1:%d/api/ping" % port, timeout=1) as r:
-            data = json.loads(r.read().decode("utf-8"))
-            return data.get("app") == APP
+        s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+        s.settimeout(1.0)
+        try:
+            s.connect(("127.0.0.1", int(port)))
+            s.sendall(b"GET /api/ping HTTP/1.0\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n")
+            buf = b""
+            while len(buf) < 8192:
+                chunk = s.recv(4096)
+                if not chunk:
+                    break
+                buf += chunk
+        finally:
+            try:
+                s.close()
+            except Exception:
+                pass
+        body = buf.split(b"\r\n\r\n", 1)[-1].decode("utf-8", "ignore")
+        data = json.loads(body)
+        return data.get("app") == APP
     except Exception:
         return False
 

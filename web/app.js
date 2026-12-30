@@ -1997,6 +1997,11 @@ async function openSettings() {
     '<button class="btn ghost" data-toolact="daily-backup-toggle">每天首次启动自动完整备份：' + (S.config.auto_backup_daily ? '已开启（点击关闭）' : '已关闭（点击开启）') + '</button></div>' +
     '<div class="hint" style="margin:0 0 8px">开启后每天第一次启动书阁会自动创建完整备份（文件名 shuge-daily-日期.zip，最多保留最近 14 份，手动备份不会被自动清理）。恢复前会先做 SQLite integrity_check 完整性检查与版本兼容检查。</div>' +
     '<div id="set-baks" class="v2-list">正在加载…</div><div class="v2-msg" id="set-bak-msg"></div>';
+  html += '<h4>本机豆包控制（自动化整理）</h4><div class="v2-msg">仅在本机回环调用，令牌存在本机 data 目录，不上传互联网。默认只读；开启后允许本机自动化工具做标签/状态/书架/书签/批注等低风险整理，每批可撤销。</div>' +
+    '<div class="mrow" style="margin-top:8px"><button class="btn" data-toolact="assistant-toggle">' + ((S.config && S.config.assistant_enabled) ? '关闭写操作（回到只读）' : '开启允许本机豆包整理书库') + '</button>' +
+    '<button class="btn ghost" data-toolact="assistant-token-reveal">显示本机令牌</button>' +
+    '<button class="btn ghost" data-toolact="assistant-token-reset">重置令牌</button></div>' +
+    '<div class="hint" style="margin:4px 0 0" id="set-ai-token"></div><div class="v2-msg" id="set-ai-msg"></div>';
   html += '<h4>界面语言与无障碍</h4><div class="v2-msg">界面支持中文 / English 一键切换（侧栏底部也有「中文 / EN」按钮）；侧栏、书架卡片、弹窗和阅读器支持键盘操作，按 <code>?</code> 查看快捷键，按 <code>Alt+1</code>~<code>Alt+9</code> 切换页面，弹窗内 <code>Esc</code> 关闭，<code>Tab</code> 依次聚焦。正文与次要文字对比度按 WCAG AA 调整。</div>' +
     '<div class="mrow"><button class="btn" data-toolact="lang-toggle">' + (S.lang === 'en' ? '切换到中文界面' : 'Switch to English') + '</button>' +
     '<span class="hint" style="margin:0">当前语言：' + (S.lang === 'en' ? 'English' : '中文') + '</span></div>';
@@ -2332,6 +2337,25 @@ async function modalToolAction(act, el) {
       S.config.auto_backup_daily = !!r.auto_backup_daily;
       toast('已' + (r.auto_backup_daily ? '开启' : '关闭') + '「每天首次启动自动完整备份」');
       openSettings(); return;
+    }
+    if (act === 'assistant-toggle') {
+      const r = await post('/api/assistant/settings', { enable: !!(S.config && S.config.assistant_enabled) });
+      if (r.error) return toast(r.error);
+      S.config.assistant_enabled = !!r.enabled;
+      toast(r.enabled ? '已开启本机豆包整理（可写，可撤销）' : '已回到只读模式'); openSettings(); return;
+    }
+    if (act === 'assistant-token-reveal') {
+      try {
+        const d = await api('/api/assistant/settings?reveal=1');
+        $('#set-ai-token').textContent = d.token ? ('本机令牌：' + d.token) : '令牌尚未生成';
+      } catch (e) { errToast(e, '读取令牌失败：'); }
+      return;
+    }
+    if (act === 'assistant-token-reset') {
+      if (!confirm('重置后旧令牌立即失效，需要同步更新自动化工具里的令牌。确定重置？')) return;
+      const r = await post('/api/assistant/settings', { enable: !!(S.config && S.config.assistant_enabled), action: 'reset' });
+      if (r.error) return toast(r.error);
+      toast('令牌已重置'); openSettings(); return;
     }
     if (act === 'backup-create') {
       const msg = $('#set-bak-msg'); msg.textContent = '正在打包备份…';

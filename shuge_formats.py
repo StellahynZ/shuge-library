@@ -28,6 +28,7 @@ import subprocess
 import html as htmlmod
 import xml.etree.ElementTree as ET
 from html.parser import HTMLParser
+from shuge_safety import xml_fromstring as _sx, xml_iterparse as _si
 
 MAX_TEXT_CHARS = 15_000_000  # 解析结果字符上限，防止超大文件拖垮内存
 
@@ -282,7 +283,7 @@ def _fb2_text(path):
     desc = ""
     lines = []
     try:
-        root = ET.fromstring(raw)
+        root = _sx(raw)
     except Exception:
         s, enc = decode_bytes(raw)
         text, t = html_to_text(s)
@@ -372,7 +373,7 @@ def _docx_text(path):
         # 核心属性
         try:
             if "docProps/core.xml" in names:
-                core = ET.fromstring(zf.read("docProps/core.xml"))
+                core = _sx(zf.read("docProps/core.xml"))
                 for el in core:
                     t = _ln(el.tag)
                     if t == "title" and not title:
@@ -383,7 +384,7 @@ def _docx_text(path):
             pass
         try:
             with zf.open(doc_xml) as f:
-                for event, el in ET.iterparse(f, events=("end",)):
+                for event, el in _si(zf, events=("end",)):
                     if _ln(el.tag) != "p":
                         continue
                     parts = []
@@ -447,7 +448,7 @@ def _odt_text(path):
             raise FormatError("ODT 中缺少 content.xml")
         try:
             if "meta.xml" in names:
-                meta = ET.fromstring(zf.read("meta.xml"))
+                meta = _sx(zf.read("meta.xml"))
                 for el in meta.iter():
                     t = _ln(el.tag)
                     if t == "title" and not title and el.text:
@@ -458,7 +459,7 @@ def _odt_text(path):
             pass
         try:
             with zf.open("content.xml") as f:
-                for event, el in ET.iterparse(f, events=("end",)):
+                for event, el in _si(zf, events=("end",)):
                     t = _ln(el.tag)
                     if t in ("p", "h"):
                         parts = []

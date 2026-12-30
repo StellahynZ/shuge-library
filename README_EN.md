@@ -13,6 +13,8 @@ Shuge is local-first and fully offline; it does not collect or transfer any user
 
 This program will not transfer any information to other networked systems unless specifically requested by the user or the person installing or operating it.
 
+Shuge is a library manager only and does not provide any book source. Please keep books you lawfully own or have the right to use; any sharing or distribution to others via LAN links or OPDS is the user's own responsibility.
+
 ## Quick start (Windows)
 1. Unzip the whole folder (keep `书阁.exe` next to `runtime`, `web`, `server.py`, etc.).
 2. Double-click `书阁.exe` (desktop shell: starts the local server, opens the browser, stays in the system tray; right-click the tray icon to import files, register file associations or exit). If Windows shows "Windows protected your PC", click "More info → Run anyway" — Shuge is a personal local app and current builds are unsigned (the project is applying for SignPath Foundation's free open-source code signing; until approved releases remain unsigned); it is not a virus. Alternatively double-click `启动书阁.bat` (Start Shuge); see also `首次使用说明.txt`. `停止书阁.bat` remains available.

@@ -25,7 +25,16 @@
 - 位置：`书阁.exe` 是由 Windows 自带 .NET Framework 4.x 的 C# 编译器从 `desktop/ShugeShell.cs` 编译出的轻量 WinForms 启动器。
 - 书阁不随包分发 .NET Framework 安装程序；它使用 Windows 10/11 自带的系统组件，属于系统库。
 
-## 4. 图标 / 字体
+## 4. 图标 / 字体 / PDF 辅助资源
 
 - `web/icons/*.png`、`desktop/shuge.ico` 为书阁项目自绘图标，采用 MIT License。
-- 阅读器默认使用系统已安装的字体（如宋体 / 微软雅黑等），不随包分发字体文件。
+- 书阁界面本身使用系统已安装的字体（如宋体 / 微软雅黑等），不随包分发中文字体。
+- 随 `web/pdfjs/` 原样内置的 PDF 渲染辅助资源（许可证文本均保留在对应目录）：
+  - `standard_fonts/LiberationSans-*.ttf`：Liberation Sans，SIL Open Font License 1.1（见 `web/pdfjs/standard_fonts/LICENSE_LIBERATION`）；
+  - `standard_fonts/Foxit*.pfb`：PDFium/Foxit 固定宽度、衬线、符号与装饰字体，BSD 类许可（见 `web/pdfjs/standard_fonts/LICENSE_FOXIT`）；
+  - `cmaps/`：Adobe CMap 字符映射表，BSD 类许可（见 `web/pdfjs/cmaps/LICENSE`）。
+- 以上资源均为 pdf.js 运行所必需，书阁未修改其版权与许可声明。
+
+## 5. 测试 / 红队语料
+
+- `scripts/redteam_corpus/` 下的样本文件（畸形 EPUB/ZIP/PDF、注入文本、fuzz JSON 等）均为确定性生成的合成数据，不含任何真实书籍正文、封面、个人信息或受版权保护内容；生成逻辑见 `scripts/redteam_corpus/make_corpus.py`。

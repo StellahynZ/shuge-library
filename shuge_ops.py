@@ -67,8 +67,8 @@ def encode_like(text, enc):
 
 def xml_ok(data):
     try:
-        import xml.etree.ElementTree as ET
-        ET.fromstring(data)
+        import shuge_safety as _safe
+        _safe.xml_fromstring(data)
         return True, ""
     except Exception as e:
         return False, str(e)[:120]
