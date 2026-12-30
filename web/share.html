@@ -1,0 +1,91 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>书阁 · 分享阅读</title>
+<style>
+:root{--bg:#f4efe4;--tx:#2c2620;--line:rgba(60,40,20,.16);--gold:#9c6f27;--panel:#fffdf7}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--tx);font-family:"Noto Serif SC","Songti SC","STSong","SimSun",serif;line-height:1.9}
+.top{position:sticky;top:0;z-index:5;display:flex;align-items:center;gap:10px;padding:10px 16px;background:rgba(255,253,247,.94);border-bottom:1px solid var(--line);font-family:"Microsoft YaHei UI","PingFang SC",sans-serif}
+.top .t{flex:1;min-width:0;font-size:14px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.top button,.top a{font-size:13px;color:var(--gold);background:transparent;border:1px solid var(--line);border-radius:7px;padding:5px 10px;cursor:pointer;text-decoration:none}
+.top .pct{font-size:12px;color:#888}
+#wrap{max-width:760px;margin:0 auto;padding:26px 22px 80px;font-size:20px}
+#wrap p{text-indent:2em;margin:.6em 0}
+#wrap img{max-width:100%;height:auto}
+#wrap h1,#wrap h2,#wrap h3{line-height:1.4}
+.center{text-align:center;padding:40px 16px;color:#777;font-family:"Microsoft YaHei UI",sans-serif;font-size:14px}
+.nav{display:flex;justify-content:space-between;gap:12px;max-width:760px;margin:0 auto;padding:0 22px 60px;font-family:"Microsoft YaHei UI",sans-serif}
+.nav button{padding:9px 18px;border:1px solid var(--line);border-radius:8px;background:var(--panel);color:var(--gold);font-size:14px;cursor:pointer}
+.nav button:disabled{opacity:.35}
+.bar{position:fixed;left:0;top:0;height:2px;background:var(--gold);width:0;z-index:9}
+iframe.pdf{width:100%;height:calc(100vh - 56px);border:0;display:block}
+</style>
+</head>
+<body>
+<div class="bar" id="bar"></div>
+<div class="top"><span class="t" id="title">书阁 · 分享阅读</span><span class="pct" id="pct"></span><button id="tocbtn">目录</button><a id="dl" href="#" download>下载原文件</a></div>
+<div id="tocbox" style="display:none;background:var(--panel);border-bottom:1px solid var(--line);max-height:42vh;overflow:auto;padding:8px 16px;font-family:'Microsoft YaHei UI',sans-serif;font-size:13px"></div>
+<div id="wrap"><div class="center">正在打开…</div></div>
+<div class="nav"><button id="prev">← 上一章</button><button id="next">下一章 →</button></div>
+<script>
+(function(){
+  const $ = s => document.querySelector(s);
+  const token = location.pathname.split('/').filter(Boolean)[1] || '';
+  const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+  const S = {book:null, kind:'', chapters:[], idx:0, total:0, tocOpen:false};
+  async function api(p){ const r = await fetch(p); if(!r.ok){ let t=''; try{t=(await r.json()).error||'';}catch(e){} throw new Error(t||('HTTP '+r.status)); } return r.json(); }
+  function setPct(){ const p = S.total ? Math.round(((S.idx+1)/S.total)*100) : 0; $('#pct').textContent = S.total ? ((S.idx+1)+' / '+S.total) : ''; $('#bar').style.width = p+'%'; $('#prev').disabled = S.idx<=0; $('#next').disabled = S.idx>=S.total-1; }
+  async function show(i){
+    if(!S.total || i<0 || i>=S.total) return;
+    S.idx = i;
+    const w = $('#wrap');
+    if(S.kind === 'pdf'){ setPct(); return; }
+    w.innerHTML = '<div class="center">载入中…</div>';
+    try{
+      if(S.kind === 'cbz'){ w.innerHTML = '<div style="text-align:center"><img src="/api/share/'+token+'/content/'+i+'" alt=""></div>'; }
+      else {
+        const d = await api('/api/share/'+token+'/content/'+i);
+        if(S.kind === 'epub') w.innerHTML = d.html || '<p>（无内容）</p>';
+        else { const raw=(d.text||'').replace(/\r/g,''); const ps=raw.split(/\n+/).map(x=>x.trim()).filter(Boolean); w.innerHTML = ps.length ? ps.map(p=>'<p>'+esc(p)+'</p>').join('') : '<p>（无内容）</p>'; }
+      }
+      history.replaceState(null,'','#p'+(i+1));
+      window.scrollTo(0,0); setPct(); renderToc();
+    }catch(e){ w.innerHTML = '<div class="center">加载失败：'+esc(e.message)+'</div>'; }
+  }
+  function renderToc(){
+    if(!S.tocOpen) return;
+    const box=$('#tocbox'); box.style.display='block';
+    box.innerHTML = (S.chapters||[]).map(c=>'<div style="padding:6px 4px;cursor:pointer;border-bottom:1px solid var(--line);'+(c.i===S.idx?'color:var(--gold);font-weight:600':'')+'" data-t="'+c.i+'">'+(c.i+1)+'. '+esc(c.t)+'</div>').join('') || '暂无目录';
+    box.querySelectorAll('[data-t]').forEach(el=>el.onclick=()=>{ S.tocOpen=false; box.style.display='none'; show(+el.dataset.t); });
+  }
+  async function boot(){
+    try{
+      const d = await api('/api/share/'+token+'/info');
+      S.book = d.book; document.title = (d.book.title||d.book.name||'分享阅读')+' · 书阁';
+      $('#title').textContent = d.book.title || d.book.name || '';
+      $('#dl').href = '/api/share/'+token+'/raw';
+      if(d.book.ext === 'pdf'){
+        S.kind='pdf'; S.total=1; setPct(); $('#wrap').style.display='none'; $('.nav').style.display='none';
+        const f=document.createElement('iframe'); f.className='pdf'; f.src='/api/share/'+token+'/raw'; document.body.appendChild(f); return;
+      }
+      const toc = await api('/api/share/'+token+'/toc');
+      S.kind = toc.kind; S.chapters = toc.chapters || []; S.total = toc.total || 0;
+      if(S.kind === 'ext' || !S.total){ $('#wrap').innerHTML = '<div class="center">这种格式暂不支持网页直接阅读，请点右上角「下载原文件」。</div>'; $('.nav').style.display='none'; return; }
+      let start = 0; const m = /#p(\d+)/.exec(location.hash || ''); if(m){ start = Math.min(S.total-1, Math.max(0, (+m[1])-1)); }
+      show(start);
+    }catch(e){ $('#wrap').innerHTML = '<div class="center">打不开这个分享链接：'+esc(e.message)+'<br><br>可能已过期或被撤销。</div>'; $('.nav').style.display='none'; }
+  }
+  $('#prev').onclick = ()=>show(S.idx-1);
+  $('#next').onclick = ()=>show(S.idx+1);
+  $('#tocbtn').onclick = ()=>{ S.tocOpen=!S.tocOpen; $('#tocbox').style.display=S.tocOpen?'block':'none'; renderToc(); };
+  document.addEventListener('keydown', e=>{ if(e.key==='ArrowLeft') show(S.idx-1); else if(e.key==='ArrowRight') show(S.idx+1); });
+  let tx=null; document.addEventListener('touchstart', e=>{ if(e.touches.length===1) tx=e.touches[0].clientX; }, {passive:true});
+  document.addEventListener('touchend', e=>{ if(tx==null||!e.changedTouches.length) return; const dx=e.changedTouches[0].clientX-tx; tx=null; if(Math.abs(dx)>70){ if(dx<0) show(S.idx+1); else show(S.idx-1); } }, {passive:true});
+  boot();
+})();
+</script>
+</body>
+</html>

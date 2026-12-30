@@ -1,0 +1,18 @@
+services:
+  shuge:
+    build: .
+    container_name: shuge
+    ports:
+      # 默认只映射到宿主机本机 127.0.0.1（仅本机可访问，不暴露给局域网/公网）。
+      # 如果要在同一 Wi-Fi 局域网内用手机访问，改成 "8765:8765" 并开启局域网共享（仅私网来源可访问）。
+      - "127.0.0.1:8765:8765"
+    volumes:
+      # 左边改成你自己的目录
+      - ./data:/data
+      - ./books:/library
+    restart: unless-stopped
+    environment:
+      - SHUGE_PORT=8765
+      # 可选：把初始管理员写进首次启动环境变量（不设则首次打开网页时创建）
+      # - SHUGE_ADMIN_USER=admin
+      # - SHUGE_ADMIN_PASSWORD=change-me-please

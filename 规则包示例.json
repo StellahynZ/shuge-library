@@ -1,0 +1,21 @@
+{
+  "name": "示例规则包",
+  "passwords": ["123", "yuri", "example-password"],
+  "txt_rules": [
+    {"name": "中文数字章", "regex": "^[ \\t]*(第[零〇一二三四五六七八九十百千万两]{1,10}[章节回卷部集话篇](?:[ \\t：:、.．\\-—][^\\n]{0,30})?)[ \\t]*$"},
+    {"name": "数字标题", "regex": "^[ \\t]*(\\d{1,4}[.、．:：\\s]+[^\\n]{0,28})[ \\t]*$"},
+    {"name": "【方括号标题】", "regex": "^[ \\t]*(【[^\\n]{1,30}】)[ \\t]*$"}
+  ],
+  "export_templates": [
+    {
+      "id": "my_card",
+      "name": "我的书摘卡",
+      "header_md": "# 《{{book_title}}》批注笔记",
+      "header_html": "{{book_title}}",
+      "subtitle_html": "共 {{count}} 条 · {{date}}",
+      "footer_html": "由书阁本地导出 · 仅保存在本机",
+      "fields": ["book", "author", "chapter", "quote", "note", "color"],
+      "colors": {"yellow": "黄", "green": "绿", "blue": "蓝", "pink": "粉", "purple": "紫", "underline": "下划线"}
+    }
+  ]
+}

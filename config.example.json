@@ -1,0 +1,7 @@
+{
+  "library_dir": "",
+  "port": 8765,
+  "share_mode": false,
+  "fulltext": true,
+  "auto_backup_daily": false
+}

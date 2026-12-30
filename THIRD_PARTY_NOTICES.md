@@ -1,0 +1,31 @@
+# 第三方组件与许可声明
+
+书阁（Shuge）项目自身的源代码与文档采用 MIT License，见根目录 `LICENSE`。
+
+发布包或构建过程中涉及的第三方组件如下。它们均使用 OSI 认可的开源许可证；项目不包含闭源专有组件。
+
+## 1. pdf.js（Mozilla Foundation）
+
+- 位置：`web/pdfjs/`（`pdf.js`、`pdf.worker.js`、`cmaps/`、`standard_fonts/`）
+- 许可：Apache License 2.0
+- 版权：Copyright 2023 Mozilla Foundation
+- 完整许可文本见 `web/pdfjs/LICENSE`；源文件头部保留了原始版权与许可声明。
+- 用途：在浏览器内离线渲染 PDF。书阁未修改 pdf.js 的二进制或压缩文件（仅原样内置）。
+
+## 2. Python 3.12 Embeddable Runtime（Python Software Foundation）
+
+- 位置：Windows 绿色包中的 `runtime/python/`（**不提交到本仓库**，由 `scripts/build-windows.ps1` 在构建时从 python.org 官方地址下载并原样解压）。
+- 版本：3.12.10（`python-3.12.10-embed-amd64.zip`）
+- 许可：Python Software Foundation License Version 2（PSF-2.0），另含其内置库各自的开源许可（见压缩包内 `LICENSE.txt` 及 `python312.zip` 中的许可文件）。
+- 来源：<https://www.python.org/ftp/python/3.12.10/python-3.12.10-embed-amd64.zip>
+- 用途：无需用户安装 Python 即可运行本地服务；书阁未修改 Python 运行时。
+
+## 3. Microsoft .NET Framework 4.x（系统组件）
+
+- 位置：`书阁.exe` 是由 Windows 自带 .NET Framework 4.x 的 C# 编译器从 `desktop/ShugeShell.cs` 编译出的轻量 WinForms 启动器。
+- 书阁不随包分发 .NET Framework 安装程序；它使用 Windows 10/11 自带的系统组件，属于系统库。
+
+## 4. 图标 / 字体
+
+- `web/icons/*.png`、`desktop/shuge.ico` 为书阁项目自绘图标，采用 MIT License。
+- 阅读器默认使用系统已安装的字体（如宋体 / 微软雅黑等），不随包分发字体文件。

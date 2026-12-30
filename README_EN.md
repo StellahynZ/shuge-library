@@ -1,0 +1,74 @@
+# Shuge · Local Novel Library (English Quick Start, V2.5.20261230.3)
+
+> Version scheme: `Major.Minor.YYYYMMDD.Patch` — current build `V2.5.20261230.3` (first-run polish + launcher branding/icon fix; see `CHANGELOG.md`).
+
+Shuge is a local-first, fully offline personal ebook library for Chinese web novels / EPUBs / PDFs / comics.
+It runs offline on Windows (bundled Python) or Linux/macOS/Docker, with no telemetry and no external network requests.
+
+## Code signing policy
+Free code signing provided by [SignPath.io](https://signpath.io), certificate by [SignPath Foundation](https://signpath.org). See [`SIGNING_POLICY.md`](SIGNING_POLICY.md) for team roles, build/signing process and verification. Builds remain unsigned until the SignPath Foundation application is approved.
+
+## Quick start (Windows)
+1. Unzip the whole folder (keep `书阁.exe` next to `runtime`, `web`, `server.py`, etc.).
+2. Double-click `书阁.exe` (desktop shell: starts the local server, opens the browser, stays in the system tray; right-click the tray icon to import files, register file associations or exit). If Windows shows "Windows protected your PC", click "More info → Run anyway" — Shuge is a personal local app and current builds are unsigned (the project is applying for SignPath Foundation's free open-source code signing; until approved releases remain unsigned); it is not a virus. Alternatively double-click `启动书阁.bat` (Start Shuge); see also `首次使用说明.txt`. `停止书阁.bat` remains available.
+3. In the opened browser page, choose your book folder (or paste its path) → click "开始整理我的书架" (Start organizing my shelf).
+4. Books are indexed automatically; open `http://127.0.0.1:8765/`.
+5. Optional: run `安装文件关联.bat` (or tray menu → register file associations) to open `.epub/.txt/.pdf/.mobi/.azw3/...` with Shuge on double-click (HKCU only, no admin). `卸载文件关联.bat` removes it.
+
+## V2.5.20261230.3 highlights
+- Launcher branding: `书阁.exe` now embeds a multi-size local icon, assembly metadata (FileDescription/Product/Company, FileVersion 2.5.0.3, ProductVersion V2.5.20261230.3, copyright) and an `asInvoker` manifest; still an unsigned .NET WinForms shell (~54 KB), so SmartScreen reputation is not guaranteed — wording and in-package `首次使用说明.txt` were rewritten to give plain click-by-click guidance instead of internals.
+- Icon bug fix: the old `web/icons/icon-192.png` / `icon-512.png` had the "书阁" glyphs clipped; all three icons (192, 512, maskable 512) were redrawn, matching the new `desktop/shuge.ico`. Service Worker cache is now `shuge-v25-20261230-shell-3`.
+- Server logic is unchanged apart from the version string; data schema remains v5. Historical V2.5.20261230.2 hardening details remain in `CHANGELOG.md`.
+- Open source & free code signing: the project is open sourced under MIT and prepared for SignPath Foundation's free code signing (see `SIGNING_POLICY.md`, `signpath/README.md`, `.github/workflows/release.yml`; application still pending). Builds published before approval remain unsigned; once approved, tagged GitHub Actions builds sign only `书阁/书阁.exe` with a certificate issued to SignPath Foundation. The application itself stays fully offline; signing happens only in GitHub-hosted CI.
+
+## V2.4 highlights
+- Fully offline rule: loopback only unless LAN sharing is enabled; private LAN ranges only, public IPs get 403; no external requests, zero telemetry. On this PC you are signed in automatically as local admin; the login page offers "disable LAN sharing and return to local-only mode".
+- Reading stats: current/longest streak, weekly (7-day) and monthly (30-day) bar charts, daily goal, average speed and estimated remaining reading time per book; "Continue Reading" cards on the shelf home.
+- Advanced search: space = AND, `-word` excludes, filters by author / tag / format / status, search history; multi-keyword FTS5 with LIKE fallback.
+- Annotation export templates: customize Markdown header, HTML header/subtitle/footer, fields and color display names; templates travel inside rule-pack JSON (pure file exchange, no server/account). Rule exports bundle TXT rules, password dictionary and non-classic templates.
+- Import pipeline (Curate → Import Pipeline): choose a folder → extract archives → clean TXT → convert TXT/MOBI/AZW3 to EPUB (local Calibre first, built-in fallback) → template rename → duplicate report. Preview never touches your library; apply imports into `_入库整理/<job>`; undo moves them to the recoverable Recycle Bin. Batch duplicate detection compares cleaned-text fingerprints, so cross-format copies are still flagged.
+- Shelves: multi-condition smart shelves (AND/OR over status, format, tag, author, series, keyword, progress, cover), list-view progress bars, auto-tag rules by format/author (add-only, run after scans).
+- LAN QR login: Settings → LAN diagnostics → Phone QR Login; the PC shows an offline-generated QR (pure local, no QR API) and a phone on the same Wi-Fi scans it to sign in automatically (admin or read-only guest). One-time token, 5-minute TTL, memory-only, LAN/private addresses only; no internet involved.
+- Desktop shell: green single-file `书阁.exe` (~54 KB since V2.5.20261230.3, with local icon, version metadata and `asInvoker` manifest; .NET Framework WinForms offline replacement because Tauri/Electron dependencies cannot be installed without internet). Tray minimization, file-argument/drag-drop import via local `/api/local_import`, HKCU file associations. Unsigned; some antivirus heuristics may flag it — source is in `desktop/ShugeShell.cs`.
+- English UI toggle (`中文 / EN` in the sidebar or Settings), keyboard shortcuts (`?`, `Alt+1..9`, `/`, Enter/Space on cards/nav, Esc, Tab focus loop in dialogs), skip link, ARIA roles/labels, focus-visible outlines, WCAG AA/AAA contrast-checked secondary text.
+- PDF: real text layer for selecting text, page-positioned highlights/notes (`meta: pdf_page` + normalized rects), overlay highlights and chips, text reflow mode with annotation list and reflow selection. CBR verified with local UnRAR; MOBI/AZW3 → EPUB via local Calibre or built-in extractor. No Chinese thesaurus.
+
+## Features (short)
+- EPUB / PDF / TXT / MD / FB2 / HTML / DOCX / ODT / RTF / UMD / MOBI / AZW3 / DOC and comic reader (CBZ/CBR/CBT, CB7 with 7-Zip); archives ZIP/RAR/7Z/TAR/TAR.GZ/TGZ/BZ2/XZ/GZ; PDF via bundled pdf.js; TTS read-aloud; in-book search. Optional offline conversion for LIT/LRF/TCR/SNB via locally installed Calibre/LibreOffice.
+- Annotations (5-color highlights, underline, notes) with a cross-book "Notes" page (search, edit, jump, export as
+  printable HTML quote cards / Markdown / CSV / JSON); bookmarks with notes. Annotations store an in-chapter character anchor and chapter title (works after reflow / font changes / two-page mode), warn "原文可能已改动" when the quote can no longer be located, and can still jump to that chapter.
+- Full-text search results grouped by book with highlighted snippets; smart duplicate finder
+  (same content / same title / core title / similar title) with suggested keeper, side-by-side compare
+  (metadata, TOC, first-chapter excerpt), a cross-format "possibly the same book" hint, ignore groups,
+  two-step preview confirmation for bulk identical-content cleanup, and merge that transfers tags, reading progress,
+  annotations and bookmarks before moving others to the recoverable trash.
+- Chapter health check (duplicate / missing / out-of-order chapter numbers, short or empty chapters, mojibake
+  patterns such as 锟斤拷 / Ã¤, ads), EPUB TOC-vs-spine coverage report, TXT chapter-rule auto recommendation with
+  one-click apply, and a library health dashboard. Recycle-bin entries show size/availability, support "reveal in
+  folder" (local only) and a separately confirmed irrecoverable purge (never auto-emptied).
+- Novel file toolbox: EPUB check & auto-repair, EPUB merge / split, TXT cleanup, TXT → EPUB, batch find & replace,
+  template-based rename, duplicate merging to a recoverable quarantine folder, broken-EPUB forensics, nested archive preview.
+- Full-text search (SQLite FTS5), server-side paging, authors / series views, custom smart shelves, batch actions.
+- Optional **LAN-only sharing** (same Wi-Fi): PC → phone/tablet/another PC with accounts (admin / user / guest read-only),
+  read-only share links per book, OPDS 1.2 and KOSync for KOReader. Off by default; only loopback/private LAN IPs are
+  accepted and public IP requests are rejected with 403.
+- Backups: automatic DB backups + one-click full backup zip (DB + covers + config + password dictionary) + optional
+  "daily full backup on first launch"; restores run SQLite `integrity_check` and schema-version compatibility checks first;
+  backup list shows size, full timestamp and marks daily auto backups.
+- Security: loopback only by default, CSRF/Origin/Content-Type checks, CSP, scrypt password hashing, extraction limits.
+
+## CLI
+`python server.py --port 8765 --library "/path/to/books" --host 127.0.0.1 --data-dir /path/to/data`
+
+## Docker
+`docker compose up -d --build` → open `http://127.0.0.1:8765/` and create the admin account on first visit.
+(`docker-compose.yml` binds the port to 127.0.0.1 by default; to use it from a phone on the same Wi-Fi, change ports
+to `"8765:8765"` and enable LAN sharing in Settings. LAN sharing only accepts private LAN source IPs.)
+
+## Privacy
+No uploads, no telemetry, **no external network requests at all**: Google Books scraping and dictionary lookup have been
+removed, no CDN resources are loaded, and no port mapping/UPnP is performed. All data lives in `data/` next to the program.
+The only listener is either `127.0.0.1` (default) or, after you explicitly enable LAN sharing, `0.0.0.0` restricted to
+loopback and RFC1918 private LAN clients. See `隐私说明.md` (Chinese privacy notes).
+
+Full documentation is in `README.md` (Chinese). License: MIT.

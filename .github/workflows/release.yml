@@ -1,0 +1,139 @@
+name: release
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  actions: read
+
+env:
+  PYTHONUTF8: "1"
+
+jobs:
+  release:
+    runs-on: windows-latest
+    env:
+      PYTHON_EMBED_VERSION: "3.12.10"
+      SIGNPATH_API_TOKEN: ${{ secrets.SIGNPATH_API_TOKEN }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.12 (host, for checks and packaging)
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Resolve version from server.py
+        shell: pwsh
+        run: |
+          $line = Select-String -LiteralPath server.py -Pattern '^VERSION\s*=\s*"([^"]+)"' | Select-Object -First 1
+          if (-not $line) { throw "VERSION not found in server.py" }
+          $version = $line.Matches[0].Groups[1].Value
+          "RELEASE_VERSION=$version" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          Write-Host "Release version: $version"
+
+      - name: Compile Python sources
+        shell: pwsh
+        run: |
+          python -m py_compile server.py shuge_auth.py shuge_ext.py shuge_formats.py shuge_fts.py shuge_ops.py shuge_qr.py scripts/package_release.py
+
+      - name: Build unsigned Windows portable staging folder
+        shell: pwsh
+        run: |
+          ./scripts/build-windows.ps1 -OutputDirectory build/stage -PythonVersion $env:PYTHON_EMBED_VERSION
+
+      - name: Verify staged build
+        shell: pwsh
+        run: |
+          $app = "build/stage/书阁"
+          if (-not (Test-Path (Join-Path $app "书阁.exe"))) { throw "missing 书阁.exe" }
+          if (-not (Test-Path (Join-Path $app "runtime/python/python.exe"))) { throw "missing runtime python" }
+          & (Join-Path $app "runtime/python/python.exe") --version
+          $vi = (Get-Item (Join-Path $app "书阁.exe")).VersionInfo
+          if ($vi.ProductVersion -ne $env:RELEASE_VERSION) { throw "ProductVersion mismatch: $($vi.ProductVersion) != $env:RELEASE_VERSION" }
+
+      - name: Upload unsigned staging folder for SignPath
+        id: upload_unsigned
+        uses: actions/upload-artifact@v7
+        with:
+          name: shuge-windows-portable-unsigned
+          path: build/stage
+          if-no-files-found: error
+          retention-days: 7
+
+      - name: Submit signing request to SignPath (tag builds with credentials only)
+        id: sign
+        if: startsWith(github.ref, 'refs/tags/v') && env.SIGNPATH_API_TOKEN != ''
+        uses: signpath/github-action-submit-signing-request@v3
+        with:
+          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
+          organization-id: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
+          project-slug: ${{ vars.SIGNPATH_PROJECT_SLUG || 'shuge' }}
+          signing-policy-slug: ${{ vars.SIGNPATH_SIGNING_POLICY_SLUG || 'release-signing' }}
+          artifact-configuration-slug: ${{ vars.SIGNPATH_ARTIFACT_CONFIGURATION_SLUG || 'shuge-windows-portable' }}
+          github-artifact-id: ${{ steps.upload_unsigned.outputs.artifact-id }}
+          wait-for-completion: true
+          wait-for-completion-timeout-in-seconds: 3600
+          output-artifact-directory: signed
+
+      - name: Package signed portable ZIP
+        if: steps.sign.outcome == 'success'
+        shell: pwsh
+        run: |
+          python scripts/package_release.py --find-root signed --version $env:RELEASE_VERSION --output "dist/Shuge-$env:RELEASE_VERSION-windows-portable-signed.zip" --sha256-file dist/SHA256SUMS.txt
+          "SIGNED_STATUS=signed by SignPath Foundation" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+
+      - name: Package unsigned portable ZIP (fallback / signing not configured)
+        if: steps.sign.outcome != 'success'
+        shell: pwsh
+        run: |
+          python scripts/package_release.py --root "build/stage/书阁" --version $env:RELEASE_VERSION --output "dist/Shuge-$env:RELEASE_VERSION-windows-portable-unsigned.zip" --sha256-file dist/SHA256SUMS.txt
+          "SIGNED_STATUS=unsigned (SignPath signing not configured or not yet approved)" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+
+      - name: Upload final release ZIP
+        uses: actions/upload-artifact@v7
+        with:
+          name: shuge-release-${{ env.RELEASE_VERSION }}
+          path: |
+            dist/*.zip
+            dist/SHA256SUMS.txt
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Publish GitHub Release
+        if: startsWith(github.ref, 'refs/tags/v')
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $tag = "${{ github.ref_name }}"
+          $title = "书阁 $env:RELEASE_VERSION"
+          $notes = @"
+          ## 书阁 $env:RELEASE_VERSION
+
+          本地优先、完全离线的个人小说书库与阅读器（Windows 绿色便携包）。
+
+          - 签名状态：$env:SIGNED_STATUS
+          - Code signing policy: Free code signing provided by [SignPath.io](https://signpath.io), certificate by [SignPath Foundation](https://signpath.org). See [SIGNING_POLICY.md](https://github.com/StellahynZ/shuge-library/blob/main/SIGNING_POLICY.md).
+          - 下载后请核对 `SHA256SUMS.txt` 中的指纹。
+          - 详细变更见 `CHANGELOG.md`；使用说明见 `使用说明.md` / `首次使用说明.txt`。
+          - 本构建由 GitHub Actions 从本仓库标签提交自动构建；源码与构建脚本全部公开。
+          "@
+          Set-Content -LiteralPath release-notes.md -Value $notes -Encoding utf8
+          $existing = gh release view $tag --json isDraft 2>$null
+          if ($LASTEXITCODE -ne 0) {
+            gh release create $tag --title $title --notes-file release-notes.md
+          } else {
+            gh release edit $tag --title $title --notes-file release-notes.md
+          }
+          if ($LASTEXITCODE -ne 0) { throw "gh release create/edit failed" }
+          $assets = @()
+          $assets += (Get-ChildItem -LiteralPath dist -Filter "*.zip" | ForEach-Object { $_.FullName })
+          $assets += (Resolve-Path "dist/SHA256SUMS.txt").Path
+          & gh release upload $tag @assets --clobber
+          if ($LASTEXITCODE -ne 0) { throw "gh release upload failed" }
