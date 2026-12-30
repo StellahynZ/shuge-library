@@ -2851,8 +2851,9 @@ function refreshScBadges() {
   });
   $$('[data-navcount]').forEach(el => {
     const g = el.dataset.navcount, n = scGroupModCount(g);
-    el.textContent = n ? (g === 'features' ? n + ' 关' : n + ' 改') : '';
+    el.textContent = '';
     el.title = n ? (g === 'features' ? '已关闭 ' + n + ' 项' : '已修改 ' + n + ' 项') : '';
+    el.classList.toggle('has-mod', n > 0);
     el.classList.toggle('warn', g === 'features' && n > 0);
   });
   $$('[data-gmod]').forEach(el => {

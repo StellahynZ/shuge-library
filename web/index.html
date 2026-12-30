@@ -1226,9 +1226,9 @@ kbd{font-family:var(--sans);font-size:10px;line-height:1.4;padding:1px 5px;borde
 .sc-nav-item:hover{background:var(--panel);color:var(--tx)}
 .sc-nav-item.on{background:var(--gold-dim);border-color:var(--line);color:var(--gold2);font-weight:600}
 .sc-nav-label{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.sc-nav-count{font-size:11px;font-weight:400;color:var(--gold2);background:var(--panel);border:1px solid var(--line);border-radius:99px;padding:1px 7px;min-width:22px;text-align:center;line-height:1.5;flex:none}
-.sc-nav-count:empty{display:none}
-.sc-nav-count.warn{color:var(--amber,#c98a2b);border-color:currentColor}
+.sc-nav-count{display:none;width:8px;height:8px;border-radius:50%;background:var(--gold2);flex:none;box-shadow:0 0 0 3px var(--gold-dim)}
+.sc-nav-count.has-mod{display:inline-block}
+.sc-nav-count.warn{background:var(--amber,#c98a2b)}
 .sc-body{flex:1;min-width:0;min-height:0;display:flex;flex-direction:column}
 .sc-toolbar{display:flex;gap:8px;align-items:center;margin-bottom:10px;flex-wrap:wrap;flex:none}
 .sc-search-wrap{position:relative;flex:1;min-width:190px;display:flex}
@@ -1248,7 +1248,7 @@ kbd{font-family:var(--sans);font-size:10px;line-height:1.4;padding:1px 5px;borde
 .sc-group:last-of-type{margin-bottom:6px}
 .sc-group-h{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;margin:2px 0 14px}
 .sc-gh-main{min-width:0}
-.sc-gh-desc{font-size:12px;color:var(--tx3);margin-top:4px;line-height:1.65}
+.sc-gh-desc{font-size:12.5px;color:var(--tx2);margin-top:4px;line-height:1.7}
 .sc-gh-right{display:flex;align-items:center;gap:10px;flex:0 0 auto}
 .sc-gmod{font-size:11.5px;color:var(--amber,#c98a2b);line-height:1.4}
 .sc-gmod:empty{display:none}
@@ -1258,16 +1258,16 @@ kbd{font-family:var(--sans);font-size:10px;line-height:1.4;padding:1px 5px;borde
 .sc-item{display:flex;gap:20px;align-items:center;justify-content:space-between;padding:15px 17px;border:1px solid var(--line);border-radius:13px;background:var(--panel);line-height:1.5}
 .sc-it-main{min-width:0;flex:1}
 .sc-it-label{font-size:14px;color:var(--tx);display:flex;align-items:center;gap:8px;flex-wrap:wrap;line-height:1.55;letter-spacing:.02em}
-.sc-it-desc{font-size:12px;color:var(--tx3);margin-top:6px;line-height:1.75;letter-spacing:.02em}
+.sc-it-desc{font-size:12.5px;color:var(--tx2);margin-top:6px;line-height:1.75;letter-spacing:.02em}
 .sc-it-ctl{flex:0 0 auto;display:flex;align-items:center;gap:8px}
 .sc-mod{font-size:11px;color:var(--amber,#c98a2b);border:1px solid currentColor;border-radius:6px;padding:2px 7px;line-height:1.4}
 .sc-mod.off{display:none}
 .sc-more{margin-top:10px}
-.sc-more summary{cursor:pointer;font-size:13px;color:var(--tx2);padding:10px 4px;line-height:1.6;min-height:44px;display:flex;align-items:center;gap:6px;list-style:none;user-select:none}
+.sc-more summary{cursor:pointer;font-size:13px;color:var(--tx2);padding:10px 14px;line-height:1.6;min-height:44px;display:flex;align-items:center;gap:6px;list-style:none;user-select:none;border:1px solid var(--line);border-radius:10px;background:var(--panel);transition:border-color .15s,color .15s}
 .sc-more summary::-webkit-details-marker{display:none}
 .sc-more summary::after{content:'▾';font-size:11px;opacity:.65;margin-left:2px;transition:transform .15s}
 .sc-more[open] summary::after{transform:rotate(180deg)}
-.sc-more summary:hover{color:var(--tx)}
+.sc-more summary:hover{color:var(--tx);border-color:var(--gold)}
 .sc-more .sc-items{margin-top:2px}
 .sc-toggle{width:48px;height:28px;border-radius:15px;border:1px solid var(--line2);background:var(--bg);position:relative;cursor:pointer;flex:0 0 auto;transition:background .15s}
 .sc-toggle::after{content:'';position:absolute;inset:-8px}
@@ -1306,6 +1306,7 @@ kbd{font-family:var(--sans);font-size:10px;line-height:1.4;padding:1px 5px;borde
   .sc-tb-btns{width:100%}
   .sc-tb-btns button{flex:1 1 auto;min-height:42px}
   .sc-group-h{flex-wrap:wrap;gap:8px}
+  .sc-it-desc,.sc-gh-desc{font-size:13px}
   .sc-gh-right{width:100%;justify-content:flex-end}
   .sc-item{flex-wrap:wrap;align-items:flex-start;gap:12px;padding:13px 14px}
   .sc-it-ctl{width:100%;justify-content:flex-end;flex-wrap:wrap}
