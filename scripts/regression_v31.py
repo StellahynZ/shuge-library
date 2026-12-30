@@ -103,6 +103,21 @@ async def browser_checks():
         await wait_app(pg)
         ok("桌面首屏无 JS 报错", not perr, perr[:3])
 
+        # ---- 按钮与入口去重：一个功能只保留一个可见入口 ----
+        dd = await pg.evaluate("""() => ({
+          upload: document.querySelectorAll('#btn-upload, #btn-upload2').length,
+          upload2: !!document.querySelector('#btn-upload2'),
+          overview: !!document.querySelector('#btn-overview'),
+          inlineOverview: document.querySelectorAll('.filter-overview, [data-act="open-overview"]').length,
+          sideTheme: !!document.querySelector('#btn-theme'),
+          themeFeat: (SC.FEATURES || []).some(f => f.key === 'theme_switch'),
+          sideSettings: (document.querySelector('#btn-settings span') || {}).textContent || ''
+        })""")
+        ok("上传入口只保留侧栏一处", dd["upload"] == 1 and not dd["upload2"], dd)
+        ok("分类总览只保留顶栏一处", dd["overview"] and dd["inlineOverview"] == 0, dd)
+        ok("主题改由设置中心单一入口管理", not dd["sideTheme"] and not dd["themeFeat"], dd)
+        ok("设置按钮文案单一清晰", dd["sideSettings"].strip() == "设置", dd["sideSettings"])
+
         async def open_features():
             if not await pg.evaluate("() => document.querySelector('#modal').classList.contains('on')"):
                 await pg.click("#btn-settings"); await pg.wait_for_timeout(300)
@@ -410,6 +425,21 @@ async def browser_checks():
         await pg.click('[data-scfeat="reader_tts"]')
         await pg.wait_for_timeout(150)
 
+        # ---- 批量模式：顶栏只负责进入，批量条是唯一退出入口 ----
+        await pg.evaluate("() => { try { closeModal(); } catch (e) {} try { closeReader(); } catch (e) {} }")
+        await pg.wait_for_timeout(150)
+        if await pg.evaluate("() => S.view !== 'shelf'"):
+            await pg.evaluate("() => { S.view = 'shelf'; renderView(); syncSide(); }")
+            await pg.wait_for_timeout(200)
+        await pg.click('#btn-batch'); await pg.wait_for_timeout(200)
+        bm = await pg.evaluate("""() => ({
+          topHidden: document.querySelector('#btn-batch').offsetParent === null,
+          barExit: !!document.querySelector('#batchbar [data-batch="quit"]')
+        })""")
+        ok("批量模式进入后顶栏按钮隐藏（不出现双出口）", bm["topHidden"] and bm["barExit"], bm)
+        await pg.click('#batchbar [data-batch="quit"]'); await pg.wait_for_timeout(200)
+        ok("退出批量后顶栏入口恢复", await pg.evaluate("() => document.querySelector('#btn-batch').offsetParent !== null"))
+
         # ---- localStorage 损坏 / 写满：仍可打开设置与阅读 ----
         await pg.evaluate("() => { localStorage.setItem('shuge_prefs','{oops broken'); localStorage.setItem('shuge_reader','<<<'); }")
         await pg.reload()
@@ -452,6 +482,22 @@ async def browser_checks():
             await mp.wait_for_function("() => R.open", timeout=15000)
             await mp.wait_for_timeout(300)
             ok("手机视口阅读器可用", await mp.evaluate("() => R.open"))
+            mr = await mp.evaluate("""() => {
+              const disp = s => { const e = document.querySelector(s); return e ? getComputedStyle(e).display : ''; };
+              const rect = s => { const e = document.querySelector(s); if (!e) return [0, 0]; const r = e.getBoundingClientRect(); return [r.width, r.height]; };
+              return {
+                toc: disp('#r-toc-btn'), search: disp('#r-search-btn'), set: disp('#r-set-btn'),
+                bmDisp: disp('#r-bm-btn'), bmTitle: (document.querySelector('#r-bm-btn') || {}).title || '',
+                bmSize: rect('#r-bm-btn'), btm: rect('#r-btm')
+              };
+            }""")
+            ok("手机阅读器顶部不重复目录/搜索/设置", mr["toc"] == "none" and mr["search"] == "none" and mr["set"] == "none", mr)
+            ok("手机阅读器顶部保留添加书签且可点", mr["bmDisp"] != "none" and "添加书签" in mr["bmTitle"] and mr["bmSize"][0] > 0 and mr["bmSize"][1] > 0, mr)
+            ok("手机阅读器底栏完整可见", mr["btm"][0] > 0 and mr["btm"][1] > 0, mr)
+            # toast 容器不再拦截底栏点击，底栏书签按钮可真正打开书签面板
+            await mp.click('#r-btm [data-rb="bm"]'); await mp.wait_for_timeout(250)
+            ok("手机底栏书签按钮可点开面板", await mp.evaluate("() => document.querySelector('#r-panel').classList.contains('open') && R.panelTab === 'bm'"))
+            ok("手机面板打开时底栏让位不重复", await mp.evaluate("() => getComputedStyle(document.querySelector('#r-btm')).display === 'none'"))
             await mp.evaluate("() => closeReader()")
         ok("手机会话无 JS 报错", not merr, merr[:3])
 

@@ -387,7 +387,7 @@ FEATURE_KEYS = (
     "reader_tts", "reader_annot", "reader_bookmark", "reader_search", "reader_wallpaper",
     "reader_reflow", "sidebar_stats", "sidebar_notes", "sidebar_authors", "sidebar_series",
     "sidebar_archives", "organizer", "batch", "upload", "continue_card", "lan_share",
-    "assistant", "auto_backup", "quick_cmd", "theme_switch",
+    "assistant", "auto_backup", "quick_cmd",
 )
 PREFS_GROUPS = ("reading", "shelf", "library", "network", "features")
 PREFS_SCHEMA = {
