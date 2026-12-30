@@ -34,6 +34,12 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.dirname(HERE)
 sys.path.insert(0, REPO)
 
+# CI runner 可能预设 HTTP(S)_PROXY；urllib 走代理会把请求源地址变成 127.0.0.1，
+# 被服务端视为“本机管理员”导致远端账号隔离用例全部失真。测试本身只访问本机/局域网，
+# 这里清掉代理环境变量（同时让子进程服务端继承干净环境）。
+for _k in ("http_proxy", "https_proxy", "all_proxy", "HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY"):
+    os.environ.pop(_k, None)
+
 # 端口可被环境变量覆盖；默认避开当前被并行 v34 探针占用的 18806。
 PORT_MAIN = int(os.environ.get("SHUGE_V35_MAIN_PORT", "18807"))
 PORT_AUX = int(os.environ.get("SHUGE_V35_AUX_PORT", "18809"))
