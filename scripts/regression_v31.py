@@ -238,12 +238,14 @@ async def browser_checks():
             await pg.wait_for_timeout(200)
             await pg.evaluate("() => document.querySelector('[data-bookfmt=\"on\"]').click()")
             await pg.wait_for_timeout(150)
-            await pg.evaluate("() => document.querySelector('[data-fs=\"1\"]').click()")
+            # 字号上限 32：全局已是 32 时不能靠 +1 断言增大，改为动态选方向验证“本书字号确实变化”
+            step = 1 if global_fs < 32 else -1
+            await pg.evaluate("(step) => document.querySelector('[data-fs=\"' + step + '\"]').click()", step)
             await pg.wait_for_timeout(200)
             book_fs = await pg.evaluate("() => R.settings.fs")
             key = await pg.evaluate("(id) => 'shuge_bookfmt_' + id", BOOK_ID)
             stored = await pg.evaluate("k => localStorage.getItem(k)", key)
-            ok("独立排版后字号增大", book_fs > global_fs, "%s→%s" % (global_fs, book_fs))
+            ok("独立排版后字号变化", (book_fs > global_fs if step == 1 else book_fs < global_fs), "%s→%s" % (global_fs, book_fs))
             ok("本书排版写入 localStorage", bool(stored), key)
             # 重开本本书，覆盖仍在
             await pg.evaluate("() => closeReader()")

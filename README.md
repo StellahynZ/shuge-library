@@ -1,4 +1,4 @@
-# 星流书阁 · 本地小说书库（V2.5.20261230.6）
+# 星流书阁 · 本地小说书库（V2.5.20261230.7）
 
 > 本地优先、开箱即用、擅长整理中文书籍、可在同一局域网内分享给家人朋友的私人书库。
 > **完全离线：不发起任何外部网络请求**、不联网上传、不注册账号、零遥测；所有数据都在你自己的文件夹里。
@@ -18,12 +18,12 @@ This program will not transfer any information to other networked systems unless
 
 **书架与阅读**
 - 支持 **EPUB / PDF / 全部文本文档类**（TXT、MD、FB2、HTML、DOCX/DOCM、ODT、RTF、UMD、MOBI/PRC/PDB/AZW/AZW3、DOC 尽力、LIT/LRF/TCR/SNB/PML 可选外部转换）、**漫画**（CBZ / CBR / CB7 / CBT）以及 **ZIP / RAR / 7Z / TAR / TAR.GZ / TGZ / TAR.BZ2 / TBZ2 / TAR.XZ / TXZ / GZ / BZ2 / XZ** 压缩包
-- EPUB：目录、插图、字体、行距、版心、底色；书内搜索；双页模式
-- TXT：自动识别编码（UTF-8 / GBK / Big5 / UTF-16）与分章；分章规则可自定义 + 预览
+- EPUB：目录、插图、字体、行距、版心、底色；书内搜索；双页模式；书内安全内链与脚注/尾注浮层（外链不跳转不加载，脚注可返回原位）
+- TXT：自动识别编码（UTF-8 / GBK / GB18030 / Big5 / UTF-16），也可手动切换编码并按本书保存；分章规则可自定义 + 预览
 - PDF：内置 pdf.js 阅读器，支持翻页、页码进度、缩放、夜间模式
 - 多格式直读：FB2/DOCX/ODT/RTF/HTML/UMD/MOBI/AZW3 等统一自动解析，直接使用同一阅读器（排版/批注/书签/朗读/书内搜索/章节体检）
 - 漫画：CBZ/CBT 内置，CBR 用本机 UnRAR（自动试密码 123/密码字典），CB7 需 7-Zip；逐页看漫画，第一页作封面；PDF / TXT / EPUB / 多格式文本都有进度记忆
-- 阅读设置（字号/行距/版心/字体/底色/双页）随账号保存在服务端，换设备不丢；可对单本书单独排版覆盖（仅存本机，不影响全局）
+- 阅读设置（字号/行距/版心/字体/底色/双页）随账号保存在服务端，换设备不丢；可对单本书单独排版覆盖，随用户数据落库并进入备份，不影响全局
 - 阅读时长防虚高：闲置 3 分钟暂停计时、后台/切出标签页不计入，单次上报时长有上限；统计只存本机
 - 多端进度冲突提示：另一台设备已更新进度时不静默覆盖，阅读器顶部提示冲突并给出当前进度，本地备份队列保留不丢；离线陈旧记录不会覆盖本机较新进度
 - 朗读（系统语音 TTS，可暂停/停止，自动翻下一章）；不提供任何联网查词/在线功能
@@ -72,6 +72,7 @@ This program will not transfer any information to other networked systems unless
 - 本地数据：书库数据库、封面缓存、备份、日志、规则包、密码字典全部在程序目录 `data/` 下
 - 自动备份：每次整理书库前备份数据库（保留最近 8 份）；可一键创建完整备份 zip（数据库 + 封面 + 配置 + 密码字典）并下载 / 恢复；**可开启「每天首次启动自动完整备份」（自动备份保留最近 14 份）**
 - **恢复前强制校验**：zip 合法性、数据库存在、SQLite `integrity_check`、数据结构版本兼容性；校验失败拒绝覆盖；备份列表显示大小与完整时间并标记每日自动备份
+- **备份失败可见 / 恢复自动快照**：完整备份失败给出人话提示与错误码（SH-BACKUP-001）；恢复前自动快照当前库（保留 5 份），恢复失败/中断自动回滚到快照（SH-BACKUP-002），主库不被破坏
 - 稳定 ID：扫描时按内容指纹识别改名 / 移动的书，进度、标签、批注不丢；文件暂时不见了只做「软删除」标记，放回即恢复；两份相同内容的文件并存时各自独立识别（v2.1 修复了此前重复文件互相覆盖的问题）
 - 安全基线：默认只监听 `127.0.0.1`；POST 校验 Origin / Sec-Fetch-Site / Content-Type / CSRF Token；安全响应头 + CSP；解压限制文件数与总大小；日志写文件；文本/脚本/样式/JSON 等静态资源在浏览器支持时做 gzip 压缩（>1KB 才压缩）
 - 局域网共享（电脑 → 手机/平板，仅同一 Wi-Fi）：显式开启后才监听局域网 `0.0.0.0`，默认必须登录；**只接受本机回环与 RFC1918 私网来源**，公网 IP（含 100.64/10）一律 403；首访创建管理员、scrypt 密码哈希、HttpOnly 会话、登录限流
@@ -218,13 +219,29 @@ docker compose up -d --build
 导入后：分章规则会出现在「TXT 整理」的预设下拉里；密码自动进入解压密码候选。
 
 
-## 十、V2.5.20261230.6 品牌更名与 V2.5 新功能速览
+## 十、V2.5.20261230.7 更新与 V2.5 新功能速览
 
-> 版本号规则：`大版本.小版本.年月日.小小版本`，当前为 `V2.5.20261230.6`。
+> 版本号规则：`大版本.小版本.年月日.小小版本`，当前为 `V2.5.20261230.7`。
 > **开源与签名现状**：本项目已在 GitHub 开源（MIT）。**当前发布包与 `星流书阁.exe` 均为未签名（unsigned）**：2026-12-30 SignPath Foundation 首次免费开源签名申请未获批准（项目刚开源、公开可见度/声誉信号不足，非代码质量判断）；暂不提供签名包，积累公开使用与外部反馈后可重申，或改用付费订阅，仓库内 SignPath 政策/配置/工作流保留备用。未来若获批，由 GitHub Actions 从标签构建，Release 中的签名包仅对 `星流书阁/星流书阁.exe` 做 Authenticode 签名，证书发布者为 **SignPath Foundation**。应用运行时仍然完全离线，签名构建只在 GitHub 托管 CI 中完成。
 > **第一次用？** 直接看根目录 `首次使用说明.txt`：解压整个文件夹 → 双击 `星流书阁.exe` → 如遇 Windows「已保护你的电脑」点「更多信息 → 仍要运行」→ 首次页面点「浏览…」选书库文件夹 → 「开始整理我的书架」。不想看提示也可直接运行 `启动星流书阁.bat`。
 
-- **V2.5.20261230.6 品牌更名（当前版本）**：原「书阁」更名为「星流书阁」（英文显示名 Xingliu Shuge），桌面壳改为 `星流书阁.exe`，启动/停止脚本、安装图标、文档、发布包文件名与签名配置同步更新；旧数据目录、回收站 `_书阁回收站`、存储键与内部模块名保持兼容。
+### 界面截图（独立临时实例 + 合成样本书，1440px）
+
+| 书架首页 | 阅读器（TXT） |
+|---|---|
+| ![书架首页](docs/screenshots/01-shelf.png) | ![阅读器](docs/screenshots/02-reader-txt.png) |
+
+| 阅读设置（本书排版 / TXT 编码覆盖） | EPUB 脚注/尾注浮层 |
+|---|---|
+| ![阅读设置与编码](docs/screenshots/03-reader-settings-encoding.png) | ![EPUB 脚注浮层](docs/screenshots/04-epub-footnote.png) |
+
+- **V2.5.20261230.7 本轮更新**：
+  - **品牌图标**：淡紫主题少女吉祥物「星流礼赞」读书插画，左上「星流小印」藏书印；替换 192/512/maskable 图标与 `desktop/shuge.ico`，SW 缓存升 `shell-5`。
+  - **安全收口**：协议相对/危险 URL 边界拦截；进度缺时间戳或缺指纹保守拒绝（SH-PROG-004 / SH-BOOK-009）；规则正则 ReDoS 预检（SH-RULE-001）；加密 EPUB/PDF 识别为 broken 不破解；偏好按账号隔离；SQLite 冷启动写锁 / `mmap=0` / IOERR 重试加固。
+  - **阅读**：EPUB 安全内链 + 脚注/尾注浮层（外链绝不跳转/加载，脚注可返回原位，CSP 不放松）；TXT 编码手动覆盖（自动/UTF-8/GBK/GB18030/Big5/UTF-16，按本书保存）；本书独立排版落库并随备份。
+  - **备份**：备份失败可见（SH-BACKUP-001）；恢复前自动快照（保留 5 份），失败自动回滚（SH-BACKUP-002）。
+  - **回归/CI**：新增 v33/v34/v35 回归脚本；Linux 核心回归接入 CI（`.github/workflows/ci-linux.yml`）；新错误码在 `shuge_errors.py` 单源登记。
+- **V2.5.20261230.6 品牌更名（历史版本）**：原「书阁」更名为「星流书阁」（英文显示名 Xingliu Shuge），桌面壳改为 `星流书阁.exe`，启动/停止脚本、安装图标、文档、发布包文件名与签名配置同步更新；旧数据目录、回收站 `_书阁回收站`、存储键与内部模块名保持兼容。
 - **V2.5.20261230.3 首次启动体验与图标修复**：桌面壳加入本地多尺寸图标、版本信息与 `asInvoker` 清单；新增 `首次使用说明.txt`，全包文档把首次启动提示改成先给操作路径、少用技术术语；修复原图标被裁切的视觉 bug。未签名与 .NET WinForms 的诚实边界不变；SignPath 政策、artifact 配置与 CI 工作流保留备用（`SIGNING_POLICY.md`、`.github/workflows/release.yml`、`signpath/artifact-configuration.xml`）。
 - **V2.5.20261230.2 深度排障**：修复写请求跨端口 Origin 绕过、`/api/local_recover` 无 CSRF 可被本机其它端口网页触发、JSON 非对象/负数 `Content-Length` / `NaN` / 孤立 UTF-16 代理项导致的 500 或挂起；收紧备份/密码字典/日志/流水线任务的权限边界，修复普通用户可改全局书库目录、`/api/setup` 越权；修复畸形 ID 触发 500、回收站恢复在 `ids` 非法时误恢复全部、`/api/ops/restore` 超大 ID 溢出；修复批注笔记/取证报告导出按钮被 `data-fmt` 筛选劫持切走视图、侧栏切换残留筛选/批量状态、慢请求覆盖当前视图、总览关闭后又在途响应重开弹窗、`Ctrl+K` 中文输入法选字回车误执行、英文界面误译用户书架/作者/标签名、损坏的本地阅读设置导致整页脚本崩溃、阅读设置超长截断写坏数据库 JSON；修复 ZIP 解压 Windows 盘符相对路径越界（Zip Slip 变种）、HTML 原始文件同源脚本风险、筛选后全文搜索被全局前 240 条截断、作者/系列首尾空格导致总览计数与列表不一致等问题。详见 `CHANGELOG.md`。
 
@@ -241,7 +258,19 @@ docker compose up -d --build
 
 详细更新见 `CHANGELOG.md`，使用步骤见 `使用说明书.md`。
 
-## 十一、License
+## 十一、本地回归与 CI
+
+- **零外联审计**：`python3 scripts/audit_no_outbound.py`（Linux CI 作业必跑，退出码 0 = 无新增出站客户端）。
+- **语法检查**：`python3 -m py_compile server.py shuge_auth.py shuge_ext.py shuge_formats.py shuge_fts.py shuge_offline.py shuge_ops.py shuge_qr.py shuge_errors.py shuge_safety.py scripts/package_release.py`。
+- **自包含核心回归**（脚本自建临时库与独立端口，不碰 `audit/`、`audit2/` 与在用实例）：
+  - `python3 scripts/regression_v33.py`：R3 根修 + 短期功能后端契约（纯后端）。
+  - `python3 scripts/regression_v32.py`：边界 / prefs / 畸形文件（需 Playwright + Chromium）。
+  - `python3 scripts/regression_v34.py`：EPUB 内链脚注 / TXT 编码覆盖 / 本书排版落库 / 备份快照（需 Playwright + Chromium）。
+  - `python3 scripts/regression_v35.py`：多账号隔离 / 加密样本拒绝 / 旧 schema 迁移回滚 / 故障注入 / PDF.js 无外域核对（需 Playwright + Chromium）。
+- **v26–v31 回归**：依赖本机 audit 原始数据，不在 CI 自动运行；本地具备完整审计库时按序运行 `scripts/regression_v26.py` ～ `regression_v31.py`。
+- CI：Windows 打包与发布见 `.github/workflows/ci.yml`、`release.yml`；Linux 核心回归见 `.github/workflows/ci-linux.yml`（Ubuntu + Python 3.12，跑零外联审计、语法检查与 v32/v33/v34/v35，支持 `workflow_dispatch` 手动触发）。
+
+## 十二、License
 
 星流书阁项目代码采用 MIT License（见 `LICENSE`）。第三方组件：内置 `web/pdfjs/` 为 Mozilla pdf.js（Apache-2.0，见 `web/pdfjs/LICENSE`），其附带的 Liberation Sans 字体（OFL 1.1）、Foxit 字体（BSD 类）与 Adobe CMap 字符映射表（BSD 类）许可声明均保留在对应目录；Windows 绿色包中的 Python 3.12 embeddable 运行时由构建脚本从 python.org 原样下载（PSF-2.0）。完整清单见 `THIRD_PARTY_NOTICES.md`。本项目不含闭源专有组件，未使用 GPL/AGPL/LGPL 等 copyleft 组件；代码签名政策见 `SIGNING_POLICY.md`。
 

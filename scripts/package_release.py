@@ -3,11 +3,11 @@
 """Package a staged 星流书阁 portable directory into a deterministic UTF-8 ZIP.
 
 Usage:
-  python scripts/package_release.py --root build/stage/星流书阁 --version V2.5.20261230.6 \
-      --output dist/XingliuShuge-V2.5.20261230.6-windows-portable-unsigned.zip \
+  python scripts/package_release.py --root build/stage/星流书阁 --version V2.5.20261230.7 \
+      --output dist/XingliuShuge-V2.5.20261230.7-windows-portable-unsigned.zip \
       --sha256-file dist/SHA256SUMS.txt
-  python scripts/package_release.py --find-root signed --version V2.5.20261230.6 \
-      --output dist/XingliuShuge-V2.5.20261230.6-windows-portable-signed.zip --sha256-file dist/SHA256SUMS.txt
+  python scripts/package_release.py --find-root signed --version V2.5.20261230.7 \
+      --output dist/XingliuShuge-V2.5.20261230.7-windows-portable-signed.zip --sha256-file dist/SHA256SUMS.txt
 """
 import argparse
 import hashlib
@@ -82,7 +82,7 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--root", help="staged 星流书阁 directory")
     ap.add_argument("--find-root", help="search this directory for the 星流书阁 folder instead of --root")
-    ap.add_argument("--version", required=True, help="version string, e.g. V2.5.20261230.6")
+    ap.add_argument("--version", required=True, help="version string, e.g. V2.5.20261230.7")
     ap.add_argument("--output", required=True, help="output zip path")
     ap.add_argument("--sha256-file", help="append 'SHA256  filename' line to this file")
     args = ap.parse_args()

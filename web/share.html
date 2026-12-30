@@ -78,6 +78,11 @@ iframe.pdf{width:100%;height:calc(100vh - 56px);border:0;display:block}
       show(start);
     }catch(e){ $('#wrap').innerHTML = '<div class="center">打不开这个分享链接：'+esc(e.message)+'<br><br>可能已过期或被撤销。</div>'; $('.nav').style.display='none'; }
   }
+  // 分享页：任何正文链接都不允许导航（外链/相对资源一律安全拦截）
+  $('#wrap').addEventListener('click', e=>{
+    const a = e.target.closest('a');
+    if (a) { e.preventDefault(); e.stopPropagation(); }
+  });
   $('#prev').onclick = ()=>show(S.idx-1);
   $('#next').onclick = ()=>show(S.idx+1);
   $('#tocbtn').onclick = ()=>{ S.tocOpen=!S.tocOpen; $('#tocbox').style.display=S.tocOpen?'block':'none'; renderToc(); };

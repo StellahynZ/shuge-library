@@ -1,6 +1,6 @@
-# Xingliu Shuge · Local Novel Library (English Quick Start, V2.5.20261230.6)
+# Xingliu Shuge · Local Novel Library (English Quick Start, V2.5.20261230.7)
 
-> Version scheme: `Major.Minor.YYYYMMDD.Patch` — current build `V2.5.20261230.6` (rebranded as 星流书阁 / Xingliu Shuge; see `CHANGELOG.md`).
+> Version scheme: `Major.Minor.YYYYMMDD.Patch` — current build `V2.5.20261230.7` (rebranded as 星流书阁 / Xingliu Shuge; see `CHANGELOG.md`).
 
 Xingliu Shuge is a local-first, fully offline personal ebook library for Chinese web novels / EPUBs / PDFs / comics.
 It runs offline on Windows (bundled Python) or Linux/macOS/Docker, with no telemetry and no external network requests.
@@ -21,6 +21,22 @@ Xingliu Shuge is a library manager only and does not provide any book source. Pl
 3. In the opened browser page, choose your book folder (or paste its path) → click "开始整理我的书架" (Start organizing my shelf).
 4. Books are indexed automatically; open `http://127.0.0.1:8765/`.
 5. Optional: run `安装文件关联.bat` (or tray menu → register file associations) to open `.epub/.txt/.pdf/.mobi/.azw3/...` with Xingliu Shuge on double-click (HKCU only, no admin). `卸载文件关联.bat` removes it.
+
+## V2.5.20261230.7 highlights
+
+| Shelf home | Reader (TXT) |
+|---|---|
+| ![Shelf home](docs/screenshots/01-shelf.png) | ![Reader](docs/screenshots/02-reader-txt.png) |
+
+| Reader settings (per-book layout / TXT encoding) | EPUB footnote/endnote overlay |
+|---|---|
+| ![Reader settings](docs/screenshots/03-reader-settings-encoding.png) | ![EPUB footnote overlay](docs/screenshots/04-epub-footnote.png) |
+
+- **Branding icon**: light-purple theme with the mascot girl 「星流礼赞」 ("Xingliu Lizan", lit. Xingliu's Blessing) reading a book, and a small 「星流小印」 ("Xingliu seal") book-stamp in the top-left corner. The 192/512/maskable icons and `desktop/shuge.ico` were replaced; the Service Worker cache is now `shell-5`.
+- **Security hardening**: protocol-relative / dangerous URLs are blocked by the resolver; stale or fingerprint-less sync records are conservatively rejected (SH-PROG-004 / SH-BOOK-009); rule-pack regexes are ReDoS-checked before saving (SH-RULE-001); encrypted EPUB (`encryption.xml`) and PDF (`/Encrypt`) files are marked broken and are **not** decrypted; preferences are isolated per account; SQLite cold-start write locks / `mmap=0` / IOERR retries were reinforced.
+- **Reading**: safe EPUB internal links with a footnote/endnote overlay (external links never navigate or load; the note returns you to the original position; CSP stays strict); manual TXT encoding override (auto / UTF-8 / GBK / GB18030 / Big5 / UTF-16), saved per book; per-book layout preferences persist to the server and travel with backups.
+- **Backup**: backup failures are surfaced with a human message and error code (SH-BACKUP-001); restore takes an automatic snapshot first (5 kept), and rolls back on failure/interruption (SH-BACKUP-002) without damaging the main database.
+- **Regression / CI**: new scripts `regression_v33.py` / `v34.py` / `v35.py`; Linux core regression runs in CI (`.github/workflows/ci-linux.yml`); new error codes are registered in the single source `shuge_errors.py`.
 
 ## V2.5.20261230.3 highlights
 - Launcher branding: `星流书阁.exe` now embeds a multi-size local icon, assembly metadata (FileDescription/Product/Company, FileVersion 2.5.0.3, ProductVersion V2.5.20261230.3, copyright) and an `asInvoker` manifest; still an unsigned .NET WinForms shell (~54 KB), so SmartScreen reputation is not guaranteed — wording and in-package `首次使用说明.txt` were rewritten to give plain click-by-click guidance instead of internals.
@@ -61,7 +77,10 @@ Xingliu Shuge is a library manager only and does not provide any book source. Pl
   accepted and public IP requests are rejected with 403.
 - Backups: automatic DB backups + one-click full backup zip (DB + covers + config + password dictionary) + optional
   "daily full backup on first launch"; restores run SQLite `integrity_check` and schema-version compatibility checks first;
-  backup list shows size, full timestamp and marks daily auto backups.
+  backup failures are reported with an error code (SH-BACKUP-001); an automatic pre-restore snapshot is kept (5 copies)
+  and a failed/interrupted restore rolls back (SH-BACKUP-002); backup list shows size, full timestamp and marks daily auto backups.
+- EPUB internal links open a footnote/endnote overlay; external links are never loaded. TXT encoding can be overridden
+  manually (auto/UTF-8/GBK/GB18030/Big5/UTF-16) and is saved per book; per-book layout preferences persist server-side.
 - Security: loopback only by default, CSRF/Origin/Content-Type checks, CSP, scrypt password hashing, extraction limits.
 
 ## CLI

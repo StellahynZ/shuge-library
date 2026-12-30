@@ -1,0 +1,57 @@
+name: ci-linux
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  PYTHONUTF8: "1"
+
+jobs:
+  linux-core:
+    name: Linux core regression (Python 3.12)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Compile Python sources
+        run: |
+          python3 -m py_compile server.py \
+            shuge_auth.py shuge_ext.py shuge_formats.py shuge_fts.py \
+            shuge_offline.py shuge_ops.py shuge_qr.py shuge_errors.py \
+            shuge_safety.py scripts/package_release.py
+
+      - name: Outbound audit (no external network clients)
+        run: python3 scripts/audit_no_outbound.py
+
+      - name: Install Playwright Chromium
+        run: |
+          python3 -m pip install --quiet playwright
+          playwright install --with-deps chromium
+          CHROME_PATH="$(python3 -c 'from playwright.sync_api import sync_playwright; p=sync_playwright().start(); print(p.chromium.executable_path); p.stop()')"
+          echo "Chromium: $CHROME_PATH"
+          sudo ln -sf "$CHROME_PATH" /usr/local/bin/chromium
+          /usr/local/bin/chromium --version
+
+      - name: Regression v33 (R3 root fixes + backend contracts)
+        run: python3 scripts/regression_v33.py
+
+      - name: Regression v32 (boundary / prefs / malformed files, browser)
+        run: python3 scripts/regression_v32.py
+
+      - name: Regression v34 (EPUB links/footnotes, TXT encoding, per-book layout, backup snapshot)
+        run: python3 scripts/regression_v34.py
+
+      - name: Regression v35 (account isolation, encrypted samples, migration rollback, fault injection, PDF.js)
+        run: python3 scripts/regression_v35.py

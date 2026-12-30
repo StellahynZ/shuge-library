@@ -365,6 +365,55 @@ select.sel{
 .set-row .opt button.swatch{width:26px;height:26px;padding:0;border-radius:50%;border:2px solid transparent}
 .set-row .opt button.swatch.on{border-color:var(--rtx)}
 .fs-val{width:28px;text-align:center;font-variant-numeric:tabular-nums}
+.set-row select.r-enc-sel{
+  flex:1;min-width:0;background:rgba(125,125,125,.08);border:1px solid var(--rline);border-radius:6px;
+  color:inherit;font-size:11.5px;padding:4px 8px;font-family:inherit;
+}
+.set-row .enc-hint{flex-basis:100%;opacity:.5;font-size:10.5px;line-height:1.5}
+
+/* EPUB 内链定位高亮（1.5s） */
+#r-content .epub-anchor-flash{
+  background:rgba(201,161,95,.28);border-radius:4px;
+  box-shadow:0 0 0 3px rgba(201,161,95,.18);
+}
+
+/* ========== 脚注 / 尾注浮层 ========== */
+#r-note{
+  position:absolute;inset:0;z-index:12;display:none;
+}
+#r-note.on{display:block}
+#r-note .rn-mask{
+  position:absolute;inset:0;background:rgba(20,16,10,.42);
+  backdrop-filter:blur(2px);-webkit-backdrop-filter:blur(2px);
+}
+#r-note .rn-panel{
+  position:absolute;left:50%;bottom:0;transform:translateX(-50%);
+  width:min(680px,92vw);max-height:62vh;display:flex;flex-direction:column;
+  background:var(--rbg);color:var(--rtx);border:1px solid var(--rline);
+  border-radius:16px 16px 0 0;box-shadow:0 -18px 50px rgba(0,0,0,.32);
+  overflow:hidden;
+}
+@media (min-width:720px){
+  #r-note .rn-panel{top:18%;bottom:auto;border-radius:16px}
+}
+#r-note .rn-head{
+  flex:none;display:flex;align-items:center;gap:10px;padding:12px 16px;
+  border-bottom:1px solid var(--rline);font-family:var(--sans);
+}
+#r-note .rn-title{flex:1;font-size:13px;font-weight:600;opacity:.9}
+#r-note .rn-close{
+  flex:none;width:30px;height:30px;border-radius:8px;border:1px solid var(--rline);
+  background:transparent;color:inherit;font-size:15px;line-height:1;cursor:pointer;
+}
+#r-note .rn-close:hover{background:rgba(125,125,125,.14)}
+#r-note .rn-body{
+  flex:1;overflow-y:auto;padding:14px 18px 22px;font-family:var(--rff);
+  font-size:var(--rfs);line-height:var(--rlh);
+}
+#r-note .rn-body p{margin:0 0 var(--rds,.95em);text-indent:var(--rind,2em)}
+#r-note .rn-body aside,#r-note .rn-body .note-block{margin:0}
+#r-note .rn-body a{color:var(--gold);text-decoration:underline}
+[data-rtheme="night"] #r-note .rn-body a{color:#e2c486}
 
 /* ========== 扫描浮条 / toast ========== */
 #scanbar{
@@ -1383,6 +1432,16 @@ body.fo-theme_switch [data-feature="theme_switch"]{display:none!important}
     </div>
   </div>
   <input type="file" id="r-wp-file" accept="image/jpeg,image/png,image/webp,image/gif" style="display:none">
+  <div id="r-note" role="dialog" aria-label="脚注或尾注">
+    <div class="rn-mask" data-rn="mask"></div>
+    <div class="rn-panel">
+      <div class="rn-head">
+        <span class="rn-title" id="r-note-title">注释</span>
+        <button class="rn-close" id="r-note-close" aria-label="关闭注释">✕</button>
+      </div>
+      <div class="rn-body" id="r-note-body"></div>
+    </div>
+  </div>
 </div>
 <div id="r-notebox" role="dialog" aria-label="写想法">
   <div class="nb-quote" id="nb-quote"></div>

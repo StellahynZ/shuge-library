@@ -19,7 +19,7 @@
 约束: 只在 /tmp 临时目录起独立实例(端口 18804)，不使用/不修改 audit、audit2 原始数据，不杀 18801。
 退出码: 全部通过 0；任一失败 1。
 """
-import sys, os, re, json, time, glob, shutil, socket, sqlite3, subprocess, urllib.request, urllib.error, urllib.parse, tempfile
+import sys, os, re, json, time, glob, shutil, socket, sqlite3, subprocess, urllib.request, urllib.error, urllib.parse, tempfile, struct, zipfile, base64
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.dirname(HERE)
@@ -72,6 +72,16 @@ AUDIT_LIB = os.path.join(os.path.dirname(REPO), "audit", "library")
 epub_src = next(iter(glob.glob(os.path.join(AUDIT_LIB, "*.epub"))), None)
 if epub_src:
     shutil.copy2(epub_src, os.path.join(LIB, os.path.basename(epub_src)))
+else:
+    # CI 无本机 audit 语料时自造一本最小合法 EPUB（含一张内嵌图），保证 v32 可独立运行
+    _png = base64.b64decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==")
+    _ep = os.path.join(LIB, "ci-fixture-img.epub")
+    with zipfile.ZipFile(_ep, "w", zipfile.ZIP_DEFLATED) as _z:
+        _z.writestr("mimetype", "application/epub+zip")
+        _z.writestr("META-INF/container.xml", '<?xml version="1.0"?><container version="1.0" xmlns="urn:oasis:names:tc:opendocument:xmlns:container"><rootfiles><rootfile full-path="OEBPS/content.opf" media-type="application/oebps-package+xml"/></rootfiles></container>')
+        _z.writestr("OEBPS/content.opf", '<?xml version="1.0" encoding="utf-8"?><package xmlns="http://www.idpf.org/2007/opf" version="3.0" unique-identifier="id"><metadata xmlns:dc="http://purl.org/dc/elements/1.1/"><dc:identifier id="id">ci-fixture</dc:identifier><dc:title>CI 图片样例</dc:title><dc:language>zh-CN</dc:language></metadata><manifest><item id="c1" href="c1.xhtml" media-type="application/xhtml+xml"/><item id="img1" href="p.png" media-type="image/png"/></manifest><spine><itemref idref="c1"/></spine></package>')
+        _z.writestr("OEBPS/c1.xhtml", '<?xml version="1.0" encoding="utf-8"?><html xmlns="http://www.w3.org/1999/xhtml"><head><title>图</title></head><body><h1>图片样例</h1><p>用于验证图片懒加载属性。</p><img src="p.png" alt="sample"/></body></html>')
+        _z.writestr("OEBPS/p.png", _png)
 
 with open(CFG, "w", encoding="utf-8") as f:
     json.dump({"library_dir": LIB, "port": PORT, "share_mode": False,
@@ -192,6 +202,7 @@ def main():
         run_malformed_uploads()
         run_offline_and_progress(book_id)
         run_static_headers()
+        run_icons()
         run_epub_img()
         run_port_conflict()
         run_integrity(book_id)
@@ -416,7 +427,7 @@ def run_offline_and_progress(book_id):
 
     # 取真实指纹
     st, b2, _ = req("GET", "/api/book/%s" % book_id)
-    real_fp = (jget(st, b2) or {}).get("fp")
+    real_fp = ((jget(st, b2) or {}).get("book") or {}).get("fp")
 
     # D2. 陈旧记录（last_read 比本机旧）→ 409 SH-PROG-004，不覆盖
     old_ts = 1000000000.0
@@ -470,6 +481,22 @@ def run_static_headers():
     # 越界 Range → 416
     st, body, h = req("GET", "/app.js", headers={"Range": "bytes=9999999999-"})
     ok("越界 Range 416", st == 416, "HTTP %s" % st)
+
+
+def run_icons():
+    print("\n== D3. 淡紫主题图标（星流小印 / 星流礼赞）与 PWA 缓存 ==")
+    expect = {"/icons/icon-192.png": 192, "/icons/icon-512.png": 512, "/icons/icon-maskable-512.png": 512}
+    for path, size in expect.items():
+        st, body, h = req("GET", path)
+        ok("%s 200" % path, st == 200 and len(body) > 1000, "HTTP %s %d bytes" % (st, len(body)))
+        dims = struct.unpack(">II", body[16:24]) if len(body) >= 24 and body[:8] == b"\x89PNG\r\n\x1a\n" else (0, 0)
+        ok("%s 尺寸 %dx%d" % (path, size, size), dims == (size, size), dims)
+    st, body, h = req("GET", "/sw.js")
+    sw = body.decode("utf-8", "ignore") if isinstance(body, bytes) else str(body)
+    ok("SW 缓存名已升 shell-5", st == 200 and "shuge-v25-20261230-shell-5" in sw, "HTTP %s" % st)
+    st, body, h = req("GET", "/manifest.webmanifest")
+    mf = body.decode("utf-8", "ignore") if isinstance(body, bytes) else str(body)
+    ok("manifest 引用三枚图标", st == 200 and all(x in mf for x in expect.keys()), "HTTP %s" % st)
 
 # ---------------------------------------------------------------------------
 # EPUB 章节 img 属性：loading="lazy" decoding="async"

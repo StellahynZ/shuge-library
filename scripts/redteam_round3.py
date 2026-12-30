@@ -158,11 +158,26 @@ if im:
     ok("外链/脚本资源全置空", not evil, "残留=%d" % len(evil))
     rec("R3-C-img", "HTML清洗", "resolver 编码/大小写/反斜杠/data URI 变体", "GET /api/book/%s/content/0" % im["id"],
         st, b"", "P2" if evil else "PASS", "srcs=%s" % [s for s in srcs_out if s][:6])
-    # 协议相对 URL 顺序绕过：//host 被多斜杠折叠先吃掉，再判定前缀 → 落包内相对路径（asset 404，不越界读）
+    # 协议相对 URL 边界：//host、编码 %2F%2F、反斜杠 /\ 变体都必须经 resolve-link 判为 external blocked；
+    # asset 端不存在该路径只回 404，不越界读包外文件。
+    variants = ["//evil.example/x.jpg", "%2F%2Fevil.example/x.jpg", "/\\evil.example/x.jpg"]
+    blocked_all = True
+    det = []
+    for hv in variants:
+        stx, bx, _ = http("GET", "/api/book/%s/resolve-link?from=0&href=%s" % (im["id"], urllib.parse.quote(hv, safe="")))
+        try:
+            jx = json.loads(bx.decode("utf-8"))
+        except Exception:
+            jx = {}
+        det.append((hv, stx, jx.get("kind"), jx.get("blocked")))
+        if not (stx == 200 and jx.get("kind") == "external" and jx.get("blocked") is True):
+            blocked_all = False
     st2, b2, _ = http("GET", "/api/book/%s/asset?p=evil.example/c.jpg" % im["id"])
-    txt2 = b2.decode("utf-8", "ignore") if isinstance(b2, bytes) else str(b2)
-    rec("R3-C-res", "HTML清洗", "//host 协议相对被斜杠折叠顺序绕过", "GET /api/book/%s/asset?p=evil.example/c.jpg" % im["id"],
-        st2, b2, "P2" if st2 == 404 else "P1", "asset=%s" % st2)
+    asset_safe = st2 in (400, 404)
+    ok("协议相对/编码/反斜杠 resolve-link 全部 blocked", blocked_all, det)
+    ok("包外资源路径 asset 不可读", asset_safe, st2)
+    rec("R3-C-res", "HTML清洗", "//host 协议相对被斜杠折叠顺序绕过", "GET /api/book/%s/resolve-link?from=0&href=//evil.example/x.jpg" % im["id"],
+        st2, b2, "PASS" if blocked_all and asset_safe else "P1", "variants=%s asset=%s" % (det, st2))
 
 # ---------- D. XXE OPF 不回退正则 ----------
 print("\n== D. XXE OPF ==")
@@ -192,13 +207,26 @@ st, b, _ = http("FROB", "/api/ping")
 env = ("SH-SYSTEM-002" in b.decode("utf-8","ignore") if isinstance(b,bytes) else "SH-SYSTEM-002" in str(b))
 ok("非法方法 405 带 SH 信封", st in (405, 400, 501) and env, "http=%s env=%s" % (st, env))
 rec("R3-E-method", "协议畸形", "非法方法 FROB", "FROB /api/ping", st, b, "P2" if not env else "PASS")
-# 封面缺失码
+# 封面缺失码：动态挑一本确实没有封面的书（不存在的书应回 SH-BOOK-001）
+st0, b0, _ = http("GET", "/api/books?limit=500")
+try:
+    _items = json.loads(b0.decode("utf-8")).get("items", [])
+except Exception:
+    _items = []
+_nocover = next((x["id"] for x in _items if not x.get("has_cover")), None)
+if _nocover:
+    st, b, _ = http("GET", "/api/book/%s/cover" % _nocover)
+    ok("封面缺失 SH-BOOK-008", "SH-BOOK-008" in (b.decode("utf-8","ignore") if isinstance(b,bytes) else str(b)), st)
+# 不存在的书：书不存在 SH-BOOK-001（不是封面缺失）
 st, b, _ = http("GET", "/api/book/000000/cover")
-ok("封面缺失 SH-BOOK-008", "SH-BOOK-008" in (b.decode("utf-8","ignore") if isinstance(b,bytes) else str(b)), st)
-# 指纹缺失兼容（旧客户端不带 fp）
+_btxt = b.decode("utf-8", "ignore") if isinstance(b, bytes) else str(b)
+ok("不存在书 cover 回 SH-BOOK-001", st in (404, 400) and "SH-BOOK-" in _btxt, st)
+# 指纹缺失（旧客户端不带 fp）：本机已有记录时必须保守拒绝覆盖 SH-BOOK-009
 st, b, _ = post("/api/offline/sync/import", {"shuge_offline_sync": 1, "book_id": GOOD_BID, "chapter": 1, "pct": 11.0})
-ok("缺指纹导入响应", st < 500, st)
-rec("R3-E-fp", "离线同步", "省略 fingerprint 兼容放行", "POST /api/offline/sync/import", st, b, "P2" if st == 200 else "PASS")
+_btxt = b.decode("utf-8", "ignore") if isinstance(b, bytes) else str(b)
+_okfp = (st == 200) or (st == 409 and "SH-BOOK-009" in _btxt)
+ok("缺指纹导入不覆盖已有记录(SH-BOOK-009)或新书放行", st < 500 and _okfp, st)
+rec("R3-E-fp", "离线同步", "省略 fingerprint 保守拒绝覆盖已有记录", "POST /api/offline/sync/import", st, b, "PASS" if _okfp and st < 500 else "P2")
 
 # ---------- F. prefs 攻击面 ----------
 print("\n== F. prefs 白名单/污染/原子性 ==")

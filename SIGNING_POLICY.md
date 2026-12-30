@@ -36,7 +36,7 @@
 
 ## 3. 构建与签名流程 / Build and signing process
 
-1. 发布版本从受控标签 `v*`（例如 `v2.5.20261230.3`）触发 `.github/workflows/release.yml`；所有作业均运行在 GitHub 托管的 `windows-latest` 运行器上，不依赖自托管运行器或维护者个人电脑。
+1. 发布版本从受控标签 `v*`（例如 `v2.5.20261230.7`）触发 `.github/workflows/release.yml`；所有作业均运行在 GitHub 托管的 `windows-latest` 运行器上，不依赖自托管运行器或维护者个人电脑。
 2. 工作流检出该标签对应的确切提交，执行：
    - 用 GitHub 托管的 Python 3.12 对全部 `.py` 文件做语法检查；
    - 调用 `scripts/build-windows.ps1`，使用 Windows 自带 .NET Framework 4.x 的 `csc.exe` 从 `desktop/ShugeShell.cs` 编译 `星流书阁.exe`；

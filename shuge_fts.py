@@ -138,8 +138,8 @@ _VAC_LOCK = threading.Lock()
 def _vacuum_bg():
     """清空后后台收缩文件，避免“一键释放”把请求卡几十秒。与建索引互斥，避免 database is locked。"""
     with _VAC_LOCK:
-        if FTS.get("running"):
-            return  # 正在建索引时不收缩，避免抢锁；下次清空再释放
+        if FTS.get("running") or FTS.get("clearing"):
+            return  # 正在建索引/清空时不收缩，避免抢锁；下次清空再释放
         try:
             conn = _get_conn()
             try:
@@ -154,6 +154,9 @@ def _vacuum_bg():
 
 
 def clear_index():
+    """请求清空全文索引：大库（数百 MB FTS 表）DELETE+checkpoint 可能耗时数十秒，
+    不能阻塞 HTTP 请求（曾导致 /api/fts/clear 客户端超时）。这里只发出停止信号并快速返回，
+    实际清空与空间收缩在后台完成；status 的 clearing 表示清空中。"""
     try:
         # 如果正在建索引，先让它停下来，避免清空和写入互相抢锁
         if FTS.get("running"):
@@ -162,22 +165,61 @@ def clear_index():
                 if not FTS.get("running"):
                     break
                 time.sleep(0.05)
-        conn = _get_conn()
-        try:
-            conn.execute("DELETE FROM fulltext_fts")
-            conn.execute("DELETE FROM fts_state")
-            conn.commit()
+        with _LOCK:
+            if FTS.get("clearing"):
+                return True
+            FTS["clearing"] = True
+            FTS["phase"] = "清空中"
+
+        def _worker_clear():
             try:
-                conn.execute("PRAGMA wal_checkpoint(TRUNCATE)")
-            except Exception:
-                pass
-            FTS["indexed_books"] = 0
-        finally:
-            conn.close()
+                # 等正在停的索引线程退出（最多 30 秒）
+                for _ in range(600):
+                    if not FTS.get("running"):
+                        break
+                    time.sleep(0.05)
+                with _VAC_LOCK:
+                    # 索引是独立文件且可重建：直接删除 fulltext.db* 再建空表。
+                    # 不能对数百 MB 的 FTS 表做 DELETE/DROP/VACUUM：实测在 FUSE 盘上 DROP 要 130+ 秒，
+                    # 长事务重 I/O 还会拖累主库并发写（v30 20×10 批注出现 SQLITE_IOERR_SHORT_READ）。
+                    base = _fts_path()
+                    last_err = None
+                    removed = False
+                    for _try in range(20):
+                        try:
+                            for suffix in ("-wal", "-shm", ""):
+                                fp = base + suffix
+                                if os.path.isfile(fp):
+                                    os.remove(fp)
+                            removed = True
+                            break
+                        except Exception as ex:
+                            last_err = ex
+                            time.sleep(0.1)
+                    if not removed:
+                        raise RuntimeError("无法删除全文索引文件：%s" % last_err)
+                    conn = _get_conn()
+                    try:
+                        _ensure_tables(conn)
+                        FTS["indexed_books"] = 0
+                    finally:
+                        conn.close()
+                FTS["phase"] = "空闲"
+            except Exception as e:
+                FTS["error"] = str(e)[:200]
+                FTS["phase"] = "出错"
+            finally:
+                with _LOCK:
+                    FTS["clearing"] = False
+
         import threading as _th
-        _th.Thread(target=_vacuum_bg, daemon=True).start()
+        _th.Thread(target=_worker_clear, name="shuge-fts-clear", daemon=True).start()
         return True
     except Exception:
+        try:
+            FTS["clearing"] = False
+        except Exception:
+            pass
         return False
 
 
@@ -325,7 +367,14 @@ def _worker(force=False):
         FTS["phase"] = "出错"
         FTS["error"] = str(e)[:200]
     finally:
-        FTS["running"] = False
+        # 先关闭 SQLite 连接，再释放 running=False：清空索引的后台线程依赖
+        # “running=False 时 fulltext.db 已无本模块打开的句柄”才能安全删除文件重建。
+        for _c in (conn, mconn):
+            if _c is not None:
+                try:
+                    _c.close()
+                except Exception:
+                    pass
         FTS["finished"] = time.time()
         FTS["current"] = ""
         try:
@@ -333,18 +382,13 @@ def _worker(force=False):
                 _VAC_LOCK.release()
         except Exception:
             pass
-        for _c in (conn, mconn):
-            if _c is not None:
-                try:
-                    _c.close()
-                except Exception:
-                    pass
+        FTS["running"] = False
 
 
 def start_index(force=False):
     global _STOP
     with _LOCK:
-        if FTS["running"]:
+        if FTS["running"] or FTS.get("clearing"):
             return False
         FTS.update(running=True, phase="准备中", total=0, done=0, current="", error="", started=time.time(), finished=0)
         _STOP = False

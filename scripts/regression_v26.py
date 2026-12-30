@@ -123,7 +123,12 @@ else:
 
 # ---------- 4. 同步导入正例 + 越权/过大 ----------
 s, toc, _, _ = req(OP, "/api/book/%s/toc" % bid)
-sync = {"shuge_offline_sync": 1, "book_id": bid, "chapter": 1, "pct": 12.5,
+# 安全语义（v2.5.3）：正例携带与本机一致的 fingerprint + 新鲜时间戳，验证导入路径本身；
+# 缺指纹/缺时间戳覆盖已有记录的保守拒绝由 v33 回归覆盖。
+bdet = json.loads(req(OP, "/api/book/%s" % bid)[1])
+_real_fp = (bdet.get("book") or {}).get("fp") or ""
+sync = {"shuge_offline_sync": 1, "book_id": bid, "fingerprint": _real_fp,
+        "last_read": time.time(), "chapter": 1, "pct": 12.5,
         "bookmarks": [{"chapter": 0, "pct": 3, "snippet": "测试书签", "note": "regression"}]}
 s, b, _, _ = req(OP, "/api/offline/sync/import", "POST", obj=sync)
 ok("离线阅读记录导入成功", s == 200 and json.loads(b).get("ok"), b[:120])

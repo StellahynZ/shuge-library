@@ -3145,20 +3145,37 @@ async function modalToolAction(act, el) {
     }
     if (act === 'backup-create') {
       const msg = $('#set-bak-msg'); msg.textContent = '正在打包备份…';
-      const r = await post('/api/backup/create', {});
-      msg.textContent = '已创建：' + r.name + '（' + fmtSize(r.size) + '）'; toast('备份已创建'); loadBackupsIntoModal(); return;
+      try {
+        const r = await post('/api/backup/create', {});
+        if (r && r.error) { msg.textContent = '备份创建失败：' + r.error; toast('备份创建失败：' + r.error); return; }
+        msg.textContent = '已创建：' + (r.name || '') + '（' + fmtSize(r.size || 0) + '）';
+        toast('备份已创建'); loadBackupsIntoModal();
+      } catch (e) {
+        const code = e.code ? '（' + e.code + '）' : '';
+        msg.textContent = '备份创建失败：' + (e.human || e.message || '未知原因') + code;
+        errToast(e, '备份创建失败：');
+      }
+      return;
     }
     if (act === 'backup-download') { downloadUrl('/api/backup/download?kind=full&name=' + encodeURIComponent(el.dataset.name)); return; }
     if (act === 'backup-restore') {
       let v;
       try { v = await post('/api/backup/validate', { name: el.dataset.name }); }
-      catch (e) { toast('恢复前校验未通过：' + e.message); return; }
-      if (!v || !v.ok) { toast((v && v.error) || '恢复前校验未通过'); return; }
+      catch (e) { errToast(e, '恢复前校验未通过：'); return; }
+      if (!v || !v.ok) { toast((v && (v.error || v.message)) || '恢复前校验未通过' + (v && v.code ? '（' + v.code + '）' : '')); return; }
       const warn = (v.warnings || []).join('\n');
       if (!confirm('恢复前校验通过：\n· SQLite integrity_check = ' + (v.integrity || 'ok') + '\n· 备份数据结构 v' + v.schema_version + '（兼容当前程序）' + (v.app_version ? ' · 备份版本 ' + v.app_version : '') +
         (warn ? '\n· 提示：' + warn : '') + '\n\n用备份「' + el.dataset.name + '」覆盖当前书库数据吗？\n（当前数据会先自动备份到 data/backups）')) return;
-      const r = await post('/api/backup/restore', { name: el.dataset.name });
-      toast(r.message || '已恢复'); setTimeout(() => location.reload(), 800); return;
+      let r;
+      try { r = await post('/api/backup/restore', { name: el.dataset.name }); }
+      catch (e) { errToast(e, '恢复失败：'); return; }
+      if (r && r.error) { toast('恢复失败：' + r.error + (r.code ? '（' + r.code + '）' : '')); return; }
+      // 成功：人话提示；服务端标注已创建恢复前快照时一并说明（不新增确认步骤）
+      let msg = (r && r.message) || '已恢复';
+      const snap = r && (r.snapshot || r.pre_snapshot || r.snapshot_created);
+      if (snap || /快照/.test(msg)) msg = '恢复前已自动创建快照，可随时回退；' + msg;
+      toast(msg, { ms: 3000 });
+      setTimeout(() => location.reload(), 800); return;
     }
     if (act === 'shelf-cond-add') {
       const box = $('#sh-conds'); if (!box) return;
@@ -3271,7 +3288,7 @@ async function modalToolAction(act, el) {
         toast('批量转换完成'); refreshData(true); return;
       }
     }
-  } catch (e) { toast('操作失败：' + e.message); }
+  } catch (e) { errToast(e, '操作失败：'); }
 }
 
 async function sheetAction(act, el) {
@@ -3780,6 +3797,9 @@ const R = {
     return cleanReaderSettings(saved);
   })(),
   ownFmt: false,            // 本书是否使用独立排版覆盖
+  encoding: 'auto',         // TXT 编码手动覆盖：auto/utf-8/gbk/gb18030/big5/utf-16
+  detectedEncoding: '',      // 后端实际识别出的编码（仅展示）
+  noteOverlay: null,        // 脚注/尾注浮层：{ chapter, scrollTop, frac, title }
   sel: null, searchHits: [], searchQuery: '', pendingChapter: null, pendingSnip: '', pendingAnchor: null,
   annLocated: {},
   tts: { active: false },
@@ -3792,10 +3812,48 @@ const R = {
 };
 
 let settingsTimer = null;
+let layoutTimer = null;
+// 本书独立排版：服务端持久化（失败不阻断，本地 localStorage 兜底）
+function layoutPayload() {
+  const s = R.settings, o = {};
+  if (Number.isFinite(+s.fs)) o.fs = Math.round(+s.fs);
+  if (Number.isFinite(+s.lh)) o.lh = Math.round(+s.lh * 100) / 100;
+  if (Number.isFinite(+s.w)) o.w = Math.round(+s.w);
+  if (Number.isFinite(+s.margin)) o.margin = Math.round(+s.margin);
+  if (s.th) o.th = String(s.th);
+  if (["serif", "sans", "kai"].includes(s.ff)) o.ff = s.ff;
+  o.dp = !!s.dp;
+  o.justify = s.align !== 'left';
+  return o;
+}
+function syncBookLayoutServer() {
+  if (!R.book) return;
+  const id = R.book.id;
+  clearTimeout(layoutTimer);
+  if (R.ownFmt) {
+    layoutTimer = setTimeout(() => {
+      api('/api/book/' + id + '/layout', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ layout: layoutPayload() }) })
+        .catch(() => {}); // 服务端暂不可用/校验拒绝：保留本机覆盖，不打扰阅读
+    }, 500);
+  } else {
+    layoutTimer = setTimeout(() => {
+      api('/api/book/' + id + '/layout', { method: 'DELETE' }).catch(() => {});
+    }, 500);
+  }
+}
+async function fetchBookLayoutServer(id) {
+  if (!id) return null;
+  try {
+    const d = await api('/api/book/' + id + '/layout');
+    if (d && d.layout && typeof d.layout === 'object') return d.layout;
+  } catch (e) { /* 服务端无此契约/离线：回退本机与全局 */ }
+  return null;
+}
 function saveReaderSettings(syncServer) {
   // 独立排版覆盖写入本书键；全局设置写入全局键
   if (R.ownFmt && R.book) writeBookFmt(R.book.id, R.settings);
   else { try { localStorage.setItem('shuge_reader', JSON.stringify(R.settings)); } catch (e) {} }
+  syncBookLayoutServer();
   if (syncServer === false) return;
   clearTimeout(settingsTimer);
   settingsTimer = setTimeout(() => { post('/api/settings/reader', { settings: R.settings }).catch(() => {}); }, 800);
@@ -3824,6 +3882,142 @@ function restoreReaderAnchor(a) {
   } else if (a.ratio != null) {
     sc.scrollTop = a.ratio * sc.scrollHeight;
   }
+}
+
+/* ---------- TXT 编码手动覆盖 ---------- */
+const ENC_OPTIONS = [['auto', '自动检测'], ['utf-8', 'UTF-8'], ['gbk', 'GBK'], ['gb18030', 'GB18030'], ['big5', 'Big5'], ['utf-16', 'UTF-16']];
+function refreshEncodingRow() {
+  const row = $('#r-enc-row'); if (!row) return;
+  const show = R.kind === 'txt';
+  row.style.display = show ? '' : 'none';
+  refreshEncodingLabel();
+}
+function refreshEncodingLabel() {
+  const hint = $('#r-enc-hint'); if (!hint) return;
+  const parts = [];
+  if (R.detectedEncoding) parts.push('当前识别：' + String(R.detectedEncoding).toUpperCase());
+  parts.push('切错编码不会改动原文件');
+  hint.textContent = parts.join(' · ');
+}
+async function switchEncoding(v) {
+  if (!R.book || R.kind !== 'txt') return;
+  v = String(v || 'auto');
+  if (!ENC_OPTIONS.some(o => o[0] === v)) v = 'auto';
+  if (v === R.encoding) return;
+  const prev = R.encoding;
+  R.encoding = v;
+  // 1) 先把偏好保存到服务端；失败不阻断本机切换（原文件始终不改）
+  try { await post('/api/book/' + R.book.id + '/encoding', { encoding: v }); }
+  catch (e) { toast('编码偏好保存未成功（' + (e.human || e.message || '网络问题') + '），本次切换仍在本机生效'); }
+  // 2) 丢弃旧编码章节缓存，按新编码重取当前章；保留章节号、段落锚点、批注与书签
+  if (R.cacheBook === R.book.id) R.cache = new Map();
+  const anchor = captureReaderAnchor();
+  try {
+    await loadChapter(R.idx, R.frac, false);
+    restoreReaderAnchor(anchor);
+  } catch (e) {
+    R.encoding = prev;
+    toast('按该编码读取失败，已保留原显示；原文件未改动');
+  }
+}
+
+/* ---------- EPUB 安全内链 / 脚注尾注浮层 ---------- */
+const FN_ID_RE = /^(fn|note|endnote|footnote|note-?\d+|fn\d+|ref-?\d+)/i;
+function isFootnoteTarget(el) {
+  if (!el || !el.tagName) return false;
+  const tag = (el.tagName || '').toLowerCase();
+  if (tag === 'aside') return true;
+  const id = (el.id || '').toLowerCase();
+  if (FN_ID_RE.test(id)) return true;
+  const dtp = (el.getAttribute('data-epub-type') || '').toLowerCase();
+  if (/footnote|endnote|annotation/.test(dtp)) return true;
+  return false;
+}
+async function resolveEpubLink(href) {
+  // 先问后端解析器；契约未就绪或离线时，本地兜底识别 #本章锚点
+  try {
+    const qs = 'from=' + encodeURIComponent(R.idx) + '&href=' + encodeURIComponent(href);
+    const d = await api('/api/book/' + R.book.id + '/resolve-link?' + qs);
+    if (d && d.kind) return d;
+  } catch (e) { /* fall through */ }
+  if (!href) return { kind: 'missing' };
+  if (href.charAt(0) === '#') return { kind: 'anchor', index: R.idx, anchor: href.slice(1) };
+  return { kind: 'missing' };
+}
+async function fetchChapterHtml(i) {
+  const cached = chapterCacheGet(R.book.id, i);
+  if (cached && cached.html) return cached.html;
+  try {
+    const d = await api('/api/book/' + R.book.id + '/content/' + i);
+    if (d && !d.error) { chapterCachePut(R.book.id, i, d); return d.html || ''; }
+  } catch (e) { /* ignore */ }
+  return '';
+}
+function probeElement(html, anchor) {
+  if (!anchor) return null;
+  const t = document.createElement('div'); t.innerHTML = html || '';
+  let el = null;
+  try { el = t.querySelector('#' + CSS.escape(anchor)); } catch (e) { el = null; }
+  if (!el) el = t.querySelector('[id="' + anchor.replace(/"/g, '') + '"]');
+  return el ? { el: el } : null;
+}
+function scrollToAnchorEl(el, flash) {
+  const sc = $('#r-scroll'); if (!sc) return;
+  const top = el.getBoundingClientRect().top + sc.scrollTop - 24;
+  sc.scrollTo({ top: Math.max(0, top), behavior: 'smooth' });
+  if (flash) {
+    el.classList.remove('epub-anchor-flash'); void el.offsetWidth;
+    el.classList.add('epub-anchor-flash');
+    setTimeout(() => el.classList.remove('epub-anchor-flash'), 1500);
+  }
+}
+async function handleEpubLink(href) {
+  if (!R.book || !href) return;
+  const res = await resolveEpubLink(href);
+  if (!res || res.kind === 'external' || res.blocked === true) { toast('外部链接已被安全拦截，不会打开或加载'); return; }
+  if (res.kind === 'missing') { toast('没有找到这个链接对应的章节或注释'); return; }
+  const index = Number.isFinite(+res.index) ? +res.index : R.idx;
+  const anchor = res.anchor || '';
+  if (index === R.idx) {
+    const el = anchor ? document.getElementById(anchor) : null;
+    if (el && isFootnoteTarget(el)) { openNoteOverlay(el); return; }
+    R.pendingNotePos = null;
+    if (el) { scrollToAnchorEl(el, true); return; }
+    toast('没有找到这个链接对应的位置'); return;
+  }
+  // 跨章：先取目标章正文判断是否脚注/尾注块
+  const targetHtml = await fetchChapterHtml(index);
+  const probe = probeElement(targetHtml, anchor);
+  if (probe && isFootnoteTarget(probe.el)) {
+    openNoteOverlay(probe.el, R.chapters[index] ? R.chapters[index].t : '注释');
+    return;
+  }
+  // 普通跨章链接：切章后滚动到锚点（loadChapter 内照常保存进度）
+  R.pendingNotePos = null;
+  await gotoChapter(index, 0);
+  if (anchor) { const el = document.getElementById(anchor); if (el) scrollToAnchorEl(el, true); }
+}
+function openNoteOverlay(el, title) {
+  const sc = $('#r-scroll');
+  // 位置在点击瞬间同步记录（异步解析链接期间阅读器可能重排/滚动复位），关闭时据此回到原位
+  const pending = R.pendingNotePos || null;
+  R.pendingNotePos = null;
+  R.noteOverlay = pending || { chapter: R.idx, scrollTop: sc ? sc.scrollTop : 0, frac: R.frac };
+  const body = $('#r-note-body'); if (!body) return;
+  body.innerHTML = '';
+  const clone = el.cloneNode(true);
+  body.appendChild(clone);
+  const t = $('#r-note-title'); if (t) t.textContent = title || '注释';
+  $('#r-note').classList.add('on');
+  body.scrollTop = 0;
+}
+function closeNoteOverlay() {
+  const ov = R.noteOverlay; if (!ov) return;
+  $('#r-note').classList.remove('on');
+  R.noteOverlay = null;
+  // 浮层不切换阅读章节；回到原滚动偏移，进度不被改动
+  if (R.idx === ov.chapter) { const sc = $('#r-scroll'); if (sc) sc.scrollTop = ov.scrollTop; }
+  updatePct();
 }
 
 function applyReaderSettings(opts) {
@@ -3969,6 +4163,9 @@ function buildSettingsPanel() {
   const s = R.settings;
   $('#r-set').innerHTML =
     '<div class="set-row"><span class="lab">本书排版</span><div class="opt"><button data-bookfmt="on" class="' + (R.ownFmt ? 'on' : '') + '">独立排版</button><button data-bookfmt="off" class="' + (R.ownFmt ? '' : 'on') + '">跟随全局</button></div></div>' +
+    '<div class="set-row" id="r-enc-row" style="display:' + (R.kind === 'txt' ? '' : 'none') + '"><span class="lab">编码</span><select class="r-enc-sel" id="r-enc" aria-label="TXT 文件编码">' +
+      ENC_OPTIONS.map(o => '<option value="' + o[0] + '"' + (R.encoding === o[0] ? ' selected' : '') + '>' + o[1] + '</option>').join('') +
+    '</select><div class="enc-hint" id="r-enc-hint"></div></div>' +
     '<div class="set-row"><span class="lab">字号</span><div class="opt" style="align-items:center"><button data-fs="-1">A-</button><span class="fs-val" id="fs-val">' + s.fs + '</span><button data-fs="1">A+</button></div></div>' +
     '<div class="set-row"><span class="lab">行距</span><div class="opt"><button data-lh="1.65">紧</button><button data-lh="1.9">标准</button><button data-lh="2.2">松</button></div></div>' +
     '<div class="set-row"><span class="lab">段距</span><div class="opt"><button data-ds="0.6">紧凑</button><button data-ds="0.95">标准</button><button data-ds="1.35">宽松</button></div></div>' +
@@ -4010,7 +4207,19 @@ async function openReader(id, opt) {
   let g = {}; try { g = JSON.parse(localStorage.getItem('shuge_reader') || '{}'); } catch (e) {}
   R.settings = cleanReaderSettings(g);
   const bf = readBookFmt(b.id);
-  if (bf) { R.settings = cleanReaderSettings(Object.assign({}, R.settings, bf)); R.ownFmt = true; } else { R.ownFmt = false; }
+  if (bf) { R.settings = cleanReaderSettings(Object.assign({}, R.settings, bf)); R.ownFmt = true; }
+  else {
+    // 本机无覆盖：尝试从服务端还原本书独立排版（清过本机缓存 / 换设备后仍可恢复）
+    const sv = await fetchBookLayoutServer(b.id);
+    if (sv) { R.settings = cleanReaderSettings(Object.assign({}, R.settings, sv)); R.ownFmt = true; }
+    else { R.ownFmt = false; }
+  }
+  // TXT 编码偏好：优先服务端保存值，缺省 auto
+  R.encoding = 'auto'; R.detectedEncoding = '';
+  try {
+    const encInfo = await api('/api/book/' + b.id + '/encoding');
+    if (encInfo && encInfo.encoding) R.encoding = String(encInfo.encoding);
+  } catch (e) { /* 契约未就绪/离线：沿用 auto */ }
   if (R.cacheBook !== b.id) { R.cache = new Map(); R.cacheBook = b.id; }
   R.pendingChapter = opt && opt.chapter != null ? opt.chapter : null;
   R.pendingSnip = opt && opt.snip ? opt.snip : '';
@@ -4040,13 +4249,18 @@ async function openReader(id, opt) {
     // 目录与第一页正文同时请求，先到先用；正文进章节缓存，切章/重开秒出
     const guessIdx = (R.pendingChapter != null) ? Math.max(0, R.pendingChapter) : Math.max(0, b.cur || 0);
     let firstP = null;
-    if (b.ext === 'epub' || TEXT_EXT_LIST.includes(b.ext)) firstP = api('/api/book/' + id + '/content/' + guessIdx).catch(() => null);
+    if (b.ext === 'epub' || TEXT_EXT_LIST.includes(b.ext)) {
+      let firstUrl = '/api/book/' + id + '/content/' + guessIdx;
+      if (b.ext === 'txt' && R.encoding && R.encoding !== 'auto') firstUrl += '?enc=' + encodeURIComponent(R.encoding);
+      firstP = api(firstUrl).catch(() => null);
+    }
     const toc = await api('/api/book/' + id + '/toc');
     if (!R.open || R.book !== b) return;
     R.kind = toc.kind;
     if (toc.kind === 'error') { $('#r-content').innerHTML = '<div class="r-loading">无法打开这本书：' + esc(toc.error || '未知错误') + '</div>'; return; }
     if (toc.kind === 'ext') { R.kind = 'ext'; return openExtReader(b, toc.message); }
     R.chapters = toc.chapters || []; R.total = toc.total || R.chapters.length;
+    refreshEncodingRow();
     if (!R.total) { $('#r-content').innerHTML = '<div class="r-loading">这本书没有可显示的章节。</div>'; return; }
     let cur = Math.min(Math.max(0, b.cur || 0), R.total - 1);
     let frac = Math.max(0, Math.min(0.999, ((b.pct || 0) / 100) * R.total - cur));
@@ -4082,6 +4296,13 @@ async function openReader(id, opt) {
 }
 
 let chapterReq = 0;
+function contentUrl(i) {
+  let url = '/api/book/' + R.book.id + '/content/' + i;
+  if (R.kind === 'txt' && R.encoding && R.encoding !== 'auto') {
+    url += '?enc=' + encodeURIComponent(R.encoding);
+  }
+  return url;
+}
 function chapterCachePut(bid, i, data) {
   if (!bid || !data) return;
   if (R.cacheBook !== bid) { R.cacheBook = bid; R.cache = new Map(); }
@@ -4097,7 +4318,7 @@ function prefetchChapters(from) {
   [from + 1, from - 1].forEach(i => {
     if (i < 0 || i >= R.total) return;
     if (chapterCacheGet(bid, i)) return;
-    api('/api/book/' + bid + '/content/' + i).then(d => { if (R.book && R.book.id === bid && d && !d.error) chapterCachePut(bid, i, d); }).catch(() => {});
+    api(contentUrl(i)).then(d => { if (R.book && R.book.id === bid && d && !d.error) chapterCachePut(bid, i, d); }).catch(() => {});
   });
 }
 async function loadChapter(i, frac, first) {
@@ -4119,7 +4340,7 @@ async function loadChapter(i, frac, first) {
   let data = chapterCacheGet(b.id, i);
   if (!data && !first) el.innerHTML = '<div class="r-loading">载入中…</div>';
   try {
-    if (!data) { data = await api('/api/book/' + b.id + '/content/' + i); if (data && !data.error) chapterCachePut(b.id, i, data); }
+    if (!data) { data = await api(contentUrl(i)); if (data && !data.error) chapterCachePut(b.id, i, data); }
     if (req !== chapterReq || R.book !== b) return;
     if (R.kind === 'epub') el.innerHTML = data.html || '<p>（本章无内容）</p>';
     else {
@@ -4127,8 +4348,10 @@ async function loadChapter(i, frac, first) {
       const paras = raw.split(/\n+/).map(p => p.trim()).filter(Boolean);
       el.innerHTML = paras.length ? paras.map(p => '<p>' + esc(p) + '</p>').join('') : '<p>（本章无内容）</p>';
     }
+    if (data && data.encoding) R.detectedEncoding = String(data.encoding);
     applyReaderSettings();
     applyAnnotations();
+    refreshEncodingRow();
     $('#r-chsub').textContent = (R.chapters[i] ? R.chapters[i].t : '') + '  ·  ' + (i + 1) + ' / ' + R.total;
     $('#r-chnum').textContent = (i + 1) + ' / ' + R.total + ' 章';
     $('#r-prev').disabled = i <= 0; $('#r-next').disabled = i >= R.total - 1;
@@ -5361,8 +5584,43 @@ function bindStatic() {
     if (t.dataset.dp !== undefined) s.dp = t.dataset.dp === '1';
     saveReaderSettings(true); applyReaderSettings({ keepAnchor: true });
   });
+  // 编码下拉：选择后保存偏好并按新编码重取本章（保留进度/锚点/批注）
+  $('#r-set').addEventListener('change', e => {
+    const sel = e.target.closest('#r-enc'); if (sel) switchEncoding(sel.value);
+  });
+  // 脚注/尾注浮层：遮罩 / 关闭按钮退出；浮层内链接只允许安全内链
+  const rnote = $('#r-note');
+  if (rnote) {
+    rnote.addEventListener('click', e => {
+      if (e.target.closest('[data-rn="mask"]') || e.target.closest('#r-note-close')) { closeNoteOverlay(); return; }
+      const a = e.target.closest('a');
+      if (a) {
+        e.preventDefault(); e.stopPropagation();
+        const href = a.dataset.epubHref || a.getAttribute('href') || '';
+        if (!href || href === '#') return;
+        closeNoteOverlay();
+        handleEpubLink(href);
+      }
+    });
+  }
   $('#r-pdfbar').addEventListener('click', e => { const t = e.target.closest('[data-pdf]'); if (t) pdfAction(t.dataset.pdf); });
   $('#r-selbar').addEventListener('click', e => { const t = e.target.closest('[data-sact]'); if (t) selbarAction(t); });
+  // EPUB 安全内链：委托点击 a.epub-link；阻止默认跳转/冒泡，不翻页、不触发阅读手势
+  $('#r-content').addEventListener('click', e => {
+    if (!R.open) return;
+    const a = e.target.closest('a.epub-link');
+    if (a) {
+      e.preventDefault(); e.stopPropagation();
+      const href = a.dataset.epubHref || a.getAttribute('href') || '';
+      const _sc = $('#r-scroll');
+      R.pendingNotePos = { chapter: R.idx, scrollTop: _sc ? _sc.scrollTop : 0, frac: R.frac };
+      handleEpubLink(href);
+      return;
+    }
+    // 兜底：EPUB 正文里任何裸 <a> 都不允许导航（外链/相对资源一律拦截）
+    const anyA = e.target.closest('a');
+    if (anyA && R.kind === 'epub') { e.preventDefault(); e.stopPropagation(); toast('本书链接已被安全拦截'); }
+  });
   $('#r-content').addEventListener('mouseup', () => setTimeout(onContentPick, 10));
   $('#r-scroll').addEventListener('touchend', () => setTimeout(onContentPick, 80));
   // 点击已有高亮编辑想法
@@ -5520,6 +5778,7 @@ function bindStatic() {
       if (e.key === 'Enter') { e.preventDefault(); runCmdk(S.cmdkIndex); return; }
     }
     if (e.key === 'Escape') {
+      if (R.noteOverlay) { closeNoteOverlay(); return; }
       if (S.cmdkOpen) return closeCmdk();
       if ($('#editor').classList.contains('on')) return closeEditor();
       if ($('#modal').classList.contains('on')) return closeModal();

@@ -60,7 +60,7 @@ except Exception:
     pass
 
 APP = "shuge"
-VERSION = "V2.5.20261230.6"
+VERSION = "V2.5.20261230.7"
 BASE = os.path.dirname(os.path.abspath(__file__))
 
 
@@ -497,6 +497,26 @@ def _prefs_load():
     return defaults
 
 
+def _prefs_load_db(conn, uid):
+    """按 uid 读取本书库设置（阅读/书架/功能偏好按账号隔离；网络/书库开关回写全局 CFG）。"""
+    defaults = _prefs_defaults()
+    try:
+        r = conn.execute("SELECT json FROM user_prefs WHERE user_id=?", (uid,)).fetchone()
+        stored = json.loads(r["json"]) if r and r["json"] else {}
+    except Exception:
+        stored = {}
+    clean, _err = _validate_prefs(stored, partial=True)
+    for g, vals in clean.items():
+        defaults[g].update(vals)
+    return defaults
+
+
+def _prefs_save_db(conn, uid, prefs):
+    conn.execute("INSERT OR REPLACE INTO user_prefs (user_id, json, updated) VALUES (?,?,?)",
+                 (uid, json.dumps(prefs, ensure_ascii=False), time.time()))
+    _prefs_apply_to_cfg(prefs)
+
+
 def _prefs_apply_to_cfg(prefs):
     """prefs 与现有 config 键同步（主题/书架等仅存 prefs；开关/端口回写 CFG，端口重启生效）。"""
     try:
@@ -732,24 +752,20 @@ def _apply_pragmas(conn):
     except Exception:
         pass
     try:
-        if _JOURNAL_DELETE:
-            conn.execute("PRAGMA journal_mode=DELETE")
-        else:
-            cur = conn.execute("PRAGMA journal_mode=WAL")
-            mode = cur.fetchone()
-            if mode is not None:
-                mv = str(mode[0]).lower()
-                if mv not in ("wal", "memory"):
-                    _JOURNAL_DELETE = True
-                    conn.execute("PRAGMA journal_mode=DELETE")
-    except sqlite3.OperationalError:
-        _JOURNAL_DELETE = True
-        try:
-            conn.execute("PRAGMA journal_mode=DELETE")
-        except Exception:
-            pass
+        # 关闭共享内存映射：FUSE/网络盘上 mmap 并发易触发 IOERR 短读/写
+        conn.execute("PRAGMA mmap_size=0")
     except Exception:
-        _JOURNAL_DELETE = True
+        pass
+    try:
+        # 保持 WAL：只尝试启用，不因一次瞬时失败把全局切到 DELETE。
+        # 实测在 FUSE 盘上 DELETE 模式遇 20 并发写会出现大面积 SQLITE_IOERR_SHORT_READ（503），
+        # 而把一次瞬时 WAL PRAGMA 失败放大成永久 DELETE 正是 v30 偶发失败根因。
+        # 若存储确实不支持 WAL，SQLite 会自动保持原日志模式，不影响读写。
+        conn.execute("PRAGMA journal_mode=WAL")
+    except sqlite3.OperationalError:
+        pass
+    except Exception:
+        pass
 
 
 class _NotFound(Exception):
@@ -864,10 +880,8 @@ def db():
 
 
 def _fallback_to_delete():
-    """WAL 在网络盘/FUSE 上运行时出现 I/O 错误：全局回退 DELETE 日志模式，并清空池内缓存连接，
-    后续新连接一律走 DELETE（不依赖 -shm/-wal 共享内存与 mmap）。"""
-    global _JOURNAL_DELETE
-    _JOURNAL_DELETE = True
+    """历史名称保留：I/O 错误后清空连接池、丢弃可能持有失效页缓存的连接，但不把日志模式切到 DELETE。
+    WAL 仍是并发写唯一可靠模式；误切 DELETE 会放大 FUSE 上的并发 SHORT_READ（见 _apply_pragmas 注释）。"""
     with _DB_POOL_LOCK:
         for c in _DB_POOL:
             try:
@@ -878,21 +892,39 @@ def _fallback_to_delete():
 
 
 def db_write_retry(write_fn):
-    """写事务执行器：IOERR 时丢弃坏连接 → 回退 DELETE → 在新连接上重试一次；其余 sqlite 错误原样抛出。
-    write_fn(conn) 内部完成 SQL 执行（提交由本函数统一处理）。返回新连接最后一次读取所需的标记由调用方自取。"""
+    """写事务执行器：IOERR 时丢弃坏连接 → 回退 DELETE → 在新连接上退避重试（最多 2 次）；
+    BUSY/LOCKED 短暂退避后重试；其余 sqlite 错误原样抛出。write_fn(conn) 内部完成 SQL 执行（提交由本函数统一处理）。"""
     last = None
-    for attempt in range(2):
+    attempts = 5
+    fallback_done = False
+    for attempt in range(attempts):
         conn = db()
         try:
             write_fn(conn)
             conn.commit()
             return conn
+        except sqlite3.OperationalError as e:
+            last = e
+            msg = str(e).lower()
+            if _is_db_ioerr(e):
+                conn.discard()
+                if not fallback_done:
+                    _fallback_to_delete()
+                    fallback_done = True
+                if attempt < attempts - 1:
+                    time.sleep(0.08 * (attempt + 1))
+                    continue
+                raise
+            if ("locked" in msg or "busy" in msg) and attempt < attempts - 1:
+                # 写锁被后台扫描/其他事务占用：归还连接、退避后在新连接上重试，不丢弃连接
+                conn.close()
+                time.sleep(0.08 * (attempt + 1))
+                continue
+            conn.discard()
+            raise
         except sqlite3.Error as e:
             last = e
             conn.discard()
-            if _is_db_ioerr(e) and attempt == 0:
-                _fallback_to_delete()
-                continue
             raise
         finally:
             conn.close()
@@ -915,10 +947,11 @@ def _db_execute_retry(conn, sql, params=(), retries=4):
     raise last
 
 
-SCHEMA_VERSION = 5
+SCHEMA_VERSION = 6
 
 
 def init_db():
+    DB_WRITE_LOCK.acquire()
     conn = db()
     try:
         conn.execute("PRAGMA journal_mode=WAL")
@@ -1079,6 +1112,25 @@ def init_db():
                 titles TEXT DEFAULT '',
                 created REAL DEFAULT 0
             );
+            CREATE TABLE IF NOT EXISTS book_layouts (
+                user_id INTEGER NOT NULL,
+                book_id TEXT NOT NULL,
+                json TEXT DEFAULT '{}',
+                updated REAL DEFAULT 0,
+                PRIMARY KEY (user_id, book_id)
+            );
+            CREATE TABLE IF NOT EXISTS book_encoding (
+                user_id INTEGER NOT NULL,
+                book_id TEXT NOT NULL,
+                enc TEXT DEFAULT 'auto',
+                updated REAL DEFAULT 0,
+                PRIMARY KEY (user_id, book_id)
+            );
+            CREATE TABLE IF NOT EXISTS user_prefs (
+                user_id INTEGER PRIMARY KEY,
+                json TEXT DEFAULT '{}',
+                updated REAL DEFAULT 0
+            );
             CREATE INDEX IF NOT EXISTS idx_state_user ON user_book_state(user_id);
             CREATE INDEX IF NOT EXISTS idx_annot_book ON annotations(user_id, book_id);
             CREATE INDEX IF NOT EXISTS idx_reading_ts ON reading_log(user_id, ts);
@@ -1129,10 +1181,26 @@ def init_db():
             if ver < 5:
                 # v2.4：批注 meta（PDF 定位信息等）、阅读速度 chars、自动标签规则、入库整理任务
                 pass
+            if ver < 6:
+                # v2.5.3：本书独立排版 book_layouts、本书编码 book_encoding（IF NOT EXISTS 已建表）
+                pass
             conn.execute("PRAGMA user_version=%d" % SCHEMA_VERSION)
             log("database migrated to schema v%d" % SCHEMA_VERSION)
         AUTH.ensure_default_user(conn)
         EXT.ensure_kosync_tables(conn)
+        # v2.5.3：旧全局 prefs 文件迁移为 uid=1 的账号默认，保证旧设置不丢
+        try:
+            if not conn.execute("SELECT 1 FROM user_prefs WHERE user_id=1").fetchone():
+                old = CFG.get("prefs") if isinstance(CFG.get("prefs"), dict) else {}
+                if old:
+                    merged = _prefs_defaults()
+                    clean, _e = _validate_prefs(old, partial=True)
+                    for g, vals in clean.items():
+                        merged[g].update(vals)
+                    conn.execute("INSERT OR REPLACE INTO user_prefs (user_id, json, updated) VALUES (1,?,?)",
+                                 (json.dumps(merged, ensure_ascii=False), time.time()))
+        except Exception as e:
+            log("prefs migration skipped: %s" % e)
         conn.commit()
         # v2.6：全文索引搬到独立 fulltext.db；老库里的全文表删除并 VACUUM，让库体积和备份立刻瘦下来
         try:
@@ -1151,6 +1219,7 @@ def init_db():
             log("fts migrate skipped: %s" % e)
     finally:
         conn.close()
+        DB_WRITE_LOCK.release()
     try:
         FTS.ensure_tables()
     except Exception as e:
@@ -1188,6 +1257,8 @@ def row_to_book(r):
     if not isinstance(meta, dict):
         meta = {}
     d["broken"] = bool(meta.get("broken"))
+    # 保留 DRM 标记（epub/pdf）；meta 本身不向前端整包返回，但读路径门控必须能拿到它
+    d["drm"] = meta.get("drm") or None
     return d
 
 
@@ -1252,6 +1323,19 @@ def shelf_rule_matches(b, rules):
 def get_book(conn, bid, uid=1):
     r = conn.execute(BOOK_SELECT + "WHERE b.id=? AND COALESCE(b.missing,0)=0", (uid, bid)).fetchone()
     return row_to_book(r) if r else None
+
+
+def _book_drm(b):
+    """返回书的 DRM 标记（epub/pdf）；非加密返回 None。"""
+    if not b:
+        return None
+    if b.get("drm"):
+        return b.get("drm")
+    try:
+        m = json.loads(b.get("meta") or "{}")
+        return m.get("drm")
+    except Exception:
+        return None
 
 
 def _shelf_member_ids(conn, sid, uid=1):
@@ -1321,6 +1405,19 @@ def _pdf_looks_valid(path):
         return False
 
 
+def _pdf_is_encrypted(path):
+    """识别真正加密的 PDF（trailer/对象里带 /Encrypt 字典）；本程序不解密，按受保护文件拒绝。"""
+    try:
+        size = os.path.getsize(path)
+        with open(path, "rb") as f:
+            head = f.read(2048)
+            f.seek(max(0, size - 4096))
+            tail = f.read(4096)
+        return re.search(rb"/Encrypt\b", head + tail) is not None
+    except OSError:
+        return False
+
+
 def file_fingerprint(path):
     """内容指纹：大小 + 头 256KB + 尾 256KB 的 md5，改文件名/移动后仍能认出同一本书。"""
     try:
@@ -1365,6 +1462,27 @@ def _resolve(base_dir, href):
     return p.lstrip("/")
 
 
+_URL_SCHEME_RE = re.compile(r"^[a-zA-Z][a-zA-Z0-9+.-]*:")
+_DATA_BITMAP_RE = re.compile(r"^data:image/(png|jpe?g|gif|webp)\b", re.I)
+
+
+def _is_blocked_resource(href):
+    """判断图片/链接引用是否为外部、协议相对或脚本类 URL。
+    必须在斜杠折叠/归一之前完成拦截：先解百分号编码、去空白、反斜杠归一再判定。"""
+    raw = urllib.parse.unquote(str(href or ""), errors="ignore")
+    raw = re.sub(r"\s+", "", raw).replace("\\", "/")
+    if not raw:
+        return True
+    if raw.startswith("//"):  # 协议相对 //host/...（含 /\host、%2F%2Fhost 变体）
+        return True
+    if _URL_SCHEME_RE.match(raw):
+        low = raw.lower()
+        if low.startswith("data:"):
+            return not bool(_DATA_BITMAP_RE.match(low))  # 仅放行位图，脚本 SVG/HTML data: 拦截
+        return True  # http/https/mailto/javascript/file/chrome-extension 等一律拦截
+    return False
+
+
 def _decode_html_bytes(b):
     if b[:3] == b"\xef\xbb\xbf":
         return b[3:].decode("utf-8", "replace")
@@ -1384,6 +1502,10 @@ def _decode_html_bytes(b):
         except Exception:
             continue
     return b.decode("utf-8", "replace")
+
+
+class DRMError(ValueError):
+    """书籍受 DRM / 加密保护，本程序不破解、不解密，按 broken 明确拒绝。"""
 
 
 class EpubBook:
@@ -1433,8 +1555,47 @@ class EpubBook:
         except Exception:
             return None
 
+    def resolve_link(self, from_idx, href):
+        """阅读器内链解析：#anchor → 同章锚点；包内相对 .xhtml/.html → 目标 spine 序号；外链/脚本 → external blocked。"""
+        if _is_blocked_resource(href):
+            return {"kind": "external", "blocked": True}
+        raw = urllib.parse.unquote(str(href or ""), errors="ignore")
+        raw = re.sub(r"\s+", "", raw).replace("\\", "/")
+        if not raw:
+            return {"kind": "missing"}
+        if raw.startswith("#"):
+            frag = raw[1:]
+            if not frag:
+                return {"kind": "missing"}
+            idx = int(from_idx) if from_idx is not None else 0
+            if not (0 <= idx < len(self.spine_paths)):
+                idx = 0
+            return {"kind": "anchor", "index": idx, "anchor": frag}
+        path, _, frag = raw.partition("#")
+        path = path.split("?", 1)[0]
+        try:
+            fi = int(from_idx) if from_idx is not None else 0
+        except (TypeError, ValueError):
+            fi = 0
+        base = posixpath.dirname(self.spine_paths[fi]) if 0 <= fi < len(self.spine_paths) else self.opf_dir
+        target = _resolve(base, path) if path else ""
+        if target:
+            for i, sp in enumerate(self.spine_paths):
+                if sp == target:
+                    return {"kind": "anchor", "index": i, "anchor": frag}
+        return {"kind": "missing"}
+
     def _load(self):
         import shuge_safety as SAFE
+        # DRM / 加密资源识别：encryption.xml 存在即表示有标准混淆字体或整包资源加密；
+        # 本程序不破解、不解密，直接按受版权保护文件拒绝。
+        for n in self.z.namelist():
+            if n.replace("\\", "/").lower() == "meta-inf/encryption.xml":
+                enc = self.read(n) or b""
+                if any(m in enc for m in (b"EncryptionMethod", b"EncryptedKey", b"CipherReference",
+                                          b"EncryptedData", b"CipherData", b"Encrypted")):
+                    raise DRMError("epub 带 encryption.xml，资源受加密保护")
+                break
         opf = ""
         c = self.read("META-INF/container.xml")
         if c:
@@ -1776,22 +1937,12 @@ class EpubBook:
         ch_dir = posixpath.dirname(p)
 
         def resolver(src):
-            raw = (src or "").strip().replace("\\", "/")
-            if not raw:
+            # 外部/协议相对/脚本类资源在斜杠折叠前拦截，输出永远不含外部 URL 或协议相对路径
+            if _is_blocked_resource(src):
                 return ""
-            # 协议相对协议（//host/...）必须在斜杠折叠之前拦截，避免 // 被折成 / 绕过
-            if raw.lower().startswith("//"):
-                return ""
+            raw = urllib.parse.unquote(str(src or ""), errors="ignore")
+            raw = re.sub(r"\s+", "", raw).replace("\\", "/")
             s = re.sub(r"/{2,}", "/", raw)
-            low = s.lower()
-            if low.startswith("//"):
-                return ""
-            # data: 仅放行常见位图，脚本 SVG 等其余 data: 置空
-            if low.startswith("data:"):
-                return s if low.startswith(("data:image/png", "data:image/jpeg", "data:image/gif", "data:image/webp")) else ""
-            # 其余任何带协议头的引用（http:/\、https:\、javascript:、file: 等）一律置空，只留包内相对路径
-            if re.match(r"^[a-zA-Z][a-zA-Z0-9+.-]*:", s):
-                return ""
             fp = _resolve(ch_dir, s)
             return "/api/book/%s/asset?p=%s" % (bid, urllib.parse.quote(fp))
 
@@ -1845,12 +1996,55 @@ class _Sanitizer(HTMLParser):
     }
     VOID = {"br", "hr", "img"}
     SKIP = {"script", "style", "noscript", "head"}
+    SAFE_ID_RE = re.compile(r"^[A-Za-z][A-Za-z0-9_\-:.]{0,80}$")
+    INTERNAL_LINK_EXT = (".xhtml", ".html", ".htm", ".xht")
 
     def __init__(self, resolver):
         super().__init__(convert_charrefs=True)
         self.out = []
         self.skip = 0
         self.resolver = resolver
+        self._stack = []  # 记录已开标签（用于闭合 a/span 等）
+
+    def _safe_id(self, d):
+        v = str(d.get("id") or "").strip()
+        return v if self.SAFE_ID_RE.match(v) else ""
+
+    def _open_attrs(self, tag, d):
+        """输出允许元素上的安全属性（目前仅保留合法 id）。"""
+        sid = self._safe_id(d)
+        return (' id="%s"' % htmlmod.escape(sid, quote=True)) if sid else ""
+
+    def _handle_anchor(self, d):
+        href = str(d.get("href") or "").strip()
+        if not href:
+            # 无链接目标：退化为普通 span，不保留任何 href
+            self.out.append("<span>")
+            self._stack.append("span")
+            return
+        if _is_blocked_resource(href):
+            # 外链/脚本/协议相对：不可点击 span，不输出外部 href
+            self.out.append('<span class="epub-link-blocked">')
+            self._stack.append("span")
+            return
+        # 包内链接：#anchor 或相对 .xhtml/.html；原相对路径放进 data-epub-href，前端走 resolve-link
+        clean = urllib.parse.unquote(href, errors="ignore")
+        clean = re.sub(r"\s+", "", clean).replace("\\", "/")
+        if clean.startswith("#"):
+            self.out.append('<a class="epub-link" data-epub-href="%s" href="#">'
+                            % htmlmod.escape(clean, quote=True))
+            self._stack.append("a")
+            return
+        low = clean.lower().split("#", 1)[0].split("?", 1)[0]
+        if low.endswith(self.INTERNAL_LINK_EXT) or low.startswith("/"):
+            self.out.append('<a class="epub-link" data-epub-href="%s" href="#">'
+                            % htmlmod.escape(clean, quote=True))
+            self._stack.append("a")
+            return
+        # 其余包内未知相对路径也按内部链接保留，交给 resolve-link 判 missing
+        self.out.append('<a class="epub-link" data-epub-href="%s" href="#">'
+                        % htmlmod.escape(clean, quote=True))
+        self._stack.append("a")
 
     def handle_starttag(self, tag, attrs):
         tag = (tag or "").lower()
@@ -1875,13 +2069,34 @@ class _Sanitizer(HTMLParser):
                     % (htmlmod.escape(self.resolver(src), quote=True), htmlmod.escape(d.get("alt") or "", quote=True))
                 )
             return
-        if tag in ("a",):
+        if tag == "a":
+            self._handle_anchor(d)
             return
         if tag in self.ALLOWED:
-            self.out.append("<" + tag + ">")
+            self.out.append("<" + tag + self._open_attrs(tag, d) + ">")
+            if tag not in self.VOID:
+                self._stack.append(tag)
 
     def handle_startendtag(self, tag, attrs):
-        self.handle_starttag(tag, attrs)
+        # 自闭合标签：不压栈（a/span 即使写成 /> 也不产生待闭合标签）
+        tag = (tag or "").lower()
+        if tag in self.SKIP:
+            return
+        if self.skip:
+            return
+        if tag == "img":
+            d = {k.lower(): v for k, v in (attrs or [])}
+            src = d.get("src") or d.get("data-src") or ""
+            if src:
+                self.out.append(
+                    '<img src="%s" alt="%s" loading="lazy" decoding="async">'
+                    % (htmlmod.escape(self.resolver(src), quote=True), htmlmod.escape(d.get("alt") or "", quote=True))
+                )
+            return
+        if tag == "a":
+            return
+        if tag in self.ALLOWED and tag not in self.VOID:
+            self.out.append("<" + tag + self._open_attrs(tag, {}) + ">")
 
     def handle_endtag(self, tag):
         tag = (tag or "").lower()
@@ -1891,7 +2106,24 @@ class _Sanitizer(HTMLParser):
             return
         if self.skip:
             return
+        if tag == "a":
+            if self._stack and self._stack[-1] == "a":
+                self._stack.pop()
+                self.out.append("</a>")
+                return
+            if self._stack and self._stack[-1] == "span":
+                # 外链被退化为不可点击 span，源里的 </a> 负责闭合这个 span
+                self._stack.pop()
+                self.out.append("</span>")
+            return
+        if tag == "span":
+            if self._stack and self._stack[-1] == "span":
+                self._stack.pop()
+                self.out.append("</span>")
+            return
         if tag in self.ALLOWED and tag not in self.VOID:
+            if self._stack and self._stack[-1] == tag:
+                self._stack.pop()
             self.out.append("</" + tag + ">")
 
     def handle_data(self, data):
@@ -1939,6 +2171,79 @@ def decode_text(b):
     return b.decode("utf-8", "replace"), "utf-8?"
 
 
+# ---------- TXT 编码白名单 ----------
+TXT_ENCODINGS = ("auto", "utf-8", "gb18030", "big5", "utf-16")
+
+
+def normalize_encoding(enc):
+    """归一化并校验编码参数；非法值抛 ValueError。返回白名单内编码。"""
+    e = str(enc or "auto").strip().lower().replace("-", "")
+    alias = {"auto": "auto", "utf8": "utf-8", "gb18030": "gb18030", "gbk": "gb18030",
+             "gb2312": "gb18030", "cp936": "gb18030", "big5": "big5", "utf16": "utf-16",
+             "utf16le": "utf-16", "utf16be": "utf-16"}
+    out = alias.get(e)
+    if out is None:
+        raise ValueError("不支持的文本编码：%s" % enc)
+    return out
+
+
+def decode_text_ex(b, enc="auto"):
+    """按指定编码解码 TXT 原始字节；auto 走原自动嗅探。返回 (text, enc_used)。"""
+    enc = normalize_encoding(enc)
+    if enc == "auto":
+        return decode_text(b)
+    if enc == "utf-16":
+        if b[:3] == b"\xef\xbb\xbf":
+            return b[3:].decode("utf-8", "replace"), "utf-8-sig"
+        try:
+            return b.decode("utf-16"), "utf-16"
+        except UnicodeDecodeError:
+            return b.decode("utf-16", "replace"), "utf-16?"
+    return b.decode(enc, "replace"), enc
+
+
+# ---------- 规则正则：编译 + ReDoS 启发式预检 ----------
+_RULE_REGEX_MAX_LEN = 200
+_REDOX_GROUP_RE = re.compile(r"\([^()]*[*+?][^()]*\)\s*[*+?]")
+_REDOX_DOUBLE_RE = re.compile(r"[*+?]\s*[*+?]")
+
+
+def _regex_redos_risk(p):
+    if len(p) > _RULE_REGEX_MAX_LEN:
+        return True
+    if _REDOX_GROUP_RE.search(p):
+        return True
+    if _REDOX_DOUBLE_RE.search(p):
+        return True
+    # 括号深度内再次出现量词嵌套：如 ((a+)+)
+    depth = 0
+    for ch in p:
+        if ch == "(":
+            depth += 1
+        elif ch == ")":
+            depth = max(0, depth - 1)
+        elif ch in "*+?" and depth >= 2:
+            return True
+    return False
+
+
+def validate_rule_regex(pat):
+    """编译 + ReDoS 启发式预检。通过返回编译后的正则；不合法/有风险抛 ValueError。"""
+    p = str(pat or "").strip()
+    if not p:
+        raise ValueError("规则正则为空")
+    if len(p) > _RULE_REGEX_MAX_LEN:
+        raise ValueError("规则正则过长（≤%d 字符）" % _RULE_REGEX_MAX_LEN)
+    try:
+        rx = re.compile(p, re.M)
+    except re.error:
+        raise ValueError("规则正则无法编译")
+    if _regex_redos_risk(p):
+        raise ValueError("规则正则存在回溯风险（嵌套量词/回溯爆炸）")
+    return rx
+
+
+
 def get_book_rule(bid):
     try:
         conn = db()
@@ -1969,25 +2274,90 @@ def set_book_rule(bid, rule):
             _TXT_CACHE.pop(k, None)
 
 
-def txt_analyze(path, pattern=None):
+# ---------- 本书编码 / 本书独立排版 持久化（按用户隔离，随 DB 备份带走） ----------
+def get_book_encoding(conn, uid, bid):
+    try:
+        r = conn.execute("SELECT enc FROM book_encoding WHERE user_id=? AND book_id=?", (uid, bid)).fetchone()
+        if r and r["enc"]:
+            return normalize_encoding(r["enc"])
+    except ValueError:
+        pass
+    return "auto"
+
+
+def clean_book_layout(raw):
+    """本书排版白名单校验：未知字段忽略，类型/范围非法返回 (None, 错误文案)。返回 (clean, err)。"""
+    if not isinstance(raw, dict):
+        return None, "排版设置必须是 JSON 对象"
+    out = {}
+
+    def _num(v, lo, hi):
+        if isinstance(v, bool) or not isinstance(v, (int, float)):
+            return None
+        v = float(v)
+        if v < lo or v > hi:
+            return None
+        return v
+
+    if "fs" in raw:
+        v = _num(raw["fs"], 12, 32)
+        if v is None:
+            return None, "字号 fs 必须是 12–32 的整数"
+        out["fs"] = int(round(v))
+    if "lh" in raw:
+        v = _num(raw["lh"], 1.2, 3.0)
+        if v is None:
+            return None, "行高 lh 必须是 1.2–3.0 的数字"
+        out["lh"] = round(v, 2)
+    if "w" in raw:
+        v = _num(raw["w"], 480, 1400)
+        if v is None:
+            return None, "正文宽度 w 必须是 480–1400 的整数"
+        out["w"] = int(round(v))
+    if "margin" in raw:
+        v = _num(raw["margin"], 0, 80)
+        if v is None:
+            return None, "边距 margin 必须是 0–80 的整数"
+        out["margin"] = int(round(v))
+    for k in ("th", "theme", "fontFamily"):
+        if k in raw:
+            v = str(raw[k] or "").strip()[:20]
+            if not v:
+                return None, "排版字段 %s 不能为空" % k
+            out[k] = v
+    if "ff" in raw:
+        v = str(raw["ff"] or "").strip()[:12]
+        if v not in ("serif", "sans", "kai"):
+            return None, "字体 ff 只能是 serif / sans / kai"
+        out["ff"] = v
+    for k in ("dp", "justify"):
+        if k in raw:
+            if not isinstance(raw[k], bool):
+                return None, "排版字段 %s 必须是布尔值" % k
+            out[k] = raw[k]
+    return out, None
+
+
+def txt_analyze(path, pattern=None, enc="auto"):
     """返回 (text, chapters[(pos,title)], encoding)。pattern 为空则用默认分章规则。"""
     with open(path, "rb") as f:
         raw = f.read()
     if len(raw) > 40 * 1024 * 1024:
         raw = raw[: 40 * 1024 * 1024]
-    text, enc = decode_text(raw)
+    text, enc = decode_text_ex(raw, enc)
     text = text.replace("\r\n", "\n").replace("\r", "\n")
     chapters = OPS.analyze_txt(text, pattern=pattern or OPS.DEFAULT_TXT_PATTERN, chunk=TXT_CHUNK)
     return text, chapters, enc
 
 
-def book_text_get(bid, path, pattern=None, ext=None):
+def book_text_get(bid, path, pattern=None, ext=None, enc="auto"):
     """任意文本文档类格式（TXT/FB2/DOCX/RTF/HTML/UMD/MOBI/AZW3/ODT/MD/…）统一取全文+章节。
     返回 {"text", "chapters", "enc", "regex", "warnings", "meta"}；失败抛出异常（含中文原因）。"""
     ext = (ext or file_ext(path)).lower()
     rule = get_book_rule(bid) if pattern is None else {"regex": pattern}
     pat = (rule.get("regex") or "").strip() or None
-    key = (bid, ext, pat or "")
+    enc = normalize_encoding(enc)
+    key = (bid, ext, pat or "", enc)
     with _TXT_LOCK:
         item = _TXT_CACHE.get(key)
         if item is not None:
@@ -1996,15 +2366,15 @@ def book_text_get(bid, path, pattern=None, ext=None):
     warnings = []
     meta = {}
     if ext == "txt":
-        text, chapters, enc = txt_analyze(path, pattern=pat)
+        text, chapters, enc_used = txt_analyze(path, pattern=pat, enc=enc)
     else:
         res = FORMATS.extract_book_text(path, ext)
         text = res.get("text") or ""
         warnings = res.get("warnings") or []
         meta = {k: res.get(k) for k in ("title", "author", "series", "publisher", "language", "description") if res.get(k)}
         chapters = OPS.analyze_txt(text, pattern=pat or OPS.DEFAULT_TXT_PATTERN, chunk=TXT_CHUNK)
-        enc = "utf-8"
-    item = {"text": text, "chapters": chapters, "enc": enc, "regex": pat or "",
+        enc_used = "utf-8"
+    item = {"text": text, "chapters": chapters, "enc": enc_used, "regex": pat or "",
             "warnings": warnings, "meta": meta}
     with _TXT_LOCK:
         _TXT_CACHE[key] = item
@@ -2013,9 +2383,9 @@ def book_text_get(bid, path, pattern=None, ext=None):
     return item
 
 
-def txt_get(bid, path, pattern=None):
+def txt_get(bid, path, pattern=None, enc="auto"):
     """兼容旧调用：TXT 走原逻辑，其余文本文档类格式自动走统一解析。"""
-    return book_text_get(bid, path, pattern=pattern, ext=file_ext(path))
+    return book_text_get(bid, path, pattern=pattern, ext=file_ext(path), enc=enc)
 
 
 # --------------------------------------------------------------------------
@@ -2313,6 +2683,8 @@ def parse_book_item(bid, path, relpath, size, mtime):
                     info["meta"] = json.dumps({"cover": eb.cover_href})
                 finally:
                     eb.close()
+            except DRMError:
+                info["meta"] = json.dumps({"broken": True, "drm": "epub"})
             except Exception:
                 info["meta"] = json.dumps({"broken": True})
         elif ext == "txt":
@@ -2325,7 +2697,9 @@ def parse_book_item(bid, path, relpath, size, mtime):
             except Exception:
                 pass
         elif ext == "pdf":
-            if not _pdf_looks_valid(path):
+            if _pdf_is_encrypted(path):
+                info["meta"] = json.dumps({"broken": True, "drm": "pdf"})
+            elif not _pdf_looks_valid(path):
                 info["meta"] = json.dumps({"broken": True})
         elif ext in TEXT_READ_EXTS:
             # 新增文本文档格式：扫描时解析正文、统计章节与字数，并尝试读取内嵌标题/作者
@@ -2399,8 +2773,8 @@ def backup_db():
                 os.remove(os.path.join(BACKUP_DIR, old))
             except OSError:
                 pass
-    except Exception:
-        pass
+    except Exception as e:
+        log("SH-BACKUP-001 auto db backup failed: %s %s" % (type(e).__name__, SAFE.strip_abs_paths(str(e))))
 
 
 def scan_library(force=False, started=False):
@@ -2478,58 +2852,59 @@ def scan_library(force=False, started=False):
                             results.append(r)
             now = time.time()
             fts_changed = []
-            for r in results:
-                old = conn.execute("SELECT id FROM books WHERE id=?", (r["id"],)).fetchone()
-                if old:
-                    conn.execute(
-                        """UPDATE books SET relpath=?, name=?, ext=?, kind=?, size=?, mtime=?, title=?, author=?,
-                           series=?, chapters=?, wc=?, has_cover=?, meta=?, missing=0, fp=?, description=?, publisher=?,
-                           language=? WHERE id=?""",
-                        (r["relpath"], r["name"], r["ext"], r["kind"], r["size"], r["mtime"], r["title"],
-                         r["author"], r["series"], r["chapters"], r["wc"], r["has_cover"], r["meta"], r["fp"],
-                         r["description"], r["publisher"], r["language"], r["id"]),
-                    )
-                    fts_changed.append(r["id"])
-                    SCAN["added"] += 1
-                    continue
-                # 稳定 ID：文件改了名 / 移动了位置，按内容指纹找回原来的记录（保留进度、标签、书签、批注）
-                # 仅当原记录的书已不在当前文件集合中（被移动/改名/暂时不见）时才继承，避免两份相同内容并存时互相覆盖
-                cand_id = None
-                if r.get("fp") and fp_map.get(r["fp"]):
-                    for cid in fp_map[r["fp"]]:
-                        if cid != r["id"]:
-                            oldr = conn.execute("SELECT relpath FROM books WHERE id=?", (cid,)).fetchone()
-                            if oldr and oldr["relpath"] not in seen:
-                                cand_id = cid
-                                break
-                if cand_id and not conn.execute("SELECT 1 FROM books WHERE relpath=?", (r["relpath"],)).fetchone():
-                    conn.execute(
-                        """UPDATE books SET relpath=?, name=?, ext=?, kind=?, size=?, mtime=?, title=?, author=?,
-                           series=?, chapters=?, wc=?, has_cover=?, meta=?, missing=0, fp=?, description=?, publisher=?,
-                           language=? WHERE id=?""",
-                        (r["relpath"], r["name"], r["ext"], r["kind"], r["size"], r["mtime"], r["title"],
-                         r["author"], r["series"], r["chapters"], r["wc"], r["has_cover"], r["meta"], r["fp"],
-                         r["description"], r["publisher"], r["language"], cand_id),
-                    )
-                    fts_changed.append(cand_id)
-                    SCAN["added"] += 1
-                    continue
-                try:
-                    conn.execute(
-                        """INSERT INTO books (id, relpath, name, ext, kind, size, mtime, title, author, series,
-                           chapters, wc, has_cover, meta, added, missing, fp, description, publisher, language)
-                           VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,0,?,?,?,?)""",
-                        (r["id"], r["relpath"], r["name"], r["ext"], r["kind"], r["size"], r["mtime"], r["title"],
-                         r["author"], r["series"], r["chapters"], r["wc"], r["has_cover"], r["meta"], now,
-                         r["fp"], r["description"], r["publisher"], r["language"]),
-                    )
-                    if r["fp"]:
-                        fp_map.setdefault(r["fp"], []).append(r["id"])
-                    fts_changed.append(r["id"])
-                    SCAN["added"] += 1
-                except sqlite3.IntegrityError:
-                    pass
-            conn.commit()
+            with DB_WRITE_LOCK:
+                for r in results:
+                    old = conn.execute("SELECT id FROM books WHERE id=?", (r["id"],)).fetchone()
+                    if old:
+                        conn.execute(
+                            """UPDATE books SET relpath=?, name=?, ext=?, kind=?, size=?, mtime=?, title=?, author=?,
+                               series=?, chapters=?, wc=?, has_cover=?, meta=?, missing=0, fp=?, description=?, publisher=?,
+                               language=? WHERE id=?""",
+                            (r["relpath"], r["name"], r["ext"], r["kind"], r["size"], r["mtime"], r["title"],
+                             r["author"], r["series"], r["chapters"], r["wc"], r["has_cover"], r["meta"], r["fp"],
+                             r["description"], r["publisher"], r["language"], r["id"]),
+                        )
+                        fts_changed.append(r["id"])
+                        SCAN["added"] += 1
+                        continue
+                    # 稳定 ID：文件改了名 / 移动了位置，按内容指纹找回原来的记录（保留进度、标签、书签、批注）
+                    # 仅当原记录的书已不在当前文件集合中（被移动/改名/暂时不见）时才继承，避免两份相同内容并存时互相覆盖
+                    cand_id = None
+                    if r.get("fp") and fp_map.get(r["fp"]):
+                        for cid in fp_map[r["fp"]]:
+                            if cid != r["id"]:
+                                oldr = conn.execute("SELECT relpath FROM books WHERE id=?", (cid,)).fetchone()
+                                if oldr and oldr["relpath"] not in seen:
+                                    cand_id = cid
+                                    break
+                    if cand_id and not conn.execute("SELECT 1 FROM books WHERE relpath=?", (r["relpath"],)).fetchone():
+                        conn.execute(
+                            """UPDATE books SET relpath=?, name=?, ext=?, kind=?, size=?, mtime=?, title=?, author=?,
+                               series=?, chapters=?, wc=?, has_cover=?, meta=?, missing=0, fp=?, description=?, publisher=?,
+                               language=? WHERE id=?""",
+                            (r["relpath"], r["name"], r["ext"], r["kind"], r["size"], r["mtime"], r["title"],
+                             r["author"], r["series"], r["chapters"], r["wc"], r["has_cover"], r["meta"], r["fp"],
+                             r["description"], r["publisher"], r["language"], cand_id),
+                        )
+                        fts_changed.append(cand_id)
+                        SCAN["added"] += 1
+                        continue
+                    try:
+                        conn.execute(
+                            """INSERT INTO books (id, relpath, name, ext, kind, size, mtime, title, author, series,
+                               chapters, wc, has_cover, meta, added, missing, fp, description, publisher, language)
+                               VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,0,?,?,?,?)""",
+                            (r["id"], r["relpath"], r["name"], r["ext"], r["kind"], r["size"], r["mtime"], r["title"],
+                             r["author"], r["series"], r["chapters"], r["wc"], r["has_cover"], r["meta"], now,
+                             r["fp"], r["description"], r["publisher"], r["language"]),
+                        )
+                        if r["fp"]:
+                            fp_map.setdefault(r["fp"], []).append(r["id"])
+                        fts_changed.append(r["id"])
+                        SCAN["added"] += 1
+                    except sqlite3.IntegrityError:
+                        pass
+                conn.commit()
         finally:
             conn.close()
         try:
@@ -3149,8 +3524,16 @@ def save_rule_pack(pack):
     name = name[:40] or ("rule_" + str(int(time.time())))
     clean = {"name": str(pack.get("name") or name)[:60]}
     if isinstance(pack.get("txt_rules"), list):
-        clean["txt_rules"] = [{"name": str(x.get("name") or "")[:40], "regex": str(x.get("regex") or "")[:500]}
-                              for x in pack["txt_rules"] if isinstance(x, dict) and x.get("regex")][:20]
+        rules = []
+        for x in pack["txt_rules"]:
+            if not isinstance(x, dict) or not x.get("regex"):
+                continue
+            rx = str(x.get("regex"))[:_RULE_REGEX_MAX_LEN]
+            validate_rule_regex(rx)  # 编译 + ReDoS 预检，不合法/有风险直接抛 ValueError(SH-RULE-001)
+            rules.append({"name": str(x.get("name") or "")[:40], "regex": rx})
+            if len(rules) >= 20:
+                break
+        clean["txt_rules"] = rules
     if isinstance(pack.get("passwords"), list):
         clean["passwords"] = [str(x)[:60] for x in pack["passwords"] if str(x).strip()][:200]
     if "export_templates" in pack:
@@ -3903,6 +4286,56 @@ def _create_full_backup_locked(prefix="shuge-backup", uid=1, note=""):
     return name, dst, os.path.getsize(dst)
 
 
+_PRE_RESTORE_KEEP = 5
+
+
+def _prune_pre_restore_snapshots():
+    """恢复前快照只保留最近 N 份，避免占满磁盘。"""
+    try:
+        snaps = sorted(f for f in os.listdir(FULL_BACKUP_DIR)
+                        if f.startswith("pre-restore-") and f.endswith(".zip"))
+        for old in snaps[:-_PRE_RESTORE_KEEP]:
+            os.remove(os.path.join(FULL_BACKUP_DIR, old))
+    except OSError:
+        pass
+
+
+def _swap_db_from_zip(z):
+    """从备份 zip 解压主库 / 封面 / 密码字典到当前位置；调用方负责关闭 zip。"""
+    names = z.namelist()
+    if "data/library.db" not in names:
+        raise ValueError("备份包缺少数据库文件")
+    for ext in ("-wal", "-shm"):
+        try:
+            if os.path.exists(DB_PATH + ext):
+                os.remove(DB_PATH + ext)
+        except OSError:
+            pass
+    with open(DB_PATH, "wb") as f:
+        f.write(z.read("data/library.db"))
+    for fx in (FTS_DB_PATH, FTS_DB_PATH + "-wal", FTS_DB_PATH + "-shm"):
+        try:
+            if os.path.exists(fx):
+                os.remove(fx)
+        except OSError:
+            pass
+    for nm in names:
+        if nm.startswith("data/covers/") and nm.lower().endswith((".jpg", ".jpeg", ".png", ".gif", ".webp", ".bmp")) and ".." not in nm:
+            with open(os.path.join(COVERS_DIR, os.path.basename(nm)), "wb") as f:
+                f.write(z.read(nm))
+    if "data/password_dict.txt" in names:
+        with open(PASSWORD_DICT_PATH, "wb") as f:
+            f.write(z.read("data/password_dict.txt"))
+
+
+def _restore_snapshot(snap_path):
+    """把主库回滚到恢复前快照；失败抛异常。"""
+    with zipfile.ZipFile(snap_path) as z:
+        _swap_db_from_zip(z)
+    _fallback_to_delete()  # 丢弃池内旧连接，避免持有已被替换的 DB 句柄
+    init_db()
+
+
 def maybe_daily_full_backup():
     """设置开启「每天首次启动自动完整备份」时，当天首次启动自动创建一个完整备份。"""
     if not bool(CFG.get("auto_backup_daily")):
@@ -4004,6 +4437,14 @@ def validate_full_backup(src):
 def _json_default(o):
     return str(o)
 
+
+
+class _ShugeHTTPServer(ThreadingHTTPServer):
+    """并发批注/进度突发时默认 listen backlog=5 会丢连接（Connection reset by peer）；
+    调大队列并让请求线程随主进程退出，避免客户端并发握手被内核重置。"""
+    request_queue_size = 128
+    daemon_threads = True
+    allow_reuse_address = True
 
 class Handler(BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.1"
@@ -5081,10 +5522,10 @@ class Handler(BaseHTTPRequestHandler):
                     return self.api_book_offline(m.group(1), m.group(2), qs)
                 m = re.match(r"^/api/book/([0-9a-f]{6,16})/toc$", path)
                 if m:
-                    return self.api_book_toc(m.group(1))
+                    return self.api_book_toc(m.group(1), qs)
                 m = re.match(r"^/api/book/([0-9a-f]{6,16})/content/(\d+)$", path)
                 if m:
-                    return self.api_book_content(m.group(1), int(m.group(2)))
+                    return self.api_book_content(m.group(1), int(m.group(2)), qs)
                 m = re.match(r"^/api/book/([0-9a-f]{6,16})/asset$", path)
                 if m:
                     return self.api_book_asset(m.group(1), qs.get("p", [""])[0])
@@ -5106,6 +5547,15 @@ class Handler(BaseHTTPRequestHandler):
                 m = re.match(r"^/api/book/([0-9a-f]{6,16})/chapter_health$", path)
                 if m:
                     return self.api_book_chapter_health(m.group(1))
+                m = re.match(r"^/api/book/([0-9a-f]{6,16})/encoding$", path)
+                if m:
+                    return self.api_book_encoding_get(m.group(1))
+                m = re.match(r"^/api/book/([0-9a-f]{6,16})/layout$", path)
+                if m:
+                    return self.api_book_layout_get(m.group(1))
+                m = re.match(r"^/api/book/([0-9a-f]{6,16})/resolve-link$", path)
+                if m:
+                    return self.api_book_resolve_link(m.group(1), qs)
                 m = re.match(r"^/api/book/([0-9a-f]{6,16})/txt_rule$", path)
                 if m:
                     return self.api_txt_rule_info(m.group(1))
@@ -5387,6 +5837,12 @@ class Handler(BaseHTTPRequestHandler):
             m = re.match(r"^/api/book/([0-9a-f]{6,16})/txt_rule$", path)
             if m:
                 return self.api_txt_rule_save(m.group(1), body)
+            m = re.match(r"^/api/book/([0-9a-f]{6,16})/encoding$", path)
+            if m:
+                return self.api_book_encoding_save(m.group(1), body)
+            m = re.match(r"^/api/book/([0-9a-f]{6,16})/layout$", path)
+            if m:
+                return self.api_book_layout_save(m.group(1), body)
             m = re.match(r"^/api/book/([0-9a-f]{6,16})/txt2epub$", path)
             if m:
                 return self.api_txt2epub(m.group(1), body)
@@ -5978,14 +6434,30 @@ class Handler(BaseHTTPRequestHandler):
         except Exception:
             return self._send_cover_404()
 
-    def api_book_toc(self, bid):
+    def _requested_encoding(self, conn, bid, qs):
+        """解析请求编码：显式 enc 优先；未显式时用本书已保存编码；非法值返回 None。"""
+        raw = (qs.get("enc", ["auto"])[0] if qs else "auto") or "auto"
+        raw = str(raw).strip()
+        if raw and raw.lower() != "auto":
+            try:
+                return normalize_encoding(raw)
+            except ValueError:
+                return None
+        return get_book_encoding(conn, self.uid, bid)
+
+    def api_book_toc(self, bid, qs=None):
         conn = db()
         try:
             b = get_book(conn, bid, self.uid)
+            enc = self._requested_encoding(conn, bid, qs)
         finally:
             conn.close()
         if not b:
             return self.send_404("书籍不存在")
+        if _book_drm(b):
+            return self.send_json({"code": "SH-BOOK-004", "error": "这本书带有版权保护（加密），不能转换或缓存"}, 400)
+        if enc is None:
+            return self.send_json({"code": "SH-VALIDATION-003", "error": "不支持的文本编码（auto/utf-8/gb18030/big5/utf-16）"}, 400)
         full = os.path.join(LIB_DIR, b["relpath"])
         ext = b["ext"]
         if ext == "epub":
@@ -6001,9 +6473,9 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send_json({"kind": "error", "error": "这本书的文件不完整或已损坏", "code": "SH-BOOK-003", "total": 0, "chapters": []}, 400)
         if ext in TEXT_READ_EXTS:
             try:
-                item = txt_get(bid, full)
+                item = txt_get(bid, full, enc=enc)
                 chs = [{"i": i, "t": t[:60]} for i, (pos, t) in enumerate(item["chapters"])]
-                out = {"kind": "txt", "total": len(chs), "chapters": chs}
+                out = {"kind": "txt", "total": len(chs), "chapters": chs, "encoding": item.get("enc") or enc}
                 if item.get("warnings"):
                     out["warnings"] = item["warnings"]
                 return self.send_json(out)
@@ -6024,14 +6496,19 @@ class Handler(BaseHTTPRequestHandler):
         return self.send_json({"kind": "ext", "total": 0, "chapters": [],
                                "message": "暂不支持在星流书阁内直接阅读 .%s 格式，可用系统程序打开" % ext.upper()})
 
-    def api_book_content(self, bid, idx):
+    def api_book_content(self, bid, idx, qs=None):
         conn = db()
         try:
             b = get_book(conn, bid, self.uid)
+            enc = self._requested_encoding(conn, bid, qs)
         finally:
             conn.close()
         if not b:
             return self.send_404("书籍不存在")
+        if _book_drm(b):
+            return self.send_json({"code": "SH-BOOK-004", "error": "这本书带有版权保护（加密），不能转换或缓存"}, 400)
+        if enc is None:
+            return self.send_json({"code": "SH-VALIDATION-003", "error": "不支持的文本编码（auto/utf-8/gb18030/big5/utf-16）"}, 400)
         full = os.path.join(LIB_DIR, b["relpath"])
         ext = b["ext"]
         if ext == "epub":
@@ -6048,13 +6525,13 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send_json({"i": idx, "error": "这本书的文件不完整或已损坏", "code": "SH-BOOK-003"}, 400)
         if ext in TEXT_READ_EXTS:
             try:
-                item = txt_get(bid, full)
+                item = txt_get(bid, full, enc=enc)
                 chs = item["chapters"]
                 if idx < 0 or idx >= len(chs):
                     return self.send_json({"error": "章节越界"}, 400)
                 start = chs[idx][0]
                 end = chs[idx + 1][0] if idx + 1 < len(chs) else len(item["text"])
-                return self.send_json({"i": idx, "text": item["text"][start:end]})
+                return self.send_json({"i": idx, "text": item["text"][start:end], "encoding": item.get("enc") or enc})
             except Exception as e:
                 log("SH-BOOK-003 content txt failed: %s" % type(e).__name__)
                 return self.send_json({"i": idx, "error": "这本书的文件不完整或已损坏", "code": "SH-BOOK-003"}, 400)
@@ -6114,6 +6591,113 @@ class Handler(BaseHTTPRequestHandler):
             "cbr": "application/vnd.comicbook-rar",
         }.get(b["ext"]) or mimetypes.guess_type(full)[0] or "application/octet-stream"
         return self.send_file(full, ctype)
+
+    # ---------- 本书编码（手动覆盖，不改动原文件） ----------
+    def api_book_encoding_get(self, bid):
+        conn = db()
+        try:
+            b = get_book(conn, bid, self.uid)
+            if not b:
+                return self.send_404("书籍不存在")
+            return self.send_json({"encoding": get_book_encoding(conn, self.uid, bid)})
+        finally:
+            conn.close()
+
+    def api_book_encoding_save(self, bid, body):
+        conn = db()
+        try:
+            b = get_book(conn, bid, self.uid)
+            if not b:
+                return self.send_404("书籍不存在")
+            raw = body.get("enc", body.get("encoding", "auto"))
+            try:
+                enc = normalize_encoding(raw)
+            except ValueError:
+                return self.send_json({"code": "SH-VALIDATION-003", "error": "不支持的文本编码（auto/utf-8/gb18030/big5/utf-16）"}, 400)
+            with DB_WRITE_LOCK:
+                conn.execute(
+                    "INSERT OR REPLACE INTO book_encoding (user_id, book_id, enc, updated) VALUES (?,?,?,?)",
+                    (self.uid, bid, enc, time.time()))
+                conn.commit()
+            return self.send_json({"encoding": enc})
+        finally:
+            conn.close()
+
+    # ---------- 本书独立排版（按用户隔离，随 DB 备份带走） ----------
+    def api_book_layout_get(self, bid):
+        conn = db()
+        try:
+            b = get_book(conn, bid, self.uid)
+            if not b:
+                return self.send_404("书籍不存在")
+            r = conn.execute("SELECT json FROM book_layouts WHERE user_id=? AND book_id=?",
+                              (self.uid, bid)).fetchone()
+            layout = None
+            if r and r["json"]:
+                try:
+                    layout = json.loads(r["json"])
+                except Exception:
+                    layout = None
+            return self.send_json({"layout": layout})
+        finally:
+            conn.close()
+
+    def api_book_layout_save(self, bid, body):
+        conn = db()
+        try:
+            b = get_book(conn, bid, self.uid)
+            if not b:
+                return self.send_404("书籍不存在")
+            raw = body.get("layout", body)
+            clean, err = clean_book_layout(raw)
+            if err:
+                return self.send_json({"code": "SH-VALIDATION-003", "error": err}, 400)
+            with DB_WRITE_LOCK:
+                conn.execute(
+                    "INSERT OR REPLACE INTO book_layouts (user_id, book_id, json, updated) VALUES (?,?,?,?)",
+                    (self.uid, bid, json.dumps(clean, ensure_ascii=False), time.time()))
+                conn.commit()
+            return self.send_json({"layout": clean})
+        finally:
+            conn.close()
+
+    def api_book_layout_delete(self, bid):
+        conn = db()
+        try:
+            b = get_book(conn, bid, self.uid)
+            if not b:
+                return self.send_404("书籍不存在")
+            with DB_WRITE_LOCK:
+                conn.execute("DELETE FROM book_layouts WHERE user_id=? AND book_id=?", (self.uid, bid))
+                conn.commit()
+            return self.send_json({"layout": None})
+        finally:
+            conn.close()
+
+    # ---------- EPUB 阅读内链解析（供前端 B 消费，严格按契约） ----------
+    def api_book_resolve_link(self, bid, qs):
+        conn = db()
+        try:
+            b = get_book(conn, bid, self.uid)
+            if not b:
+                return self.send_404("书籍不存在")
+            href = (qs.get("href", [""])[0] if qs else "") or ""
+            frm = (qs.get("from", ["0"])[0] if qs else "0") or "0"
+            if b["ext"] != "epub":
+                return self.send_json({"kind": "missing"})
+            full = os.path.join(LIB_DIR, b["relpath"])
+            try:
+                eb = EpubBook(full)
+                try:
+                    res = eb.resolve_link(frm, href)
+                finally:
+                    eb.close()
+            except Exception as e:
+                log("resolve-link failed: %s" % type(e).__name__)
+                return self.send_json({"kind": "missing"})
+            return self.send_json(res)
+        finally:
+            conn.close()
 
     def api_book_offline(self, bid, fmt, qs):
         """生成「缓存到手机」的离线包：html=自包含单文件（安卓主力），epub=标准电子书（苹果/跨平台兜底）。"""
@@ -6208,21 +6792,47 @@ class Handler(BaseHTTPRequestHandler):
             if not b:
                 return self.send_json({"code": "SH-OFFLINE-003", "error": "星流书阁里没有这本书（可能被移动或删除了）"}, 404)
             bfp = str(b.get("fp") or "")
-            # 指纹比对：记录带了指纹但与本机不一致 → 拒绝（书已被替换）；旧客户端不带指纹时按历史兼容放行
+            # 指纹比对：记录带了指纹但与本机不一致 → 拒绝（书已被替换）
             if bfp and fp and fp != bfp:
                 return self.send_json({"code": "SH-BOOK-006", "error": "这本书在电脑上已经变过了"}, 409)
             now = time.time()
             st = state_get(conn, self.uid, bid)
+            has_existing_state = bool(float(st.get("last_read") or 0) > 0
+                                      or float(st.get("pct") or 0) > 0
+                                      or int(st.get("cur") or 0) > 0)
+            existing_marks = conn.execute(
+                "SELECT COUNT(*) AS c FROM bookmarks WHERE book_id=? AND user_id=?",
+                (bid, self.uid)).fetchone()["c"]
+            existing_notes = conn.execute(
+                "SELECT COUNT(*) AS c FROM annotations WHERE book_id=? AND user_id=?",
+                (bid, self.uid)).fetchone()["c"]
+            # 缺指纹保守校验：旧客户端不带 fingerprint 时，若本机已有进度/书签/批注，拒绝覆盖，避免串书回写
+            if not fp and bfp and (has_existing_state or existing_marks or existing_notes):
+                return self.send_json({"code": "SH-BOOK-009",
+                                       "error": "这份记录缺少书籍校验信息，且电脑上已有阅读记录，没有覆盖",
+                                       "current": self._progress_current(st)}, 409)
             rec_ts = _safe_float(body.get("last_read", body.get("ts", body.get("timestamp"))), 0.0, 0.0, 4_000_000_000.0)
-            # 时间戳乐观比对：记录比本机旧（或同一时刻进度更低）不静默覆盖，返回冲突与当前进度
-            newer = False
-            if rec_ts > 0 and st.get("last_read"):
-                if rec_ts < float(st["last_read"]) or (abs(rec_ts - float(st["last_read"])) < 1e-6 and pct <= float(st.get("pct") or 0)):
-                    newer = True
-            if newer:
+            stale = False
+            stale_parts = []
+            if rec_ts > 0:
+                # 带时间戳：记录比本机旧（或同一时刻进度更低）不静默覆盖，返回冲突与当前进度
+                if st.get("last_read") and (rec_ts < float(st["last_read"])
+                                            or (abs(rec_ts - float(st["last_read"])) < 1e-6 and pct <= float(st.get("pct") or 0))):
+                    stale = True
+                    stale_parts.append("progress")
+            elif has_existing_state:
+                # 缺时间戳：无法证明更新；若位置上比本机更旧/更低（章号更小，或同章进度更低）则拒绝回退
+                old_ch = int(st.get("cur") or 0)
+                old_pct = float(st.get("pct") or 0)
+                if chapter < old_ch or (chapter == old_ch and pct < old_pct - 1e-6):
+                    stale = True
+                    stale_parts.append("progress")
+            if marks:
+                stale_parts.append("bookmarks")
+            if stale:
                 return self.send_json({"code": "SH-PROG-004", "error": "这份阅读记录比电脑上的进度更旧，没有覆盖",
                                        "current": self._progress_current(st),
-                                       "stale": ["progress"] + (["bookmarks"] if marks else [])}, 409)
+                                       "stale": stale_parts}, 409)
             status = st.get("status") or "unread"
             if status == "unread" and (pct > 0.2 or chapter > 0):
                 status = "reading"
@@ -6291,6 +6901,7 @@ class Handler(BaseHTTPRequestHandler):
                 status = "done"
             now = time.time()
 
+            box = {}
             def write(c):
                 state_update(c, self.uid, bid, cur=chapter, pct=round(pct, 2), last_read=now, status=status)
                 state_bump_rev(c, self.uid, bid)
@@ -6300,12 +6911,13 @@ class Handler(BaseHTTPRequestHandler):
                     c.execute("INSERT INTO reading_log (user_id, book_id, ts, seconds, chars) VALUES (?,?,?,?,?)",
                               (self.uid, bid, now, seconds, round(chars, 1)))
                     c.execute("DELETE FROM reading_log WHERE id NOT IN (SELECT id FROM reading_log ORDER BY id DESC LIMIT 20000)")
+                _st = state_get(c, self.uid, bid)
+                box["rev"] = int(_st.get("rev") or 0)
 
             with DB_WRITE_LOCK:
                 db_write_retry(write)
-            st = state_get(conn, self.uid, bid)
             return self.send_json({"ok": True, "status": status, "pct": round(pct, 2),
-                                   "last_read": now, "rev": int(st.get("rev") or 0)})
+                                   "last_read": now, "rev": box.get("rev", 0)})
         except sqlite3.Error as e:
             conn.discard()
             if _is_db_ioerr(e):
@@ -6381,16 +6993,17 @@ class Handler(BaseHTTPRequestHandler):
             if not _db_execute_retry(conn, "SELECT 1 FROM books WHERE id=? AND COALESCE(missing,0)=0", (bid,)).fetchone():
                 return self.send_404("书籍不存在")
 
+            box = {}
             def write(c):
                 c.execute("INSERT INTO bookmarks (user_id, book_id, chapter, pct, snippet, note, created) VALUES (?,?,?,?,?,?,?)",
                           (self.uid, bid, chapter, pct, snippet, note, time.time()))
+                box["bms"] = [dict(r) for r in c.execute(
+                    "SELECT id, chapter, pct, snippet, note, created FROM bookmarks WHERE book_id=? AND user_id=? ORDER BY created DESC",
+                    (bid, self.uid))]
 
             with DB_WRITE_LOCK:
                 db_write_retry(write)
-            bms = [dict(r) for r in conn.execute(
-                "SELECT id, chapter, pct, snippet, note, created FROM bookmarks WHERE book_id=? AND user_id=? ORDER BY created DESC",
-                (bid, self.uid))]
-            return self.send_json({"ok": True, "bookmarks": bms})
+            return self.send_json({"ok": True, "bookmarks": box.get("bms", [])})
         except sqlite3.Error as e:
             conn.discard()
             if _is_db_ioerr(e):
@@ -6862,17 +7475,28 @@ class Handler(BaseHTTPRequestHandler):
 
     # ---------- 设置中心 prefs ----------
     def api_get_prefs(self):
-        return self.send_json({"prefs": _prefs_load()})
+        conn = db()
+        try:
+            prefs = _prefs_load_db(conn, self.uid)
+        finally:
+            conn.close()
+        return self.send_json({"prefs": prefs})
 
     def api_set_prefs(self, body):
         patch = body.get("patch") if isinstance(body.get("patch"), dict) else body
         clean, errors = _validate_prefs(patch, partial=True)
         if errors:
             return self.send_json({"code": "SH-VALIDATION-003", "error": "；".join(errors)}, 400)
-        prefs = _prefs_load()
-        for g, vals in clean.items():
-            prefs[g].update(vals)
-        _prefs_save(prefs)
+        conn = db()
+        try:
+            prefs = _prefs_load_db(conn, self.uid)
+            for g, vals in clean.items():
+                prefs[g].update(vals)
+            with DB_WRITE_LOCK:
+                _prefs_save_db(conn, self.uid, prefs)
+                conn.commit()
+        finally:
+            conn.close()
         return self.send_json({"ok": True, "prefs": prefs})
 
     def api_reset_prefs(self, body):
@@ -6881,18 +7505,28 @@ class Handler(BaseHTTPRequestHandler):
             body = {}
         group = body.get("group")
         scope = body.get("scope")
-        if scope == "all" or not group:
-            prefs = defaults
-        elif group in PREFS_SCHEMA:
-            prefs = _prefs_load()
-            prefs[group] = defaults[group]
-        else:
-            return self.send_json({"code": "SH-VALIDATION-003", "error": "未知设置组"}, 400)
-        _prefs_save(prefs)
+        conn = db()
+        try:
+            if scope == "all" or not group:
+                prefs = defaults
+            elif group in PREFS_SCHEMA:
+                prefs = _prefs_load_db(conn, self.uid)
+                prefs[group] = defaults[group]
+            else:
+                return self.send_json({"code": "SH-VALIDATION-003", "error": "未知设置组"}, 400)
+            with DB_WRITE_LOCK:
+                _prefs_save_db(conn, self.uid, prefs)
+                conn.commit()
+        finally:
+            conn.close()
         return self.send_json({"ok": True, "prefs": prefs})
 
     def api_export_prefs(self):
-        prefs = _prefs_load()
+        conn = db()
+        try:
+            prefs = _prefs_load_db(conn, self.uid)
+        finally:
+            conn.close()
         # 仅导出非敏感开关项；令牌/密码/绝对路径一律不进响应
         settings = {
             "fulltext": bool(CFG.get("fulltext", True)),
@@ -6914,7 +7548,13 @@ class Handler(BaseHTTPRequestHandler):
         clean, errors = _validate_prefs(incoming, partial=False)
         if errors:
             return self.send_json({"code": "SH-VALIDATION-003", "error": "；".join(errors)}, 400)
-        _prefs_save(clean)
+        conn = db()
+        try:
+            with DB_WRITE_LOCK:
+                _prefs_save_db(conn, self.uid, clean)
+                conn.commit()
+        finally:
+            conn.close()
         return self.send_json({"ok": True, "prefs": clean})
 
     def api_reading_stats(self):
@@ -7245,15 +7885,15 @@ class Handler(BaseHTTPRequestHandler):
             aid = _safe_int(aid_raw, 0, 1, 9223372036854775807)
             if aid <= 0:
                 return self.send_json({"error": "批注 ID 无效"}, 400)
-        conn = db()
         try:
-            b = get_book(conn, bid, self.uid)
-            if not b:
-                return self.send_404("书籍不存在")
             now = time.time()
             box = {"aid": aid}
 
             def write(c):
+                # 读写都放在可重试事务内：FUSE 盘并发时初始 SELECT 也可能瞬时 SHORT_READ，
+                # 在外层直接 503 会让用户丢一条批注；整段重试后成功即返回 200。
+                if not get_book(c, bid, self.uid):
+                    raise _NotFound("书籍不存在")
                 if box["aid"]:
                     cur = _db_execute_retry(c, "UPDATE annotations SET chapter=?, chapter_title=?, anchor=?, anchor_end=?, quote=?, prefix=?, suffix=?, meta=?, note=?, color=?, pct=?, updated=? "
                                  "WHERE id=? AND user_id=? AND book_id=?",
@@ -7265,23 +7905,21 @@ class Handler(BaseHTTPRequestHandler):
                                        "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
                                        (self.uid, bid, chapter, chapter_title, anchor, anchor_end, quote, prefix, suffix, meta, note, color, pct, now, now))
                     box["aid"] = cur.lastrowid
+                row = c.execute("SELECT * FROM annotations WHERE id=? AND user_id=?", (box["aid"], self.uid)).fetchone()
+                box["row"] = dict(row) if row else None
 
             with DB_WRITE_LOCK:
                 db_write_retry(write)
             aid = box["aid"]
-            r = conn.execute("SELECT * FROM annotations WHERE id=? AND user_id=?", (aid, self.uid)).fetchone()
-            return self.send_json({"ok": True, "annotation": dict(r) if r else None})
+            return self.send_json({"ok": True, "annotation": box.get("row")})
         except _NotFound as nf:
             return self.send_404(str(nf))
         except sqlite3.Error as e:
-            conn.discard()
             if _is_db_ioerr(e):
                 _fallback_to_delete()
-                log("SH-IO-004 annotation db ioerr: %s %s" % (type(e).__name__, SAFE.strip_abs_paths(str(e))))
+                log("SH-IO-004 annotation db ioerr: %s code=%s %s" % (type(e).__name__, getattr(e, "sqlite_errorcode", None), SAFE.strip_abs_paths(str(e))))
                 return self.send_json({"code": "SH-IO-004", "error": "存储盘暂时读写不稳定，这次保存没有成功"}, 503)
             raise
-        finally:
-            conn.close()
 
     def api_annotations_delete(self, body):
         aid = _safe_int(body.get("id"), 0, 1, 9223372036854775807)
@@ -8432,13 +9070,13 @@ class Handler(BaseHTTPRequestHandler):
             return self.send_json({"error": "只有 TXT 支持自定义分章规则"}, 400)
         full = os.path.join(LIB_DIR, *b["relpath"].split("/"))
         regex = str(body.get("regex") or "").strip()
-        if len(regex) > 1200:
-            return self.send_json({"error": "正则表达式太长"}, 400)
+        if len(regex) > _RULE_REGEX_MAX_LEN:
+            return self.send_json({"code": "SH-RULE-001", "error": "正则表达式太长（≤%d 字符）" % _RULE_REGEX_MAX_LEN}, 400)
         if regex:
             try:
-                OPS.compile_chapter_re(regex)
+                validate_rule_regex(regex)
             except ValueError as e:
-                return self.send_json({"error": str(e)}, 400)
+                return self.send_json({"code": "SH-RULE-001", "error": str(e)}, 400)
         try:
             text, chapters, enc = txt_analyze(full, pattern=regex or None)
         except Exception as e:
@@ -9029,8 +9667,8 @@ class Handler(BaseHTTPRequestHandler):
         except ValueError as e:
             return self.send_json({"error": "备份失败：%s" % e, "code": "SH-VALIDATION-003"}, 400)
         except Exception as e:
-            log("SH-IO-003 backup create failed: %s" % type(e).__name__)
-            return self.send_json({"error": "备份失败，请检查磁盘空间或文件权限后重试", "code": "SH-IO-003"}, 500)
+            log("SH-BACKUP-001 backup create failed: %s %s" % (type(e).__name__, SAFE.strip_abs_paths(str(e))))
+            return self.send_json({"code": "SH-BACKUP-001", "error": "备份没有创建成功，请检查磁盘空间或目录权限后重试"}, 500)
 
     def api_backups_list(self):
         out = {"full": [], "db": []}
@@ -9088,38 +9726,36 @@ class Handler(BaseHTTPRequestHandler):
         check = validate_full_backup(src)
         if not check.get("ok"):
             return self.send_json({"error": "恢复前校验未通过：" + (check.get("error") or "备份不可用"), "check": check}, 400)
+        # 覆盖前先把当前 DB + 封面 + 配置 + 密码字典打成恢复前快照，失败/中断可自动回滚
+        snapshot_name = ""
+        snapshot_path = ""
         try:
-            with zipfile.ZipFile(src) as z:
-                names = z.namelist()
-                if "data/library.db" not in names:
-                    return self.send_json({"error": "备份包缺少数据库文件"}, 400)
-                backup_db()
-                for ext in ("-wal", "-shm"):
-                    try:
-                        if os.path.exists(DB_PATH + ext):
-                            os.remove(DB_PATH + ext)
-                    except OSError:
-                        pass
-                with open(DB_PATH, "wb") as f:
-                    f.write(z.read("data/library.db"))
-                for fx in (FTS_DB_PATH, FTS_DB_PATH + "-wal", FTS_DB_PATH + "-shm"):
-                    try:
-                        if os.path.exists(fx):
-                            os.remove(fx)
-                    except OSError:
-                        pass
-                for nm in names:
-                    if nm.startswith("data/covers/") and nm.lower().endswith((".jpg", ".jpeg", ".png", ".gif", ".webp", ".bmp")) and ".." not in nm:
-                        with open(os.path.join(COVERS_DIR, os.path.basename(nm)), "wb") as f:
-                            f.write(z.read(nm))
-                if "data/password_dict.txt" in names:
-                    with open(PASSWORD_DICT_PATH, "wb") as f:
-                        f.write(z.read("data/password_dict.txt"))
-            init_db()
-            log("restored backup %s by user %s" % (name, self.uid))
-            return self.send_json({"ok": True, "message": "已从备份恢复，请刷新页面"})
+            snapshot_name, snapshot_path, _ = create_full_backup(prefix="pre-restore", uid=self.uid, note="恢复前自动快照")
+            _prune_pre_restore_snapshots()
         except Exception as e:
-            return self.send_json({"error": "恢复失败：%s" % e}, 500)
+            log("SH-BACKUP-001 pre-restore snapshot failed: %s %s" % (type(e).__name__, SAFE.strip_abs_paths(str(e))))
+            return self.send_json({"code": "SH-BACKUP-001", "error": "恢复前自动快照失败，未改动当前书库；请检查磁盘空间后重试"}, 500)
+        try:
+            # QA 故障注入钩子：置 SHUGE_FAULT_RESTORE_FAIL=1 模拟恢复中途失败，验证自动回滚（不降低生产安全）
+            if os.environ.get("SHUGE_FAULT_RESTORE_FAIL") == "1":
+                raise RuntimeError("injected restore failure for rollback test")
+            backup_db()
+            with zipfile.ZipFile(src) as z:
+                _swap_db_from_zip(z)
+            _fallback_to_delete()
+            init_db()
+            log("restored backup %s by user %s (snapshot %s)" % (name, self.uid, snapshot_name))
+            return self.send_json({"ok": True, "message": "已从备份恢复，请刷新页面", "snapshot": snapshot_name})
+        except Exception as e:
+            log("SH-BACKUP-002 restore failed, rolling back to snapshot %s: %s %s"
+                % (snapshot_name, type(e).__name__, SAFE.strip_abs_paths(str(e))))
+            try:
+                _restore_snapshot(snapshot_path)
+                log("rolled back to pre-restore snapshot %s" % snapshot_name)
+            except Exception as re_e:
+                log("SH-BACKUP-002 rollback failed: %s %s" % (type(re_e).__name__, SAFE.strip_abs_paths(str(re_e))))
+                return self.send_json({"code": "SH-BACKUP-002", "error": "恢复失败，且自动回滚未成功，请查看日志", "snapshot": snapshot_name}, 500)
+            return self.send_json({"code": "SH-BACKUP-002", "error": "恢复中途出了问题，已经还原到恢复前的状态", "snapshot": snapshot_name}, 500)
 
     def api_rules_get(self):
         pd = []
@@ -9137,6 +9773,8 @@ class Handler(BaseHTTPRequestHandler):
             return self.send_json({"error": "规则包格式无效"}, 400)
         try:
             name = save_rule_pack(pack)
+        except ValueError as e:
+            return self.send_json({"code": "SH-RULE-001", "error": str(e)}, 400)
         except Exception as e:
             return self.send_json({"error": str(e)}, 400)
         return self.send_json({"ok": True, "id": name, "packs": load_rule_packs()})
@@ -10123,6 +10761,21 @@ class Handler(BaseHTTPRequestHandler):
         return self.send_json({"code": "SH-SYSTEM-002", "error": "这个操作星流书阁不支持"}, 405)
 
     def do_DELETE(self):
+        self._rid = ERR.new_rid()
+        u = urllib.parse.urlparse(self.path)
+        path = u.path
+        if not self._host_ok():
+            return self.send_json({"error": "forbidden"}, 403)
+        if not self._lan_guard():
+            return
+        self._init_auth()
+        if not self._need_auth():
+            return
+        if self.role == "guest":
+            return self.send_json({"error": "访客账号只能阅读，不能修改"}, 403)
+        m = re.match(r"^/api/book/([0-9a-f]{6,16})/layout$", path)
+        if m:
+            return self.api_book_layout_delete(m.group(1))
         return self._method_not_allowed()
 
     def do_TRACE(self):
@@ -10558,14 +11211,14 @@ def main():
     if explicit:
         # 用户显式指定 --port：不做 +1…+19 静默漂移，被占用即明确报错
         try:
-            server = ThreadingHTTPServer((bind_host, port), Handler)
+            server = _ShugeHTTPServer((bind_host, port), Handler)
             server.daemon_threads = True
         except OSError as e:
             last_err = e
     else:
         for p in range(port, port + 20):
             try:
-                server = ThreadingHTTPServer((bind_host, p), Handler)
+                server = _ShugeHTTPServer((bind_host, p), Handler)
                 server.daemon_threads = True
                 port = p
                 break

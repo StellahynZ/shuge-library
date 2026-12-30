@@ -93,10 +93,17 @@ items = books.get("items") or books.get("books") or []
 ok("存在可写书籍", len(items) > 0)
 bid = items[0]["id"] if items else ""
 
+def api_annot_count(book_id):
+    """经服务端 API 统计批注数：FUSE/网络盘上其它进程直接读 SQLite 文件可能看到旧页缓存，
+    不代表服务端未落库；持久化正确性以应用自身读取为准（v35 另做 integrity_check 验证）。"""
+    code, raw, _ = req("GET", "/api/book/%s/annotations" % book_id)
+    if code != 200:
+        return -1
+    d = jbody(raw)
+    return len(d.get("items", []))
+
 if bid:
-    con = sqlite3.connect(DB_PATH)
-    base = con.execute("SELECT COUNT(*) FROM annotations WHERE book_id=?", (bid,)).fetchone()[0]
-    con.close()
+    base = api_annot_count(bid)
 
     N_THREADS, N_PER = 20, 10
     errors = []
@@ -117,9 +124,7 @@ if bid:
     for th in threads:
         th.join(timeout=60)
     ok("并发写无错误响应", not errors, errors[:3])
-    con = sqlite3.connect(DB_PATH)
-    after = con.execute("SELECT COUNT(*) FROM annotations WHERE book_id=?", (bid,)).fetchone()[0]
-    con.close()
+    after = api_annot_count(bid)
     ok("20 线程×10 批注全部落库", after - base == N_THREADS * N_PER, "base=%d after=%d" % (base, after))
 
 # ================= 3. B. 红队 P2 根修 =================
@@ -162,7 +167,8 @@ if bid:
                        {"shuge_offline_sync": 1, "book_id": bid, "fingerprint": "",
                         "chapter": 1, "pct": 5.0, "bookmarks": []})
     d = jbody(raw)
-    ok("旧客户端缺指纹按兼容放行（不 409）", code != 409, (code, d.get("code")))
+    # v2.5.3 安全语义收紧：旧客户端缺指纹且本机已有批注/进度时，保守拒绝覆盖（SH-BOOK-009 409）
+    ok("缺指纹且本机已有记录 → 保守拒绝 SH-BOOK-009", code == 409 and d.get("code") == "SH-BOOK-009", (code, d.get("code")))
 
 # 3.6 PDF 魔数冒充：结构校验拒绝
 fake = os.path.join(tempfile.gettempdir(), "fake_magic.pdf")
@@ -181,7 +187,8 @@ ok("Windows 路径脱敏", "Users" not in san_win, san_win)
 src = open(os.path.join(ROOT, "server.py"), encoding="utf-8", errors="ignore").read()
 resolver_block = src[src.index("def resolver(src)"):src.index("def resolver(src)") + 900]
 ok("resolver 先把 \\ 归一为 /", 'replace("\\\\", "/")' in resolver_block)
-ok("resolver 非 data: 协议一律置空", 're.match(r"^[a-zA-Z]' in resolver_block)
+blocked_block = src[src.index("def _is_blocked_resource"):src.index("def _is_blocked_resource") + 900]
+ok("非 data: 协议一律拦截（共享守卫）", "_URL_SCHEME_RE" in blocked_block and "data:" in blocked_block)
 opf_block = src[src.index("def _load(self):"):src.index("def _load(self):") + 1200]
 ok("OPF 安全解析异常即判 broken（不回退正则）", "_parse_regex" not in opf_block)
 # _parse_regex 只允许作为定义存在，不再被调用
