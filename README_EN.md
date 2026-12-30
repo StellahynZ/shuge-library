@@ -1,6 +1,6 @@
-# Xingliu Shuge · Local Novel Library (English Quick Start, V2.5.20261230.7)
+# Xingliu Shuge · Local Novel Library (English Quick Start, V2.5.20261230.8)
 
-> Version scheme: `Major.Minor.YYYYMMDD.Patch` — current build `V2.5.20261230.7` (rebranded as 星流书阁 / Xingliu Shuge; see `CHANGELOG.md`).
+> Version scheme: `Major.Minor.YYYYMMDD.Patch` — current build `V2.5.20261230.8` (rebranded as 星流书阁 / Xingliu Shuge; see `CHANGELOG.md`).
 
 Xingliu Shuge is a local-first, fully offline personal ebook library for Chinese web novels / EPUBs / PDFs / comics.
 It runs offline on Windows (bundled Python) or Linux/macOS/Docker, with no telemetry and no external network requests.
@@ -22,7 +22,7 @@ Xingliu Shuge is a library manager only and does not provide any book source. Pl
 4. Books are indexed automatically; open `http://127.0.0.1:8765/`.
 5. Optional: run `安装文件关联.bat` (or tray menu → register file associations) to open `.epub/.txt/.pdf/.mobi/.azw3/...` with Xingliu Shuge on double-click (HKCU only, no admin). `卸载文件关联.bat` removes it.
 
-## V2.5.20261230.7 highlights
+## V2.5.20261230.8 highlights
 
 | Shelf home | Reader (TXT) |
 |---|---|
@@ -31,6 +31,13 @@ Xingliu Shuge is a library manager only and does not provide any book source. Pl
 | Reader settings (per-book layout / TXT encoding) | EPUB footnote/endnote overlay |
 |---|---|
 | ![Reader settings](docs/screenshots/03-reader-settings-encoding.png) | ![EPUB footnote overlay](docs/screenshots/04-epub-footnote.png) |
+
+- **Calibre read-only import (admin, Curate → Calibre Import)**: point to a local Calibre library folder containing `metadata.db`; preview new/duplicate/invalid items, import, and undo the batch. The source Calibre folder is opened read-only (`mode=ro` + `query_only`) and is never modified, moved or written to; the Calibre application itself is not required. Imports one preferred format per book (EPUB > AZW3 > MOBI > PDF > TXT, etc.), available metadata (author, series + index, tags, description, publisher, pubdate) and covers. Limits: 500 books / 2GB per batch, 600MB per file, 20MB cover (magic-number checked); path traversal and out-of-library symlinks are rejected; duplicate detection by content fingerprint and normalized title+author; no network access.
+- **Encrypted MOBI/AZW3 detection**: Palm-header-encrypted MOBI/AZW3 files are marked `broken` + `drm` at ingest and return `SH-BOOK-004` on read paths (DRM-protected, never cracked) instead of being misreported as corrupt; unencrypted MOBI still parses.
+- **Reliability deep tests**: restore interrupted by `kill -9` at three timings, `RLIMIT_FSIZE`/read-only disk-full simulation, KOSync 10-requests/10-minute rate limit, long-transaction `SQLITE_BUSY` write retries, and legacy global prefs migration all pass; new `scripts/regression_v36.py` (170/0).
+- **Performance baseline**: new `scripts/perf_bench_library.py` and `docs/16-large-library-benchmark.md` with a 1k synthetic library baseline (bootstrap/list/search/open/chapter/memory and concurrency); 5k/10k were explicitly skipped by user decision; no scope expansion beyond measurements.
+- **Regression**: `regression_v37.py` (Calibre, 105/0), full v26–v35, `audit_no_outbound.py`, and red-team R3 all pass. Version unified at `V2.5.20261230.8`, desktop shell `2.5.0.8`, service-worker cache `shell-6`.
+- **Signing status unchanged**: current packages and `星流书阁.exe` remain unsigned; the first SignPath application was not approved on 2026-12-30 and no signed package is offered for now; configuration is kept for future use.
 
 - **Branding icon**: light-purple theme with the mascot girl 「星流礼赞」 ("Xingliu Lizan", lit. Xingliu's Blessing) reading a book, and a small 「星流小印」 ("Xingliu seal") book-stamp in the top-left corner. The 192/512/maskable icons and `desktop/shuge.ico` were replaced; the Service Worker cache is now `shell-5`.
 - **Security hardening**: protocol-relative / dangerous URLs are blocked by the resolver; stale or fingerprint-less sync records are conservatively rejected (SH-PROG-004 / SH-BOOK-009); rule-pack regexes are ReDoS-checked before saving (SH-RULE-001); encrypted EPUB (`encryption.xml`) and PDF (`/Encrypt`) files are marked broken and are **not** decrypted; preferences are isolated per account; SQLite cold-start write locks / `mmap=0` / IOERR retries were reinforced.

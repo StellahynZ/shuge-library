@@ -60,7 +60,7 @@ except Exception:
     pass
 
 APP = "shuge"
-VERSION = "V2.5.20261230.7"
+VERSION = "V2.5.20261230.8"
 BASE = os.path.dirname(os.path.abspath(__file__))
 
 
@@ -127,6 +127,22 @@ COMIC_EXTS = set(FORMATS.COMIC_EXTS)
 FTS_EXTS = ("epub",) + tuple(sorted(FORMATS.TEXT_EXTS))
 # 目录名黑名单：扫描 / 列表时忽略（回收站 / 内部目录由专门逻辑处理）
 HIDDEN_LIB_DIRS = {EXTRACTED_DIRNAME, QUARANTINE_DIRNAME, UPLOAD_DIRNAME, CONVERT_DIRNAME, "_已合并", "_已拆分"}
+
+# ---------- Calibre 只读导入 / 迁移（纯本地、只读源库、可撤销） ----------
+CALIBRE_IMPORT_DIR = "_Calibre导入"
+CALIBRE_UNDO_PATH = os.path.join(DATA_DIR, "calibre_imports.json")
+CALIBRE_MAX_BOOKS = 500                # 单批最多导入书数
+CALIBRE_MAX_BATCH_BYTES = 2 * 1024 * 1024 * 1024   # 单批总字节上限
+CALIBRE_MAX_FILE_BYTES = 600 * 1024 * 1024         # 单文件上限
+CALIBRE_MAX_COVER_BYTES = 20 * 1024 * 1024         # 单封面上限
+CALIBRE_KEEP_BATCHES = 20              # 本地保留的可撤销批次数
+CALIBRE_FORMAT_RANK = {"epub": 0, "azw3": 1, "azw": 1, "mobi": 2, "pdf": 3, "txt": 4,
+                       "fb2": 5, "docx": 6, "rtf": 7, "html": 8, "htm": 8, "xhtml": 8, "umd": 9}
+# 封面魔数（用于拒绝 HTML/脚本伪装的图片）
+_COVER_MAGIC = ((b"\xff\xd8\xff", "jpg"), (b"\x89PNG\r\n\x1a\n", "png"),
+                (b"GIF87a", "gif"), (b"GIF89a", "gif"),
+                (b"RIFF", "webp"), (b"\x00\x00\x00", "bmp"))
+
 
 CSRF_LOCAL = secrets.token_urlsafe(24)
 FIRST_RUN_LOCK = threading.Lock()
@@ -2726,6 +2742,15 @@ def parse_book_item(bid, path, relpath, size, mtime):
                     meta["format_note"] = "；".join(res["warnings"])[:300]
                 if meta:
                     info["meta"] = json.dumps(meta, ensure_ascii=False)
+            except FORMATS.FormatError as e:
+                msg = str(e)
+                if "DRM" in msg or "加密" in msg:
+                    # 加密 MOBI/AZW3 与 EPUB/PDF 同口径：标 broken + drm，读路径返回 SH-BOOK-004，
+                    # 不能误报成“文件损坏”。
+                    drm = "mobi" if ext in ("mobi", "prc", "pdb", "azw", "azw3") else ext
+                    info["meta"] = json.dumps({"broken": True, "drm": drm, "format_error": msg[:300]}, ensure_ascii=False)
+                else:
+                    info["meta"] = json.dumps({"format_error": msg[:300]}, ensure_ascii=False)
             except Exception as e:
                 info["meta"] = json.dumps({"format_error": str(e)[:300]}, ensure_ascii=False)
         elif ext in COMIC_EXTS:
@@ -2943,7 +2968,335 @@ def start_scan_async(force=False):
 
 
 # --------------------------------------------------------------------------
-# 压缩包
+# Calibre 只读导入 / 迁移（只读源库、不联网、可撤销；详见 SECURITY 约定）
+# --------------------------------------------------------------------------
+_CALIBRE_TABLES = {"books", "authors", "series", "tags", "publishers", "comments", "data",
+                   "books_authors_link", "books_tags_link", "books_series_link",
+                   "books_publishers_link"}
+
+
+def _calibre_norm_text(s):
+    return re.sub(r"[\s\-_—·.．,，:：;；()（）\[\]【】《》<>「\"'!！?？]+", "", str(s or "")).lower()
+
+
+def _calibre_validate_root(raw):
+    """校验 Calibre 库目录：绝对路径、真实目录、metadata.db 存在且不指向库外。返回 (root, err_code)。"""
+    s = str(raw or "").strip().strip('"').strip("'")
+    if not s or len(s) > 4096:
+        return None, "SH-CALIBRE-001"
+    if not os.path.isabs(s):
+        return None, "SH-CALIBRE-001"
+    try:
+        root = os.path.realpath(os.path.abspath(os.path.expanduser(s)))
+    except Exception:
+        return None, "SH-CALIBRE-001"
+    if not os.path.isdir(root):
+        return None, "SH-CALIBRE-002"
+    db = os.path.join(root, "metadata.db")
+    if not os.path.isfile(db):
+        return None, "SH-CALIBRE-002"
+    try:
+        db_real = os.path.realpath(db)
+        if os.path.commonpath([root, db_real]) != root:
+            return None, "SH-CALIBRE-002"
+    except Exception:
+        return None, "SH-CALIBRE-002"
+    return root, None
+
+
+def _calibre_open_ro(db_path):
+    """只读打开 metadata.db：URI mode=ro + query_only，不写 journal/WAL/SHM，不改动源目录 mtime。"""
+    uri = "file:" + urllib.parse.quote(os.path.abspath(db_path)) + "?mode=ro"
+    conn = sqlite3.connect(uri, uri=True, timeout=10, check_same_thread=False)
+    conn.execute("PRAGMA query_only=ON")
+    conn.execute("PRAGMA temp_store=MEMORY")
+    return conn
+
+
+def _calibre_cols(conn, table):
+    try:
+        return {r[1] for r in conn.execute("PRAGMA table_info(" + table + ")").fetchall()}
+    except sqlite3.Error:
+        return set()
+
+
+def _calibre_select(conn, table, wanted):
+    """从固定 Calibre 表读取存在的列；表/列缺失时返回空列表。SQL 全部参数化，表名白名单。"""
+    if table not in _CALIBRE_TABLES:
+        return []
+    have = _calibre_cols(conn, table)
+    cols = [c for c in wanted if c in have]
+    if not cols:
+        return []
+    sql = "SELECT " + ", ".join(cols) + " FROM " + table
+    try:
+        return [dict(zip(cols, r)) for r in conn.execute(sql).fetchall()]
+    except sqlite3.Error:
+        return []
+
+
+def _calibre_join_map(link_rows, book_key, other_key, names):
+    """link 表 → {book_id: [name, ...]}。"""
+    out = {}
+    for l in link_rows:
+        bid = l.get(book_key)
+        oid = l.get(other_key)
+        if bid is None or oid is None:
+            continue
+        nm = names.get(oid)
+        if nm:
+            out.setdefault(bid, [])
+            if nm not in out[bid]:
+                out[bid].append(nm)
+    return out
+
+
+def _calibre_resolve_source(root, rel):
+    """把 Calibre 记录里的相对路径限制在 root 内；返回 (abs, err)。拒绝绝对路径/穿越/出库符号链接。"""
+    rel = str(rel or "").replace("\\", "/")
+    if not rel or rel.startswith("/") or ":/" in rel:
+        return None, "SH-CALIBRE-003"
+    parts = [p for p in rel.split("/") if p not in ("", ".")]
+    if any(p == ".." for p in parts):
+        return None, "SH-CALIBRE-003"
+    cand = os.path.join(root, *parts)
+    try:
+        real = os.path.realpath(cand)
+        if os.path.commonpath([root, real]) != root:
+            return None, "SH-CALIBRE-003"
+    except Exception:
+        return None, "SH-CALIBRE-003"
+    return real, None
+
+
+def _calibre_cover_ext(data):
+    """识别图片魔数；webp 额外校验 RIFF/WEBP 签名。返回扩展名或 None。"""
+    if not data:
+        return None
+    if data.startswith(b"\xff\xd8\xff"):
+        return "jpg"
+    if data.startswith(b"\x89PNG\r\n\x1a\n"):
+        return "png"
+    if data.startswith(b"GIF87a") or data.startswith(b"GIF89a"):
+        return "gif"
+    if data.startswith(b"BM"):
+        return "bmp"
+    if data[:4] == b"RIFF" and data[8:12] == b"WEBP":
+        return "webp"
+    return None
+
+
+def _calibre_best_format(data_rows):
+    """从同一本书的多个格式里挑一个最佳格式（epub > azw3 > mobi > pdf > txt …）。"""
+    def rank(r):
+        fmt = str((r.get("format") or "")).lower()
+        name = str(r.get("name") or "")
+        ext = file_ext(name) or fmt
+        if ext not in BOOK_EXTS:
+            return (99, 99)
+        return (CALIBRE_FORMAT_RANK.get(ext, 20), 0)
+    valid = [r for r in data_rows if file_ext(str(r.get("name") or "")) in BOOK_EXTS]
+    if not valid:
+        valid = list(data_rows)
+    return sorted(valid, key=rank)[0]
+
+
+def _calibre_read_plan(root, existing=None):
+    """只读解析 metadata.db，返回 (items, total_books, err)。existing: 书库现有 [{fp,title,author}]。
+    只做只读统计与查重，不复制、不写任何文件。"""
+    existing = existing or []
+    lib_fp = {e.get("fp") for e in existing if e.get("fp")}
+    lib_key = {}
+    for e in existing:
+        k = _calibre_norm_text(e.get("title")) + "|" + _calibre_norm_text(e.get("author"))
+        if k.strip("|"):
+            lib_key.setdefault(k, e)
+    batch_fp, batch_key = set(), set()
+
+    db_path = os.path.join(root, "metadata.db")
+    conn = _calibre_open_ro(db_path)
+    try:
+        books_rows = _calibre_select(conn, "books",
+                                     ["id", "title", "series_index", "timestamp", "pubdate", "author_sort"])
+        if not books_rows:
+            return [], 0, "SH-CALIBRE-002"
+        data_rows = _calibre_select(conn, "data", ["id", "book", "format", "name", "path", "uncompressed_size"])
+        authors = {r["id"]: r.get("name") or "" for r in _calibre_select(conn, "authors", ["id", "name"])}
+        series = {r["id"]: r.get("name") or "" for r in _calibre_select(conn, "series", ["id", "name"])}
+        tags = {r["id"]: r.get("name") or "" for r in _calibre_select(conn, "tags", ["id", "name"])}
+        pubs = {r["id"]: r.get("name") or "" for r in _calibre_select(conn, "publishers", ["id", "name"])}
+        comments = {r.get("book"): OPS.strip_tags(str(r.get("text") or ""))[:2000]
+                    for r in _calibre_select(conn, "comments", ["book", "text"])}
+        au_link = _calibre_join_map(_calibre_select(conn, "books_authors_link", ["book", "author"]), "book", "author", authors)
+        se_link = _calibre_join_map(_calibre_select(conn, "books_series_link", ["book", "series"]), "book", "series", series)
+        tag_link = _calibre_join_map(_calibre_select(conn, "books_tags_link", ["book", "tag"]), "book", "tag", tags)
+        pub_link = _calibre_join_map(_calibre_select(conn, "books_publishers_link", ["book", "publisher"]), "book", "publisher", pubs)
+
+        data_by_book = {}
+        for d in data_rows:
+            bid = d.get("book")
+            if bid is not None:
+                data_by_book.setdefault(bid, []).append(d)
+
+        items = []
+        cover_names = ("cover.jpg", "cover.jpeg", "cover.png", "cover.gif", "cover.webp")
+        for b in books_rows[:CALIBRE_MAX_BOOKS]:
+            bid = b.get("id")
+            title = str(b.get("title") or "").strip() or "未命名"
+            author = " / ".join(au_link.get(bid, []))
+            series_name = (se_link.get(bid, [""]) or [""])[0]
+            ctags = tag_link.get(bid, [])[:30]
+            publisher = (pub_link.get(bid, [""]) or [""])[0]
+            description = comments.get(bid, "")
+            pubdate = str(b.get("pubdate") or b.get("timestamp") or "").strip()
+            series_index = b.get("series_index")
+            d = _calibre_best_format(data_by_book.get(bid, []))
+            item = {
+                "calibre_id": bid, "title": title, "author": author, "series": series_name,
+                "series_index": series_index, "tags": ctags, "description": description,
+                "publisher": publisher, "pubdate": pubdate, "format": "", "size": 0,
+                "source_name": "", "source_rel": "", "abs": "", "abs_cover": "",
+                "action": "skip_invalid", "reason": "", "fp": "", "target_name": "", "cover_found": False,
+            }
+            if d is None:
+                item["reason"] = "Calibre 记录里没有可用的电子书文件"
+                items.append(item)
+                continue
+            fmt = str(d.get("format") or "").lower()
+            src_name = str(d.get("name") or "").strip()
+            ext = file_ext(src_name) or fmt
+            item["format"] = ext
+            if ext not in BOOK_EXTS:
+                item["reason"] = "不支持的格式：%s" % (ext or "未知")
+                items.append(item)
+                continue
+            sub = str(d.get("path") or "").strip()
+            rel = posixpath.join(sub, src_name) if sub else src_name
+            item["source_rel"] = rel
+            abs_path, err = _calibre_resolve_source(root, rel)
+            if err:
+                item["reason"] = "文件路径不安全（穿越或指向库外），已跳过"
+                items.append(item)
+                continue
+            if not os.path.isfile(abs_path):
+                item["reason"] = "源文件缺失"
+                items.append(item)
+                continue
+            try:
+                size = int(d.get("uncompressed_size") or 0) or os.path.getsize(abs_path)
+            except OSError:
+                size = 0
+            if size <= 0:
+                item["reason"] = "文件大小为 0，已跳过"
+                items.append(item)
+                continue
+            if size > CALIBRE_MAX_FILE_BYTES:
+                item["reason"] = "单文件超过 600MB 上限，已跳过"
+                items.append(item)
+                continue
+            fp = file_fingerprint(abs_path)
+            item["size"] = size
+            item["abs"] = abs_path
+            item["fp"] = fp
+            # 封面存在性（预览阶段只探测，不复制；魔数与大小在导入时再校验）
+            cover_abs = ""
+            book_dir = os.path.dirname(abs_path)
+            for cn in cover_names:
+                cp = os.path.join(book_dir, cn)
+                rc, cerr = _calibre_resolve_source(root, os.path.relpath(cp, root))
+                if cerr or not os.path.isfile(rc):
+                    continue
+                try:
+                    if os.path.getsize(rc) > CALIBRE_MAX_COVER_BYTES:
+                        continue
+                    with open(rc, "rb") as f:
+                        head = f.read(16)
+                    if _calibre_cover_ext(head):
+                        cover_abs = rc
+                        break
+                except OSError:
+                    continue
+            item["cover_found"] = bool(cover_abs)
+            item["abs_cover"] = cover_abs
+            # 目标文件名（安全字符，不含绝对路径）
+            stem = OPS.safe_filename_part(title, 90) or "未命名"
+            if author:
+                stem = stem + " - " + OPS.safe_filename_part(author, 50)
+            item["target_name"] = stem + "." + ext
+            # 双重查重：内容指纹 + 规范化标题+作者；覆盖书库现有与本批内
+            key = _calibre_norm_text(title) + "|" + _calibre_norm_text(author)
+            dup = ""
+            if fp and fp in lib_fp:
+                dup = "书库已有相同内容"
+            elif fp and fp in batch_fp:
+                dup = "本批内重复（相同内容）"
+            elif key.strip("|") and key in lib_key:
+                dup = "书库已有同名同作者"
+            elif key.strip("|") and key in batch_key:
+                dup = "本批内重复（同名同作者）"
+            if dup:
+                item["action"] = "skip_duplicate"
+                item["reason"] = dup
+            else:
+                item["action"] = "import"
+                if fp:
+                    batch_fp.add(fp)
+                if key.strip("|"):
+                    batch_key.add(key)
+            items.append(item)
+    finally:
+        conn.close()
+    return items, len(books_rows), None
+
+
+def _calibre_load_batches():
+    try:
+        if os.path.isfile(CALIBRE_UNDO_PATH):
+            with open(CALIBRE_UNDO_PATH, "r", encoding="utf-8") as f:
+                data = json.load(f)
+            if isinstance(data, list):
+                return data
+    except Exception:
+        pass
+    return []
+
+
+def _calibre_save_batches(batches):
+    batches = list(batches)[:CALIBRE_KEEP_BATCHES]
+    os.makedirs(os.path.dirname(CALIBRE_UNDO_PATH), exist_ok=True)
+    tmp = CALIBRE_UNDO_PATH + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as f:
+        json.dump(batches, f, ensure_ascii=False, indent=2)
+    os.replace(tmp, CALIBRE_UNDO_PATH)
+
+
+def _calibre_existing_books(conn):
+    """书库现有书目（用于查重）：fp + 标题/作者。"""
+    rows = conn.execute(
+        "SELECT id, fp, title, author, relpath FROM books WHERE COALESCE(missing,0)=0").fetchall()
+    return [{"id": r["id"], "fp": r["fp"] or "", "title": r["title"] or "",
+             "author": r["author"] or "", "relpath": r["relpath"]} for r in rows]
+
+
+def _calibre_public_item(it):
+    """返回给前端的条目：剥离本机绝对路径与内部字段。"""
+    return {
+        "calibre_id": it.get("calibre_id"), "title": it.get("title"), "author": it.get("author"),
+        "series": it.get("series"), "series_index": it.get("series_index"), "tags": it.get("tags"),
+        "description": it.get("description"), "publisher": it.get("publisher"),
+        "pubdate": it.get("pubdate"), "format": it.get("format"), "size": it.get("size"),
+        "action": it.get("action"), "reason": it.get("reason"), "target_name": it.get("target_name"),
+        "cover_found": bool(it.get("cover_found")),
+    }
+
+
+def _calibre_summary(items):
+    new = [i for i in items if i["action"] == "import"]
+    dup = [i for i in items if i["action"] == "skip_duplicate"]
+    invalid = [i for i in items if i["action"] == "skip_invalid"]
+    return {"total": len(items), "new": len(new), "dup": len(dup), "invalid": len(invalid),
+            "bytes": sum(i["size"] for i in new)}
+
 # --------------------------------------------------------------------------
 def _safe_name(s):
     s = re.sub(r'[\\/:*?"<>|\r\n]+', "_", s).strip(" .")
@@ -5425,6 +5778,8 @@ class Handler(BaseHTTPRequestHandler):
                     return
                 if path == "/api/books":
                     return self.api_books_list(qs)
+                if path == "/api/calibre/probe":
+                    return self.api_calibre_probe(qs)
                 if path == "/api/meta":
                     return self.send_json(self.build_meta())
                 if path == "/api/facets":
@@ -5782,6 +6137,12 @@ class Handler(BaseHTTPRequestHandler):
             if path == "/api/pipeline/undo":
                 if not self._need_admin(): return
                 return self.api_pipeline_undo(body)
+            if path == "/api/calibre/preview":
+                return self.api_calibre_preview(body)
+            if path == "/api/calibre/import":
+                return self.api_calibre_import(body)
+            if path == "/api/calibre/undo":
+                return self.api_calibre_undo(body)
             if path == "/api/share/create":
                 return self.api_share_create(body)
             if path == "/api/share/revoke":
@@ -8816,6 +9177,304 @@ class Handler(BaseHTTPRequestHandler):
                 pass
         return self.send_json({"ok": True, "job_id": jid, "moved": len(moved),
                                "message": "已撤销：%d 个入库文件已移入书库回收站（可恢复）" % len(moved)})
+
+    # ---------- Calibre 只读导入 / 迁移 ----------
+    def _calibre_admin_guard(self):
+        if not self._need_admin():
+            return False
+        if not self._client_is_this_machine():
+            self.send_json({"code": "SH-LAN-006", "error": "这个操作只能在星流书阁所在的电脑上做"}, 403)
+            return False
+        return True
+
+    def api_calibre_probe(self, qs):
+        if not self._calibre_admin_guard():
+            return
+        raw = qs.get("path", [""])[0] if qs else ""
+        root, err = _calibre_validate_root(raw)
+        if err:
+            ent = ERR.lookup(err) or ERR.lookup("SH-CALIBRE-002")
+            return self.send_json({"ok": False, "available": False, "code": err,
+                                   "message": ent["message"]}, ent["http"])
+        try:
+            items, total, perr = _calibre_read_plan(root, [])
+        except sqlite3.Error:
+            return self.send_json({"code": "SH-CALIBRE-002",
+                                   "error": "metadata.db 无法读取（可能损坏或不是 Calibre 书库）"}, 400)
+        if perr:
+            ent = ERR.lookup(perr) or ERR.lookup("SH-CALIBRE-002")
+            return self.send_json({"ok": False, "available": False, "code": perr,
+                                   "message": ent["message"]}, ent["http"])
+        summary = _calibre_summary(items)
+        return self.send_json({"ok": True, "available": True, "total": total,
+                               "readable": len(items), "importable": summary["new"],
+                               "message": "可读取到 Calibre 书库"})
+
+    def api_calibre_preview(self, body):
+        if not self._calibre_admin_guard():
+            return
+        if not lib_ready():
+            return self.send_json({"error": "请先在书库设置里选择书库文件夹"}, 400)
+        root, err = _calibre_validate_root(body.get("path"))
+        if err:
+            ent = ERR.lookup(err)
+            return self.send_json({"code": err, "error": ent["message"]}, ent["http"])
+        conn = db()
+        try:
+            existing = _calibre_existing_books(conn)
+        finally:
+            conn.close()
+        try:
+            items, total, perr = _calibre_read_plan(root, existing)
+        except sqlite3.Error:
+            return self.send_json({"code": "SH-CALIBRE-002",
+                                   "error": "metadata.db 无法读取（可能损坏或不是 Calibre 书库）"}, 400)
+        if perr:
+            ent = ERR.lookup(perr)
+            return self.send_json({"code": perr, "error": ent["message"]}, ent["http"])
+        return self.send_json({"ok": True, "summary": _calibre_summary(items),
+                               "items": [_calibre_public_item(i) for i in items[:CALIBRE_MAX_BOOKS]]})
+
+    def api_calibre_import(self, body):
+        if not self._calibre_admin_guard():
+            return
+        if not lib_ready():
+            return self.send_json({"error": "请先在书库设置里选择书库文件夹"}, 400)
+        root, err = _calibre_validate_root(body.get("path"))
+        if err:
+            ent = ERR.lookup(err)
+            return self.send_json({"code": err, "error": ent["message"]}, ent["http"])
+        raw_ids = body.get("ids") or body.get("tokens") or []
+        wanted = {str(x).strip() for x in raw_ids} if isinstance(raw_ids, list) else set()
+        wanted.discard("")
+
+        conn = db()
+        try:
+            existing = _calibre_existing_books(conn)
+        finally:
+            conn.close()
+        try:
+            items, _total, perr = _calibre_read_plan(root, existing)
+        except sqlite3.Error:
+            return self.send_json({"code": "SH-CALIBRE-002",
+                                   "error": "metadata.db 无法读取（可能损坏或不是 Calibre 书库）"}, 400)
+        if perr:
+            ent = ERR.lookup(perr)
+            return self.send_json({"code": perr, "error": ent["message"]}, ent["http"])
+
+        targets = [i for i in items if i["action"] == "import"]
+        if wanted:
+            targets = [i for i in targets if str(i["calibre_id"]) in wanted]
+        if len(targets) > CALIBRE_MAX_BOOKS:
+            return self.send_json({"code": "SH-CALIBRE-004",
+                                   "error": "一次最多导入 %d 本，请分批处理" % CALIBRE_MAX_BOOKS}, 413)
+        total_bytes = sum(i["size"] for i in targets)
+        if total_bytes > CALIBRE_MAX_BATCH_BYTES:
+            return self.send_json({"code": "SH-CALIBRE-004",
+                                   "error": "这批文件总量超过 2GB 上限，请分批处理"}, 413)
+        try:
+            free = shutil.disk_usage(LIB_DIR).free
+            if free < total_bytes + 64 * 1024 * 1024:
+                return self.send_json({"code": "SH-STORAGE-001", "error": "书库所在磁盘空间不足"}, 507)
+        except OSError:
+            pass
+
+        token = secrets.token_hex(8)
+        batch_dir = CALIBRE_IMPORT_DIR + "/" + token
+        batch_abs = os.path.join(LIB_DIR, *batch_dir.split("/"))
+
+        records = []
+        imported, skipped, errors = [], [], []
+        for it in items:
+            if it["action"] == "skip_duplicate":
+                skipped.append({"title": it["title"], "reason": it["reason"]})
+            elif it["action"] == "skip_invalid":
+                errors.append({"title": it["title"], "reason": it["reason"]})
+        if not targets:
+            return self.send_json({"ok": True, "token": None, "imported": [], "imported_count": 0,
+                                   "skipped": skipped, "errors": errors,
+                                   "message": "没有可导入的新书（重复 / 无效已跳过）"})
+        os.makedirs(batch_abs, exist_ok=True)
+        for it in targets:
+            dst_rel = ""
+            bid = ""
+            cover_name = ""
+            cover_data = b""
+            try:
+                src = it["abs"]
+                if not src or not os.path.isfile(src):
+                    raise IOError("源文件缺失")
+                name = it["target_name"]
+                stem, ext = os.path.splitext(name)
+                dst_rel = batch_dir + "/" + name
+                dst = os.path.join(LIB_DIR, *dst_rel.split("/"))
+                k = 2
+                while os.path.exists(dst):
+                    cand = "%s (%d)%s" % (stem, k, ext)
+                    dst_rel = batch_dir + "/" + cand
+                    dst = os.path.join(LIB_DIR, *dst_rel.split("/"))
+                    k += 1
+                shutil.copy2(src, dst)
+                bid = make_id(dst_rel)
+                st = os.stat(dst)
+                info = parse_book_item(bid, dst, dst_rel, st.st_size, st.st_mtime)
+                title = it["title"] or info["title"]
+                author = it["author"] or info["author"]
+                series = it["series"] or info["series"]
+                tags = [str(t).strip() for t in it["tags"] if str(t).strip()][:30]
+                meta = {"source": "calibre", "calibre_id": it["calibre_id"],
+                        "series_index": it["series_index"], "pubdate": it["pubdate"]}
+
+                has_cover = int(info.get("has_cover") or 0)
+                if it["abs_cover"] and os.path.isfile(it["abs_cover"]):
+                    cp = it["abs_cover"]
+                    try:
+                        if os.path.getsize(cp) <= CALIBRE_MAX_COVER_BYTES:
+                            with open(cp, "rb") as f:
+                                head = f.read(16)
+                            cext = _calibre_cover_ext(head)
+                            if cext:
+                                with open(cp, "rb") as f:
+                                    cover_data = f.read(CALIBRE_MAX_COVER_BYTES + 1)
+                                if len(cover_data) <= CALIBRE_MAX_COVER_BYTES:
+                                    cover_name = bid + "." + cext
+                    except OSError:
+                        cover_name = ""
+                if cover_name:
+                    with open(os.path.join(COVERS_DIR, cover_name), "wb") as f:
+                        f.write(cover_data)
+                    has_cover = 1
+
+                conn = db()
+                try:
+                    conn.execute(
+                        """INSERT INTO books (id, relpath, name, ext, kind, size, mtime, title, author, series,
+                           chapters, wc, has_cover, meta, added, missing, fp, description, publisher, language)
+                           VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,0,?,?,?,?)""",
+                        (bid, dst_rel, os.path.basename(dst_rel), info["ext"], info["kind"], st.st_size,
+                         st.st_mtime, title, author, series, info["chapters"], info["wc"], has_cover,
+                         json.dumps(meta, ensure_ascii=False), time.time(), info["fp"],
+                         it["description"] or info["description"], it["publisher"] or info["publisher"],
+                         info["language"]))
+                    conn.execute(
+                        "INSERT OR IGNORE INTO user_book_state (user_id, book_id, status, fav, tags) VALUES (?,?,?,?,?)",
+                        (self.uid, bid, "unread", 0, json.dumps(tags, ensure_ascii=False)))
+                    add_oplog(conn, self.uid, "calibre_import", "导入 Calibre：《%s》" % title)
+                    conn.commit()
+                finally:
+                    conn.close()
+                records.append({"bid": bid, "relpath": dst_rel, "cover": cover_name, "title": title})
+                imported.append({"title": title, "format": it["format"], "size": it["size"]})
+            except Exception as e:
+                log("calibre import item failed: %s" % e)
+                # 失败清理自己刚复制的临时文件与封面，不影响其他书
+                if dst_rel:
+                    p = os.path.join(LIB_DIR, *dst_rel.split("/"))
+                    try:
+                        if os.path.isfile(p):
+                            os.remove(p)
+                    except OSError:
+                        pass
+                if cover_name:
+                    cp = os.path.join(COVERS_DIR, cover_name)
+                    try:
+                        if os.path.isfile(cp):
+                            os.remove(cp)
+                    except OSError:
+                        pass
+                if bid:
+                    try:
+                        invalidate_cover(bid)
+                    except OSError:
+                        pass
+                errors.append({"title": it["title"], "reason": "单本导入失败，已跳过"})
+
+        if records:
+            batches = _calibre_load_batches()
+            batches.insert(0, {"token": token, "created": time.time(), "user_id": self.uid,
+                               "status": "imported", "batch_dir": batch_dir,
+                               "books": [{"bid": r["bid"], "relpath": r["relpath"], "cover": r["cover"]}
+                                         for r in records], "count": len(records)})
+            _calibre_save_batches(batches)
+            for r in records:
+                try:
+                    FTS.invalidate_book(r["bid"])
+                except Exception:
+                    pass
+        else:
+            shutil.rmtree(batch_abs, ignore_errors=True)
+        return self.send_json({"ok": True, "token": token if records else None,
+                               "imported": imported, "imported_count": len(records),
+                               "skipped": skipped, "errors": errors,
+                               "message": "导入完成：成功 %d 本，跳过 %d 本，失败 %d 本" % (
+                                   len(records), len(skipped), len(errors))})
+
+    def api_calibre_undo(self, body):
+        if not self._calibre_admin_guard():
+            return
+        token = str(body.get("token") or "").strip()
+        if not token:
+            return self.send_json({"code": "SH-CALIBRE-005", "error": "缺少撤销批次编号"}, 404)
+        batches = _calibre_load_batches()
+        rec = next((b for b in batches if b.get("token") == token), None)
+        if not rec or rec.get("status") != "imported":
+            return self.send_json({"code": "SH-CALIBRE-005",
+                                   "error": "找不到要撤销的导入批次（可能已撤销或已清理）"}, 404)
+        bids = [r["bid"] for r in rec.get("books", [])]
+        conn = db()
+        try:
+            for bid in bids:
+                for t in ("bookmarks", "user_book_state", "annotations", "shelf_members",
+                          "book_layouts", "book_encoding", "book_rules", "reading_log"):
+                    conn.execute("DELETE FROM %s WHERE book_id=?" % t, (bid,))
+                conn.execute("DELETE FROM books WHERE id=?", (bid,))
+            add_oplog(conn, self.uid, "calibre_undo",
+                      "撤销 Calibre 导入批次 %s：%d 本" % (token, len(bids)))
+            conn.commit()
+        finally:
+            conn.close()
+
+        deleted_files = deleted_covers = 0
+        for r in rec.get("books", []):
+            rel = str(r.get("relpath") or "")
+            if rel.startswith(CALIBRE_IMPORT_DIR + "/"):
+                p = os.path.join(LIB_DIR, *rel.split("/"))
+                try:
+                    if os.path.isfile(p):
+                        os.remove(p)
+                        deleted_files += 1
+                except OSError:
+                    pass
+            cp = str(r.get("cover") or "")
+            if cp:
+                cfp = os.path.join(COVERS_DIR, cp)
+                try:
+                    if os.path.isfile(cfp):
+                        os.remove(cfp)
+                        deleted_covers += 1
+                except OSError:
+                    pass
+        # 清理空目录（只删本批目录与 _Calibre导入 根目录）
+        base_abs = os.path.join(LIB_DIR, *CALIBRE_IMPORT_DIR.split("/"))
+        batch_abs = os.path.join(LIB_DIR, *rec["batch_dir"].split("/"))
+        for d in (batch_abs, base_abs):
+            try:
+                if os.path.isdir(d) and not os.listdir(d):
+                    os.rmdir(d)
+            except OSError:
+                pass
+        for b in batches:
+            if b.get("token") == token:
+                b["status"] = "undone"
+        _calibre_save_batches(batches)
+        for bid in bids:
+            try:
+                FTS.invalidate_book(bid)
+            except Exception:
+                pass
+        return self.send_json({"ok": True, "token": token, "deleted": len(bids),
+                               "files": deleted_files, "covers": deleted_covers,
+                               "message": "已撤销本批导入：%d 本书及其记录已删除，原有书与源 Calibre 库未受影响" % len(bids)})
 
     def api_rename_preview(self, body):
         raw_ids = body.get("ids") or []

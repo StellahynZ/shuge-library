@@ -23,9 +23,9 @@ using Microsoft.Win32;
 [assembly: AssemblyCopyright("Copyright © 2026 星流书阁")]
 [assembly: AssemblyTrademark("")]
 [assembly: AssemblyCulture("")]
-[assembly: AssemblyVersion("2.5.0.7")]
-[assembly: AssemblyFileVersion("2.5.0.7")]
-[assembly: AssemblyInformationalVersion("V2.5.20261230.7")]
+[assembly: AssemblyVersion("2.5.0.8")]
+[assembly: AssemblyFileVersion("2.5.0.8")]
+[assembly: AssemblyInformationalVersion("V2.5.20261230.8")]
 [assembly: ComVisible(false)]
 
 namespace ShugeShell

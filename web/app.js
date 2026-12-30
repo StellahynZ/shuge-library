@@ -531,6 +531,7 @@ const S = {
   searchAuthor: '', searchTag: '', searchFmt: 'all', searchStatus: 'all',
   searchHistory: (() => { try { const h = JSON.parse(localStorage.getItem('shuge_search_hist') || '[]'); return Array.isArray(h) ? h.filter(x => typeof x === 'string' && x.trim()).slice(0, 20) : []; } catch (e) { return []; } })(),
   pipelineJob: null, pipelineJobs: null, exportTemplates: null,
+  calibre: null,
   statsRange: localStorage.getItem('shuge_stats_range') || 'week',
   pdfReflow: false, pdfTextPages: null,
   lang: (typeof localStorage !== 'undefined' && localStorage.getItem('shuge_lang')) || 'zh',
@@ -1602,27 +1603,30 @@ function drawCurate() {
   const c = S.curate; if (!c) return;
   const view = $('#view');
   const tab = S.curateTab || 'overview';
+  const isAdmin = S.auth && S.auth.user && S.auth.user.role === 'admin';
   const tabs = [
     ['overview', '概览与统计'],
     ['dupes', '疑似重复' + (c.dupes.groups.length ? ' ' + c.dupes.groups.length : '')],
     ['health', '书库体检'],
     ['trash', '回收站' + (c.ov.quarantine.length ? ' ' + c.ov.quarantine.length : '')],
-    ['pipeline', '入库整理'],
-    ['rules', '规则与密码'],
-    ['logs', '整理记录']
+    ['pipeline', '入库整理']
   ];
+  if (isAdmin) tabs.push(['calibre', 'Calibre 导入']);
+  tabs.push(['rules', '规则与密码'], ['logs', '整理记录']);
   let html = '<div class="ctabs">' + tabs.map(t => '<button class="' + (tab === t[0] ? 'on' : '') + '" data-ctab="' + t[0] + '">' + t[1] + '</button>').join('') + '</div>';
   if (tab === 'overview') html += curateOverviewHtml(c);
   else if (tab === 'dupes') html += curateDupesHtml(c);
   else if (tab === 'health') html += curateHealthHtml(c);
   else if (tab === 'trash') html += curateTrashHtml(c);
   else if (tab === 'pipeline') html += curatePipelineHtml(c);
+  else if (tab === 'calibre') html += curateCalibreHtml(c);
   else if (tab === 'rules') html += curateRulesHtml(c);
   else if (tab === 'logs') html += curateLogsHtml(c);
   view.innerHTML = html;
   view.scrollTop = 0;
   if (tab === 'rules') loadCurateRules();
   if (tab === 'pipeline') { loadPipelineJobs(); if (S.pipelineJob) renderPipelineJob(); }
+  if (tab === 'calibre') renderCalibre();
 }
 
 function curateStatRow(stats) {
@@ -1890,6 +1894,67 @@ function curatePipelineHtml(c) {
     '</div>' +
     '<div id="pipe-result">' + (j ? '' : '<div class="hint">还没有预览任务。选好文件夹后点「先预览」。</div>') + '</div>' +
     '<div class="sec-h" style="margin-top:22px">最近入库整理任务</div><div id="pipe-jobs" class="hint">正在加载…</div>';
+}
+
+/* ---------- Calibre 只读导入 ---------- */
+const CAL_ACT = { import: ['新增', 'green'], skip_duplicate: ['重复', 'ann-warn'], skip_invalid: ['无效', 'ann-warn'] };
+
+function curateCalibreHtml(c) {
+  const st = S.calibre || {};
+  return '<div class="sec-h">Calibre 书库导入 <small>只读读取 Calibre 库目录，仅把新书复制到本机书库；原 Calibre 文件与 metadata.db 不会被改动；每批导入可整批撤销</small></div>' +
+    '<div class="pipeline-box">' +
+      '<label style="font-size:12px;color:var(--tx2)">Calibre 库目录（含 metadata.db 的文件夹，填写完整绝对路径）</label>' +
+      '<div class="mrow" style="margin-top:5px"><input type="text" id="cal-dir" placeholder="例如 /home/xxx/Calibre Library 或 D:\\Calibre Library" value="' + esc(st.path || '') + '" style="flex:1;min-width:240px"><button class="btn ghost" data-act="cal-browse">浏览…</button></div>' +
+      '<div class="mrow"><button class="btn gold" data-act="cal-preview">检查并生成导入计划（不改任何文件）</button><span class="hint" style="margin:0">仅只读打开 metadata.db，不复制、不写源目录</span></div>' +
+    '</div>' +
+    '<div id="cal-result"></div>';
+}
+
+function renderCalibre() {
+  const box = $('#cal-result'); if (!box) return;
+  const st = S.calibre;
+  if (!st) { box.innerHTML = '<div class="hint">还没有读取记录。填写目录后点「检查并生成导入计划」。</div>'; return; }
+  if (st.busy) { box.innerHTML = '<div class="hint">' + esc(st.busy) + '</div>'; return; }
+  if (st.err) { box.innerHTML = '<div class="hint" style="color:var(--red)">' + esc(st.err) + '</div>'; return; }
+  let html = '';
+  if (st.summary) {
+    const s = st.summary;
+    html += '<div class="stat-hero">' +
+      '<div class="sh"><div class="v">' + (s.new || 0) + '</div><div class="k">可导入</div></div>' +
+      '<div class="sh"><div class="v">' + (s.dup || 0) + '</div><div class="k">重复跳过</div></div>' +
+      '<div class="sh"><div class="v">' + (s.invalid || 0) + '</div><div class="k">无效跳过</div></div>' +
+      '<div class="sh"><div class="v">' + fmtSize(s.bytes || 0) + '</div><div class="k">预计大小</div></div></div>';
+  }
+  if (st.phase === 'preview' && st.summary && st.summary.new > 0) {
+    html += '<div class="mrow"><button class="btn gold" data-act="cal-import">开始导入（' + st.summary.new + ' 本）</button><span class="hint" style="margin:0">导入后可在本页撤销整批</span></div>';
+  }
+  if (st.phase === 'imported') {
+    html += '<div class="stat-hero">' +
+      '<div class="sh"><div class="v">' + (st.imported || []).length + '</div><div class="k">已导入</div></div>' +
+      '<div class="sh"><div class="v">' + (st.skipped || []).length + '</div><div class="k">跳过</div></div>' +
+      '<div class="sh"><div class="v">' + (st.errors || []).length + '</div><div class="k">失败</div></div></div>';
+    if ((st.errors || []).length) {
+      html += '<div class="hint" style="color:var(--red)">失败：' + st.errors.map(e => esc((e.title || '') + '（' + (e.reason || '') + '）')).join('；') + '</div>';
+    }
+    if (st.token) {
+      html += '<div class="mrow"><button class="btn danger" data-act="cal-undo">撤销本批导入（' + (st.imported || []).length + ' 本）</button><span class="hint" style="margin:0">只删除本批新入库的书与文件，原有书与源 Calibre 库不受影响</span></div>';
+    }
+  }
+  if (st.items && st.items.length) {
+    const cap = st.items.slice(0, 200);
+    html += '<div class="v2-list" style="max-height:360px;margin-top:8px">' + cap.map(it => {
+      const b = CAL_ACT[it.action] || ['其他', ''];
+      const meta = [it.author, it.series].filter(Boolean).map(esc).join(' · ');
+      return '<div class="pipe-item"><div class="pi-h"><b>' + esc(it.title) + '</b>' +
+        '<span class="dbadge ' + b[1] + '">' + b[0] + '</span>' +
+        (it.format ? '<span class="hint" style="margin:0">' + esc(it.format.toUpperCase()) + '</span>' : '') +
+        (it.size ? '<span class="hint" style="margin:0">' + fmtSize(it.size) + '</span>' : '') +
+        (it.reason ? '<span class="ann-warn">' + esc(it.reason) + '</span>' : '') + '</div>' +
+        (meta ? '<div class="pi-steps">' + meta + '</div>' : '') + '</div>';
+    }).join('') + '</div>';
+    if (st.items.length > 200) html += '<div class="hint">仅显示前 200 条，共 ' + st.items.length + ' 条；其余条目在导入时按同一计划处理。</div>';
+  }
+  box.innerHTML = html;
 }
 
 async function loadPipelineJobs() {
@@ -3369,6 +3434,51 @@ async function sheetAction(act, el) {
       if (S.pipelineJob && S.pipelineJob.job_id === jid) S.pipelineJob.status = act === 'pipe-undo' ? 'undone' : 'discarded';
       renderPipelineJob(); await refreshData(true); loadPipelineJobs();
     } catch (e) { toast('操作失败：' + e.message); }
+    return;
+  }
+  if (act === 'cal-browse') {
+    try { const r = await post('/api/pick_folder', {}); if (r && r.path) { const inp = $('#cal-dir'); if (inp) inp.value = r.path; } else if (r && r.error) toast(r.error); } catch (e) { toast('打开文件夹选择框失败：' + e.message); }
+    return;
+  }
+  if (act === 'cal-preview') {
+    const dir = ($('#cal-dir') && $('#cal-dir').value || '').trim();
+    if (!dir) { toast('请先填写 Calibre 库目录'); return; }
+    S.calibre = { path: dir, busy: '正在只读读取 Calibre 库目录…' };
+    renderCalibre();
+    try {
+      const r = await post('/api/calibre/preview', { path: dir });
+      if (r.error) { S.calibre = { path: dir, phase: 'error', items: [], summary: null, err: r.error }; renderCalibre(); toast(r.error); return; }
+      S.calibre = { path: dir, phase: 'preview', summary: r.summary, items: r.items || [], imported: [], skipped: [], errors: [], token: null };
+      renderCalibre(); toast('计划完成：可导入 ' + ((r.summary && r.summary.new) || 0) + ' 本');
+    } catch (e) { S.calibre = { path: dir, phase: 'error', err: e.message }; renderCalibre(); toast('读取失败：' + e.message); }
+    return;
+  }
+  if (act === 'cal-import') {
+    const st = S.calibre; if (!st || !st.path) return;
+    const n = (st.summary && st.summary.new) || 0;
+    if (!n) { toast('没有可导入的新书'); return; }
+    if (!confirm('确认导入 ' + n + ' 本新书到读书阁？\n仅复制新书，原有书不会被覆盖；导入后可在本页整批撤销。')) return;
+    S.calibre = Object.assign({}, st, { busy: '正在导入，请稍候…' });
+    renderCalibre();
+    try {
+      const r = await post('/api/calibre/import', { path: st.path });
+      if (r.error) { S.calibre = Object.assign({}, st, { err: r.error }); renderCalibre(); toast(r.error); return; }
+      S.calibre = { path: st.path, phase: 'imported', summary: st.summary, items: st.items,
+        imported: r.imported || [], skipped: r.skipped || [], errors: r.errors || [], token: r.token || null };
+      renderCalibre(); await refreshData(true); toast(r.message || '导入完成');
+    } catch (e) { S.calibre = Object.assign({}, st, { err: e.message }); renderCalibre(); toast('导入失败：' + e.message); }
+    return;
+  }
+  if (act === 'cal-undo') {
+    const st = S.calibre; if (!st || !st.token) return;
+    if (!confirm('撤销本批导入？\n将删除本批新入库的 ' + (st.imported || []).length + ' 本书及其记录与复制文件；原有书与源 Calibre 库不受影响。')) return;
+    try {
+      const r = await post('/api/calibre/undo', { token: st.token });
+      if (r.error) { toast(r.error); return; }
+      toast(r.message || '已撤销');
+      S.calibre = Object.assign({}, st, { token: null, phase: 'preview', imported: [], skipped: [], errors: [] });
+      renderCalibre(); await refreshData(true);
+    } catch (e) { toast('撤销失败：' + e.message); }
     return;
   }
   if (act === 'goal-set') {

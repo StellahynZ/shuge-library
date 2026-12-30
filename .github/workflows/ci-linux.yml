@@ -55,3 +55,9 @@ jobs:
 
       - name: Regression v35 (account isolation, encrypted samples, migration rollback, fault injection, PDF.js)
         run: python3 scripts/regression_v35.py
+
+      - name: Regression v36 (MOBI DRM, restore kill -9, disk-full simulation, rate limit, busy lock, prefs migration)
+        run: python3 scripts/regression_v36.py
+
+      - name: Regression v37 (Calibre read-only import preview/import/undo, security boundaries)
+        run: python3 scripts/regression_v37.py
