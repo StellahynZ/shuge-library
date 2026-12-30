@@ -27,7 +27,7 @@
   - 测试结束关闭本脚本自己启动的进程；退出码 0 仅全部通过，任一失败 1。
   - 不放宽断言；失败项打印复现证据与根因线索（文件:行号）。
 """
-import sys, os, re, io, json, time, glob, subprocess, sqlite3, signal
+import sys, os, re, io, json, time, glob, subprocess, sqlite3, signal, socket
 import tempfile, urllib.request, urllib.error, urllib.parse, zipfile, hashlib
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -38,6 +38,7 @@ sys.path.insert(0, REPO)
 PORT_MAIN = int(os.environ.get("SHUGE_V35_MAIN_PORT", "18807"))
 PORT_AUX = int(os.environ.get("SHUGE_V35_AUX_PORT", "18809"))
 REMOTE_IP = None
+REMOTE_ALIAS = None  # 本脚本临时加到 lo 的模拟远端源地址，结束时清理
 
 # ---------------------------------------------------------------------------
 # 报告 / 断言
@@ -387,18 +388,60 @@ def db_rows(data, sql, params=()):
         c.close()
 
 
+def _hostname_ipv4s():
+    ips = set()
+    try:
+        for ip in socket.gethostbyname_ex(socket.gethostname())[2]:
+            if ip and not ip.startswith("127."):
+                ips.add(ip)
+    except Exception:
+        pass
+    return ips
+
+
 def find_remote_ip():
-    """找一个非回环本机 IPv4（用于模拟“另一台局域网设备”，绕过本机自动管理员免登录）。"""
+    """找一个服务器视为“非本机”的局域网源地址。
+
+    1) 优先用已有的非回环 IPv4，但必须不在服务器 lan_urls（主机名解析）里；GitHub runner
+       的 eth0 地址会被解析到，不能直接用。
+    2) 若不存在（或该地址会触发本机自动管理员），有 sudo 时临时给 lo 添加一个
+       未在主机名解析中的私网地址（如 10.250.250.2），脚本结束时删除。
+    """
+    global REMOTE_ALIAS
+    local_names = _hostname_ipv4s()
     try:
         out = subprocess.run(["ip", "-o", "-4", "addr"], capture_output=True,
                              text=True, timeout=5).stdout
         for line in out.splitlines():
             m = re.search(r"inet\s+(\d+\.\d+\.\d+\.\d+)", line)
-            if m and not m.group(1).startswith("127."):
+            if m and not m.group(1).startswith("127.") and m.group(1) not in local_names:
                 return m.group(1)
     except Exception:
         pass
+    alias = "10.250.250.2"
+    try:
+        r = subprocess.run(["sudo", "-n", "ip", "addr", "add", alias + "/32", "dev", "lo"],
+                           capture_output=True, text=True, timeout=6, stdin=subprocess.DEVNULL)
+        # 已存在时 ip addr add 返回 2（File exists），继续尝试当作可用别名
+        exists = "File exists" in (r.stderr or "")
+        if r.returncode == 0 or exists:
+            REMOTE_ALIAS = alias if r.returncode == 0 else None
+            return alias
+    except Exception:
+        pass
     return None
+
+
+def cleanup_remote_alias():
+    global REMOTE_ALIAS
+    if not REMOTE_ALIAS:
+        return
+    try:
+        subprocess.run(["sudo", "-n", "ip", "addr", "del", REMOTE_ALIAS + "/32", "dev", "lo"],
+                       capture_output=True, text=True, timeout=6, stdin=subprocess.DEVNULL)
+    except Exception:
+        pass
+    REMOTE_ALIAS = None
 
 
 def wait_books(client, name_sub=None, timeout=18.0):
@@ -1005,10 +1048,13 @@ def run_integrity(TMP):
             ok("表 %s 可读" % t, False, repr(e))
     parts = glob.glob(os.path.join(TMP, "**", "*.shuge_part"), recursive=True)
     ok("无半截上传残留", not parts, parts[:5])
-    # audit / audit2 源目录未被本脚本写入（我们只操作 /tmp）
+    # audit / audit2 源目录未被本脚本写入（我们只操作 /tmp）；CI runner 没有本地 audit 语料时跳过
     for src in (os.path.join(os.path.dirname(REPO), "audit"),
                 os.path.join(os.path.dirname(REPO), "audit2")):
-        ok("源目录存在且未被触碰", os.path.isdir(src), src)
+        if os.path.isdir(src):
+            ok("源目录存在且未被触碰", True, src)
+        else:
+            print("SKIP 本地语料目录不存在（CI 自包含环境）: %s" % src)
 
 
 # ---------------------------------------------------------------------------
@@ -1049,6 +1095,7 @@ def main():
         run_integrity(TMP)
     finally:
         stop_all()
+        cleanup_remote_alias()
 
     report()
 
