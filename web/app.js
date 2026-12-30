@@ -1,5 +1,5 @@
 /* ============================================================
-   书阁 · 前端（书架 / 阅读器 / 批注 / 整理中心 / 局域网共享）
+   星流书阁 · 前端（书架 / 阅读器 / 批注 / 整理中心 / 局域网共享）
 ============================================================ */
 const $ = s => document.querySelector(s);
 const $$ = s => Array.from(document.querySelectorAll(s));
@@ -44,7 +44,7 @@ function setCsrf(v) { S.csrf = v || ''; }
 
 function mkErr(code, msg, rid, extra) {
   // 统一错误对象：message 是人话，code 供用户复制给开发者（界面以小字/括号附后）
-  const e = new Error((msg || '书阁遇到了一点小问题') + (code ? '（' + code + '）' : ''));
+  const e = new Error((msg || '星流书阁遇到了一点小问题') + (code ? '（' + code + '）' : ''));
   e.code = code || ''; e.rid = rid || ''; e.human = msg || ''; e.extra = extra || null;
   return e;
 }
@@ -57,7 +57,7 @@ async function api(path, opt) {
   try { r = await fetch(path, opt); }
   catch (netErr) {
     // 断网/电脑关机/服务没起来：本地错误码 SH-NET-001
-    throw mkErr('SH-NET-001', '连不上书阁了，可能是电脑关掉了或 Wi-Fi 断了', '', null);
+    throw mkErr('SH-NET-001', '连不上星流书阁了，可能是电脑关掉了或 Wi-Fi 断了', '', null);
   }
   if (r.status === 401) {
     let j = {}; try { j = await r.json(); } catch (e) {}
@@ -113,8 +113,8 @@ function showLogin(auth) {
   l.classList.add('on');
   const first = !!S.auth.first_run;
   $('#login-card').innerHTML =
-    '<div class="setup-brand" style="text-align:center">书阁</div>' +
-    '<h2>' + (first ? '创建管理员账号' : '登录书阁') + '</h2>' +
+    '<div class="setup-brand" style="text-align:center">星流书阁</div>' +
+    '<h2>' + (first ? '创建管理员账号' : '登录星流书阁') + '</h2>' +
     '<p>' + (first ? '这是局域网共享的第一次使用（仅同一 Wi-Fi 下的设备可访问）。请创建管理员用户名和密码（至少 4 位）。' : '这是开启了局域网共享的书库（仅同一 Wi-Fi / 局域网内可访问），请输入账号密码。') + '</p>' +
     '<input id="lg-user" placeholder="用户名" autocomplete="username" value="' + (first ? 'admin' : '') + '">' +
     '<input id="lg-pass" type="password" placeholder="密码" autocomplete="current-password">' +
@@ -127,7 +127,7 @@ function showLogin(auth) {
   const p2 = $('#lg-pass2'); if (p2) p2.addEventListener('keydown', e => { if (e.key === 'Enter') doLogin(); });
   const lb = $('#lg-local');
   if (lb) lb.onclick = async () => {
-    if (!confirm('关闭局域网共享并回到纯本机模式吗？\n（只会关闭共享，不会删除任何书籍/进度/账号；重启书阁后只监听 127.0.0.1）')) return;
+    if (!confirm('关闭局域网共享并回到纯本机模式吗？\n（只会关闭共享，不会删除任何书籍/进度/账号；重启星流书阁后只监听 127.0.0.1）')) return;
     try {
       const r = await fetch('/api/local_recover', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' });
       const d = await r.json().catch(() => ({}));
@@ -261,9 +261,9 @@ function renderSetup(changing) {
   const cur = changing ? S.lib_dir : '';
   document.body.classList.add('setup-mode');
   $('#view').innerHTML = '<div class="setup-card">' +
-    '<div class="setup-brand">书阁</div><div class="setup-brand-sub">LOCAL LIBRARY</div>' +
+    '<div class="setup-brand">星流书阁</div><div class="setup-brand-sub">LOCAL LIBRARY</div>' +
     '<h2>' + (changing ? '更换书库文件夹' : '把你的小说文件夹交给我') + '</h2>' +
-    '<p>' + (changing ? '选择新的书库文件夹后，书阁会为新文件夹重新建立索引（旧索引会先自动备份到 data/backups，不会删你的书）。' : '书阁是一个只在你电脑上运行的本地书库：不联网、不上传，也不会改动或移动你的原书。选一个存放小说 / 电子书的文件夹，它会自动扫描出书名、封面并生成书架。') + '</p>' +
+    '<p>' + (changing ? '选择新的书库文件夹后，星流书阁会为新文件夹重新建立索引（旧索引会先自动备份到 data/backups，不会删你的书）。' : '星流书阁是一个只在你电脑上运行的本地书库：不联网、不上传，也不会改动或移动你的原书。选一个存放小说 / 电子书的文件夹，它会自动扫描出书名、封面并生成书架。') + '</p>' +
     '<div class="setup-row"><input id="setup-path" placeholder="例如：D:\\小说" value="' + esc(cur) + '" autocomplete="off"><button class="setup-btn" data-act="pick-folder">浏览…</button></div>' +
     '<div class="setup-row"><button class="setup-btn primary" data-act="do-setup" style="flex:1">' + (changing ? '使用这个文件夹' : '开始整理我的书架') + '</button></div>' +
     '<div class="setup-msg" id="setup-msg"></div>' +
@@ -581,7 +581,7 @@ function renderBooks(el) {
     const filtered = S.fmt !== 'all' || S.status !== 'all';
     el.innerHTML = cont + filters + '<div class="empty"><div class="empty-ico"><svg viewBox="0 0 24 24"><path d="M2 4h7a3 3 0 0 1 3 3v13a2 2 0 0 0-2-2H2z"/><path d="M22 4h-7a3 3 0 0 0-3 3v13a2 2 0 0 1 2-2h8z"/></svg></div><b>' +
       (scanning ? '正在整理书库…' : (filtered ? '没有符合当前筛选的书' : '这里还空空如也')) + '</b>' +
-      (scanning ? '首次打开需要几秒钟扫描全部文件，请稍候。' : (filtered ? '试试切回「全部」格式或状态，或点筛选条里的「清除筛选」；也可以打开「全部分类统计」看看每一类的藏书数量。' : '点左下角「重新整理书库」或「上传书籍」，把小说文件夹交给书阁。')) +
+      (scanning ? '首次打开需要几秒钟扫描全部文件，请稍候。' : (filtered ? '试试切回「全部」格式或状态，或点筛选条里的「清除筛选」；也可以打开「全部分类统计」看看每一类的藏书数量。' : '点左下角「重新整理书库」或「上传书籍」，把小说文件夹交给星流书阁。')) +
       '</div>' + (S.batchMode ? batchBarHtml() : '');
     return;
   }
@@ -1327,7 +1327,7 @@ function curateTrashHtml(c) {
   if (!qn.length) return html + '<div class="hint">回收站是空的。去重合并 / 手动清理的文件会先放到这里，不会直接删掉，也不会进入系统回收站。</div>';
   html += '<div class="mrow"><button class="btn ghost" data-act="q-restore-all">全部恢复</button>' +
     '<button class="btn danger" data-act="q-purge-open" data-cid="' + (c.ctabPurge || '') + '">彻底清理回收站（不可恢复，需二次确认）</button>' +
-    '<span class="hint" style="margin:0">「查看所在位置」只在书阁运行的本机可用；恢复后会自动重新整理书库</span></div>';
+    '<span class="hint" style="margin:0">「查看所在位置」只在星流书阁运行的本机可用；恢复后会自动重新整理书库</span></div>';
   html += '<div class="mini-list">' + qn.map(q => '<div class="mini-row"><span class="nm" title="' + esc(q.orig_relpath) + '">' + esc(short(q.title || q.orig_relpath, 44)) + (q.exists === false ? ' <span style="color:var(--red)">[磁盘文件已不存在]</span>' : '') + '</span><span class="mt">' + (q.size ? fmtSize(q.size) + ' · ' : '') + esc(short(q.reason || '', 22)) + ' · ' + fmtDate(q.ts) + '</span>' +
     '<button class="btn ghost" data-act="q-reveal" data-id="' + q.id + '">查看所在位置</button>' +
     '<button class="btn ghost" data-act="q-restore" data-id="' + q.id + '">恢复</button></div>').join('') + '</div>';
@@ -1480,7 +1480,7 @@ async function loadCurateRules() {
 
 function openTemplateEditor(tpl) {
   tpl = Object.assign({ id: '', name: '', header_md: '# {{book_title}} · 批注笔记', header_html: '{{book_title}}',
-    subtitle_html: '书阁 · 批注笔记 · 共 {{count}} 条 · 导出于 {{date}}', footer_html: '由 书阁 本地书库 导出 · 仅保存在本机',
+    subtitle_html: '星流书阁 · 批注笔记 · 共 {{count}} 条 · 导出于 {{date}}', footer_html: '由 星流书阁 本地书库 导出 · 仅保存在本机',
     fields: ['book', 'author', 'chapter', 'quote', 'note', 'color', 'pct', 'time'],
     colors: { yellow: '黄', green: '绿', blue: '蓝', pink: '粉', purple: '紫', underline: '下划线' } }, tpl || {});
   if (tpl.id === 'classic') tpl.id = '';
@@ -1659,7 +1659,7 @@ async function modalAction(act, v, el) {
       toast(r.message || '已生成 EPUB'); closeModal(); return refreshData(true);
     }
     if (act === 'to_epub') {
-      if (!confirm('把《' + (b.title || b.name) + '》（' + b.ext.toUpperCase() + '）转成 EPUB 吗？\n优先调用你本机已安装的 Calibre（ebook-convert），没有安装则用书阁内置抽取器；生成文件保存到书库的 _已转换 文件夹，原文件不动。')) return;
+      if (!confirm('把《' + (b.title || b.name) + '》（' + b.ext.toUpperCase() + '）转成 EPUB 吗？\n优先调用你本机已安装的 Calibre（ebook-convert），没有安装则用星流书阁内置抽取器；生成文件保存到书库的 _已转换 文件夹，原文件不动。')) return;
       toast('正在转换，请稍候…');
       const r = await post('/api/book/' + b.id + '/to_epub', {});
       if (r.error) return toast(r.error);
@@ -1769,7 +1769,7 @@ function modalCard(inner, cls) {
 
 function showShortcutsHelp() {
   modalCard('<h3>键盘快捷键与无障碍</h3>' +
-    '<div class="v2-msg">书阁界面完全本地运行，支持键盘操作与屏幕阅读器语义；弹窗带焦点循环，Esc 关闭。</div>' +
+    '<div class="v2-msg">星流书阁界面完全本地运行，支持键盘操作与屏幕阅读器语义；弹窗带焦点循环，Esc 关闭。</div>' +
     '<div class="v2-list" style="margin-top:10px">' +
       '<div class="v2-item"><span class="nm"><b>Ctrl+K / ⌘K</b> 打开「快速操作」面板（搜操作或书名，回车执行）</span></div>' +
       '<div class="v2-item"><span class="nm"><b>/</b> 聚焦顶部搜索框</span></div>' +
@@ -1974,11 +1974,11 @@ async function openSettings() {
     if (a.local_auto) html += '<div class="mrow" style="margin-top:8px"><button class="btn ghost" data-toolact="recover-local">关闭局域网共享并回到本机模式</button></div>';
     html += '<div class="form-row" style="margin-top:8px"><label>改密码</label><input id="set-oldpw" type="password" placeholder="原密码"><input id="set-newpw" type="password" placeholder="新密码（≥4位）"><button class="btn" data-toolact="pwd-change">修改</button></div><div class="v2-msg" id="set-msg"></div>';
   } else {
-    html += '<div class="v2-msg">当前为本机单机模式：只监听 127.0.0.1，免登录，别的设备访问不了；书阁不连互联网。' + (a.share_mode === false && S.config.share_mode ? '（配置里共享开关为开，本机模式按本机地址判定）' : '') + '</div>';
+    html += '<div class="v2-msg">当前为本机单机模式：只监听 127.0.0.1，免登录，别的设备访问不了；星流书阁不连互联网。' + (a.share_mode === false && S.config.share_mode ? '（配置里共享开关为开，本机模式按本机地址判定）' : '') + '</div>';
   }
   html += '<h4>局域网共享（手机 / 平板访问，仅限同一 Wi-Fi）</h4>';
   if (!a.share_mode) {
-    html += '<div class="v2-msg">开启后只允许<b>同一 Wi-Fi / 局域网内</b>的手机、平板、电脑访问本机书库（需要登录，支持多账号、访客只读）。<b>书阁不连互联网、不做端口映射，来自公网 IP 的请求一律拒绝</b>；不放心就保持关闭。需要重启书阁生效。</div>' +
+    html += '<div class="v2-msg">开启后只允许<b>同一 Wi-Fi / 局域网内</b>的手机、平板、电脑访问本机书库（需要登录，支持多账号、访客只读）。<b>星流书阁不连互联网、不做端口映射，来自公网 IP 的请求一律拒绝</b>；不放心就保持关闭。需要重启星流书阁生效。</div>' +
       '<div class="form-row" style="margin-top:8px"><label>管理员</label><input id="set-sh-user" placeholder="用户名（≤32字）" value="admin"><input id="set-sh-pass" type="password" placeholder="密码（至少4位）"><button class="btn gold" data-toolact="share-enable">开启局域网共享</button></div>';
   } else {
     html += '<div class="v2-msg">局域网共享运行中（仅同一 Wi-Fi 可访问；公网 IP 会被拒绝，不连互联网）。手机/平板浏览器打开：' + ((a.lan_urls || []).length ? (a.lan_urls || []).map(u => '<code>' + esc(u) + '</code>').join(' ') : '（未检测到局域网 IP，请确认电脑已连接 Wi-Fi/路由器）') + '</div>';
@@ -1995,7 +1995,7 @@ async function openSettings() {
   html += '<h4>备份</h4><div class="v2-msg">备份包含：书库数据库（进度/标签/批注/设置/用户）、封面缓存、配置、密码字典。书籍原文件不包含在备份包内。</div>' +
     '<div class="mrow"><button class="btn" data-toolact="backup-create">立即创建完整备份</button>' +
     '<button class="btn ghost" data-toolact="daily-backup-toggle">每天首次启动自动完整备份：' + (S.config.auto_backup_daily ? '已开启（点击关闭）' : '已关闭（点击开启）') + '</button></div>' +
-    '<div class="hint" style="margin:0 0 8px">开启后每天第一次启动书阁会自动创建完整备份（文件名 shuge-daily-日期.zip，最多保留最近 14 份，手动备份不会被自动清理）。恢复前会先做 SQLite integrity_check 完整性检查与版本兼容检查。</div>' +
+    '<div class="hint" style="margin:0 0 8px">开启后每天第一次启动星流书阁会自动创建完整备份（文件名 shuge-daily-日期.zip，最多保留最近 14 份，手动备份不会被自动清理）。恢复前会先做 SQLite integrity_check 完整性检查与版本兼容检查。</div>' +
     '<div id="set-baks" class="v2-list">正在加载…</div><div class="v2-msg" id="set-bak-msg"></div>';
   html += '<h4>本机豆包控制（自动化整理）</h4><div class="v2-msg">仅在本机回环调用，令牌存在本机 data 目录，不上传互联网。默认只读；开启后允许本机自动化工具做标签/状态/书架/书签/批注等低风险整理，每批可撤销。</div>' +
     '<div class="mrow" style="margin-top:8px"><button class="btn" data-toolact="assistant-toggle">' + ((S.config && S.config.assistant_enabled) ? '关闭写操作（回到只读）' : '开启允许本机豆包整理书库') + '</button>' +
@@ -2005,7 +2005,7 @@ async function openSettings() {
   html += '<h4>界面语言与无障碍</h4><div class="v2-msg">界面支持中文 / English 一键切换（侧栏底部也有「中文 / EN」按钮）；侧栏、书架卡片、弹窗和阅读器支持键盘操作，按 <code>?</code> 查看快捷键，按 <code>Alt+1</code>~<code>Alt+9</code> 切换页面，弹窗内 <code>Esc</code> 关闭，<code>Tab</code> 依次聚焦。正文与次要文字对比度按 WCAG AA 调整。</div>' +
     '<div class="mrow"><button class="btn" data-toolact="lang-toggle">' + (S.lang === 'en' ? '切换到中文界面' : 'Switch to English') + '</button>' +
     '<span class="hint" style="margin:0">当前语言：' + (S.lang === 'en' ? 'English' : '中文') + '</span></div>';
-  html += '<h4>关于</h4><div class="v2-msg">书阁 ' + esc(S.version || '') + ' · 本地优先 · 完全离线 · 零遥测 · 不发起任何外部网络请求。<br>服务只在本机（127.0.0.1）或你主动开启的局域网共享（仅同一 Wi-Fi / 局域网）下运行；所有数据保存在程序的 data 文件夹里。<br>局域网互联策略：仅私网地址（10/8、172.16/12、192.168/16、127/8、fc00::/7、fe80::/10）可访问；任何公网来源请求返回 403；不主动向外发起连接。</div>';
+  html += '<h4>关于</h4><div class="v2-msg">星流书阁 ' + esc(S.version || '') + ' · 本地优先 · 完全离线 · 零遥测 · 不发起任何外部网络请求。<br>服务只在本机（127.0.0.1）或你主动开启的局域网共享（仅同一 Wi-Fi / 局域网）下运行；所有数据保存在程序的 data 文件夹里。<br>局域网互联策略：仅私网地址（10/8、172.16/12、192.168/16、127/8、fc00::/7、fe80::/10）可访问；任何公网来源请求返回 403；不主动向外发起连接。</div>';
   modalCard(html);
   if (a.share_mode && a.user && a.user.role === 'admin') loadUsersIntoModal();
   loadBackupsIntoModal();
@@ -2014,7 +2014,7 @@ async function openSettings() {
 }
 
 function build_lan_info_note(r) {
-  return '<div class="hint" style="margin:4px 0 0">手机/平板与电脑连同一个 Wi-Fi 后，在浏览器打开上面的「局域网」地址即可；也可以点下方按钮生成二维码，手机扫码直接接入。完全离线，不经过互联网。若打不开，请在 Windows 防火墙允许「专用网络」访问书阁。</div>';
+  return '<div class="hint" style="margin:4px 0 0">手机/平板与电脑连同一个 Wi-Fi 后，在浏览器打开上面的「局域网」地址即可；也可以点下方按钮生成二维码，手机扫码直接接入。完全离线，不经过互联网。若打不开，请在 Windows 防火墙允许「专用网络」访问星流书阁。</div>';
 }
 function idxFmtSize(n) { n = +n || 0; if (n >= 1073741824) return (n / 1073741824).toFixed(2) + ' GB'; if (n >= 1048576) return (n / 1048576).toFixed(1) + ' MB'; if (n >= 1024) return Math.round(n / 1024) + ' KB'; return n + ' B'; }
 async function loadIndexInfoIntoModal() {
@@ -2035,9 +2035,9 @@ async function loadLanInfoIntoModal() {
     let pairHtml = '';
     if (r.share_mode && S.auth && S.auth.user && S.auth.user.role === 'admin') {
       if (r.pair_ready) {
-        pairHtml = '<div class="mrow" style="margin-top:9px"><button class="btn gold" data-toolact="pair-open">手机扫码接入（二维码免密登录）</button><span class="hint" style="margin:0">手机和电脑连同一个 Wi-Fi，扫一下二维码即可打开书阁；5 分钟有效、仅能使用一次</span></div>';
+        pairHtml = '<div class="mrow" style="margin-top:9px"><button class="btn gold" data-toolact="pair-open">手机扫码接入（二维码免密登录）</button><span class="hint" style="margin:0">手机和电脑连同一个 Wi-Fi，扫一下二维码即可打开星流书阁；5 分钟有效、仅能使用一次</span></div>';
       } else if (urls.length) {
-        pairHtml = '<div class="hint" style="margin:6px 0 0;color:var(--gold2)">局域网共享刚开启但当前只监听本机地址：请重启书阁后再点「手机扫码接入」。</div>';
+        pairHtml = '<div class="hint" style="margin:6px 0 0;color:var(--gold2)">局域网共享刚开启但当前只监听本机地址：请重启星流书阁后再点「手机扫码接入」。</div>';
       } else {
         pairHtml = '<div class="hint" style="margin:6px 0 0;color:var(--gold2)">未检测到局域网 IP，暂时无法扫码接入：请确认电脑已连接 Wi-Fi / 路由器。</div>';
       }
@@ -2068,8 +2068,8 @@ function _pairRelease() {
 }
 async function openPairModal() {
   _pairRelease();
-  modalCard('<h3>手机扫码接入书阁</h3>' +
-    '<div class="v2-msg">手机和电脑连接<b>同一个 Wi-Fi / 局域网</b>，用手机相机或浏览器扫描下方二维码即可自动登录并打开书阁，不需要在手机上输入地址和密码。<b>不经过互联网</b>；二维码含一次性接入凭证，5 分钟内有效、只能使用一次，请勿截图发给别人。</div>' +
+  modalCard('<h3>手机扫码接入星流书阁</h3>' +
+    '<div class="v2-msg">手机和电脑连接<b>同一个 Wi-Fi / 局域网</b>，用手机相机或浏览器扫描下方二维码即可自动登录并打开星流书阁，不需要在手机上输入地址和密码。<b>不经过互联网</b>；二维码含一次性接入凭证，5 分钟内有效、只能使用一次，请勿截图发给别人。</div>' +
     '<div class="pair-grid">' +
       '<div class="pair-qr" id="pair-qr" aria-live="polite"><div class="hint" style="padding:16px">正在生成二维码…</div></div>' +
       '<div class="pair-side">' +
@@ -2079,7 +2079,7 @@ async function openPairModal() {
         '<div class="pair-status" id="pair-status">请稍候…</div>' +
         '<div class="lan-row"><code id="pair-url" style="flex:1;word-break:break-all;font-size:11px"></code><button class="btn ghost" data-toolact="pair-copy">复制链接</button></div>' +
         '<div class="mrow"><button class="btn" data-toolact="pair-refresh">刷新二维码</button><button class="btn ghost" data-toolact="pair-close">关闭</button></div>' +
-        '<div class="hint" style="margin:2px 0 0">手机扫码后，书阁只在本机为这台设备创建登录会话；访客只能阅读，不能修改书库。二维码过期或接入成功后会自动失效。</div>' +
+        '<div class="hint" style="margin:2px 0 0">手机扫码后，星流书阁只在本机为这台设备创建登录会话；访客只能阅读，不能修改书库。二维码过期或接入成功后会自动失效。</div>' +
       '</div>' +
     '</div>');
   S.pairUi = true;
@@ -2090,7 +2090,7 @@ async function openPairModal() {
   if (!document.querySelector('#pair-qr')) return;
   if (!info.pair_ready) {
     const qr = $('#pair-qr'); if (qr) qr.innerHTML = '<div class="hint" style="padding:16px;text-align:center">暂时无法生成二维码</div>';
-    const st = $('#pair-status'); if (st) st.innerHTML = (!info.share_mode ? '当前未开启局域网共享。请先开启共享并重启书阁。' : (info.lan_urls && info.lan_urls.length ? '局域网监听尚未生效：请重启书阁后再来生成二维码。' : '未检测到局域网 IP：请确认电脑已连接 Wi-Fi / 路由器。')) + '<br><button class="btn ghost" data-toolact="pair-settings" style="margin-top:8px">返回设置</button>';
+    const st = $('#pair-status'); if (st) st.innerHTML = (!info.share_mode ? '当前未开启局域网共享。请先开启共享并重启星流书阁。' : (info.lan_urls && info.lan_urls.length ? '局域网监听尚未生效：请重启星流书阁后再来生成二维码。' : '未检测到局域网 IP：请确认电脑已连接 Wi-Fi / 路由器。')) + '<br><button class="btn ghost" data-toolact="pair-settings" style="margin-top:8px">返回设置</button>';
     const tm = $('#pair-timer'); if (tm) tm.textContent = '未生成';
     return;
   }
@@ -2149,7 +2149,7 @@ async function refreshPair() {
           const statusEl = $('#pair-status');
           if (statusEl) { statusEl.className = 'pair-status ok'; statusEl.innerHTML = '✓ 手机已接入成功！<br><span style="color:var(--tx2);font-size:12px">已为手机创建登录会话；如果手机还没进入书架，重新扫刷新后的二维码即可。</span>'; }
           const qrBox = $('#pair-qr'); if (qrBox) qrBox.classList.add('claimed');
-          toast('手机已扫码接入书阁');
+          toast('手机已扫码接入星流书阁');
         } else if (s.state === 'expired' || s.state === 'missing' || s.state === 'revoked') {
           const statusEl = $('#pair-status');
           if (statusEl && !S.pair.expired) { statusEl.className = 'pair-status err'; statusEl.textContent = '二维码已失效，请点「刷新二维码」重新生成。'; }
@@ -2274,7 +2274,7 @@ async function modalToolAction(act, el) {
       try {
         const r = await post('/api/share_mode', { enable: true, username: u, password: p });
         msg.innerHTML = esc(r.message || '已开启') + ((r.lan_urls || []).length ? '<br>局域网地址：' + r.lan_urls.map(x => '<code>' + esc(x) + '</code>').join(' ') : '');
-        if (r.ok) toast('已开启局域网共享，重启书阁后生效');
+        if (r.ok) toast('已开启局域网共享，重启星流书阁后生效');
       } catch (e) { msg.textContent = e.message; }
       return;
     }
@@ -2290,7 +2290,7 @@ async function modalToolAction(act, el) {
       return;
     }
     if (act === 'recover-local') {
-      if (!confirm('关闭局域网共享并回到本机模式吗？\n只允许这台电脑访问书库，手机/平板暂不可访问；之后重启书阁仍保持本机模式（可在设置里重新开启共享）。')) return;
+      if (!confirm('关闭局域网共享并回到本机模式吗？\n只允许这台电脑访问书库，手机/平板暂不可访问；之后重启星流书阁仍保持本机模式（可在设置里重新开启共享）。')) return;
       const r = await post('/api/local_recover', {});
       if (r.error) { toast(r.error); return; }
       toast('已关闭局域网共享并切回本机模式，正在刷新…'); setTimeout(() => location.reload(), 700); return;
@@ -3938,7 +3938,7 @@ function openExtReader(b, msg) {
   const reason = msg ? esc(msg) : ('浏览器无法直接渲染 ' + b.ext.toUpperCase() + ' 格式。');
   $('#r-content').innerHTML = '<div class="r-ext"><h3>' + esc(b.title || b.name) + '</h3>' +
     '<p>' + reason + '</p>' +
-    '<p style="opacity:.75;font-size:13px">书阁已内置 EPUB / TXT / PDF / 漫画（CBZ/CBR/CB7/CBT）/ FB2 / DOCX / ODT / RTF / HTML / UMD / MOBI / AZW3 等格式的阅读；LIT / LRF / TCR / SNB 等格式在本机装有 Calibre（ebook-convert）或 LibreOffice 时可自动转换。也可以先用系统程序打开，或另存为 EPUB/TXT 后放入书库。</p>' +
+    '<p style="opacity:.75;font-size:13px">星流书阁已内置 EPUB / TXT / PDF / 漫画（CBZ/CBR/CB7/CBT）/ FB2 / DOCX / ODT / RTF / HTML / UMD / MOBI / AZW3 等格式的阅读；LIT / LRF / TCR / SNB 等格式在本机装有 Calibre（ebook-convert）或 LibreOffice 时可自动转换。也可以先用系统程序打开，或另存为 EPUB/TXT 后放入书库。</p>' +
     '<button class="btn" id="r-ext-open">用系统程序打开</button><button class="btn" id="r-ext-reveal">在文件夹中显示</button></div>';
   const o = $('#r-ext-open'), rv = $('#r-ext-reveal');
   if (o) o.onclick = () => post('/api/book/' + b.id + '/open', {}).then(r => { if (r.error) toast(r.error); else toast('已交给系统打开'); }).catch(() => {});
@@ -4628,6 +4628,6 @@ async function doScan() {
     await refreshData();
     if (S.scan && S.scan.running) { showScan(); pollScan(); }
   } catch (e) {
-    if (!$('#login').classList.contains('on')) $('#view').innerHTML = '<div class="empty"><b>连不上书阁服务</b>' + esc(e.message) + '</div>';
+    if (!$('#login').classList.contains('on')) $('#view').innerHTML = '<div class="empty"><b>连不上星流书阁服务</b>' + esc(e.message) + '</div>';
   }
 })();

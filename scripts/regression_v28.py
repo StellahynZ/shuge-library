@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""书阁 v2.8 安全架构不变量回归：无外联接口 / 安全头 / Host 白名单 / 畸形包 / 错误码 / 并发 fuzz
+"""星流书阁 v2.8 安全架构不变量回归：无外联接口 / 安全头 / Host 白名单 / 畸形包 / 错误码 / 并发 fuzz
 用法: python3 scripts/regression_v28.py http://127.0.0.1:18801
 """
 import sys, os, re, json, time, socket, subprocess, urllib.request, urllib.parse, urllib.error, http.cookiejar, threading

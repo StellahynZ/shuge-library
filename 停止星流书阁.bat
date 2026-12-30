@@ -1,0 +1,4 @@
+@echo off
+rem Stop Xingliu Shuge server: prefers data\runtime.json (pid/port), falls back to port 8765
+powershell -NoProfile -ExecutionPolicy Bypass -Command "$p = Join-Path (Get-Location) 'data\runtime.json'; if (Test-Path $p) { try { $j = Get-Content $p -Raw -Encoding UTF8 | ConvertFrom-Json; if ($j.pid) { Stop-Process -Id $j.pid -Force -ErrorAction SilentlyContinue; Write-Host ('Xingliu Shuge stopped (pid ' + $j.pid + ', port ' + $j.port + ').') } } catch { Write-Host 'Could not read runtime.json' } } else { $c = Get-NetTCPConnection -LocalPort 8765 -State Listen -ErrorAction SilentlyContinue; if ($c) { $c | ForEach-Object { Stop-Process -Id $_.OwningProcess -Force -ErrorAction SilentlyContinue }; Write-Host 'Xingliu Shuge stopped.' } else { Write-Host 'Xingliu Shuge is not running.' } }"
+ping -n 2 127.0.0.1 >nul

@@ -1,6 +1,6 @@
 {
-  "name": "书阁 · 本地书库",
-  "short_name": "书阁",
+  "name": "星流书阁 · 本地书库",
+  "short_name": "星流书阁",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",

@@ -1,9 +1,9 @@
 #!/usr/bin/env python
 # -*- coding: utf-8 -*-
 """
-书阁 · 本地小说书库（Shuge）
+星流书阁 · 本地小说书库（Xingliu Shuge）
 零依赖本地服务：索引/阅读本地 epub / txt / pdf / 漫画 / mobi / azw3 / fb2 / docx / rtf / html / umd 等多种格式与压缩包，提供书架、阅读器与管理界面。
-运行：python server.py   （Windows 下双击「启动书阁.bat」即可）
+运行：python server.py   （Windows 下双击「启动星流书阁.bat」即可）
 """
 import os
 import io
@@ -59,7 +59,7 @@ except Exception:
     pass
 
 APP = "shuge"
-VERSION = "V2.5.20261230.5"
+VERSION = "V2.5.20261230.6"
 BASE = os.path.dirname(os.path.abspath(__file__))
 
 
@@ -2095,7 +2095,7 @@ def scan_library(force=False, started=False):
                     with lock:
                         SCAN["done"] += 1
                         if SCAN["done"] % 50 == 0:
-                            print("[书阁] 整理中 %d / %d" % (SCAN["done"], SCAN["total"]), flush=True)
+                            print("[星流书阁] 整理中 %d / %d" % (SCAN["done"], SCAN["total"]), flush=True)
                     return r
 
                 workers = min(8, (os.cpu_count() or 4))
@@ -2508,8 +2508,8 @@ DEFAULT_EXPORT_TEMPLATE = {
     "name": "经典书摘卡（默认）",
     "header_md": "# {{book_title}} · 批注笔记",
     "header_html": "{{book_title}}",
-    "subtitle_html": "书阁 · 批注笔记 · 共 {{count}} 条 · 导出于 {{date}}",
-    "footer_html": "由 书阁 本地书库 导出 · 仅保存在本机",
+    "subtitle_html": "星流书阁 · 批注笔记 · 共 {{count}} 条 · 导出于 {{date}}",
+    "footer_html": "由 星流书阁 本地书库 导出 · 仅保存在本机",
     "fields": ["book", "author", "chapter", "quote", "note", "color", "pct", "time"],
     "colors": {"yellow": "黄", "green": "绿", "blue": "蓝", "pink": "粉", "purple": "紫", "underline": "下划线"},
 }
@@ -2542,7 +2542,7 @@ def clean_export_template(tpl, index=0):
         "header_md": str(tpl.get("header_md") if tpl.get("header_md") is not None else "{{book_title}}")[:300],
         "header_html": str(tpl.get("header_html") if tpl.get("header_html") is not None else "{{book_title}}")[:300],
         "subtitle_html": str(tpl.get("subtitle_html") if tpl.get("subtitle_html") is not None else "共 {{count}} 条 · 导出于 {{date}}")[:300],
-        "footer_html": str(tpl.get("footer_html") if tpl.get("footer_html") is not None else "由 书阁 本地书库 导出")[:300],
+        "footer_html": str(tpl.get("footer_html") if tpl.get("footer_html") is not None else "由 星流书阁 本地书库 导出")[:300],
         "fields": fields, "colors": colors,
     }
     return out
@@ -2851,7 +2851,7 @@ def load_password_dict():
 def save_password_dict(lines):
     os.makedirs(DATA_DIR, exist_ok=True)
     with open(PASSWORD_DICT_PATH, "w", encoding="utf-8") as f:
-        f.write("# 书阁解压密码字典：一行一个密码，以 # 开头是注释\n")
+        f.write("# 星流书阁解压密码字典：一行一个密码，以 # 开头是注释\n")
         for ln in lines:
             ln = str(ln).strip()
             if ln:
@@ -3578,7 +3578,7 @@ def validate_full_backup(src):
                 except Exception:
                     res["warnings"].append("manifest.json 无法解析，已跳过版本说明检查")
             if isinstance(manifest, dict) and manifest.get("app") and manifest.get("app") != APP:
-                res["error"] = "这个备份不是书阁创建的（app=%s），拒绝恢复" % str(manifest.get("app"))[:30]
+                res["error"] = "这个备份不是星流书阁创建的（app=%s），拒绝恢复" % str(manifest.get("app"))[:30]
                 return res
             db_bytes = z.read("data/library.db")
             tmpdir = tempfile.mkdtemp(prefix="shuge_bakchk_")
@@ -3604,7 +3604,7 @@ def validate_full_backup(src):
                 return res
             sv = int(res["schema_version"] or 0)
             if sv > SCHEMA_VERSION:
-                res["error"] = "备份来自更新版本的书阁（数据结构 v%d，当前程序只支持到 v%d），请先升级书阁再恢复" % (sv, SCHEMA_VERSION)
+                res["error"] = "备份来自更新版本的星流书阁（数据结构 v%d，当前程序只支持到 v%d），请先升级星流书阁再恢复" % (sv, SCHEMA_VERSION)
                 return res
             if sv < 1:
                 res["warnings"].append("备份的数据结构版本很旧（v%d），恢复后会自动升级补齐字段" % sv)
@@ -3630,7 +3630,7 @@ def _json_default(o):
 
 class Handler(BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.1"
-    server_version = "Shuge/" + VERSION
+    server_version = "XingliuShuge/" + VERSION
     timeout = 120  # 防止局域网内半开连接 / 慢速请求永久占住线程
 
     def log_message(self, fmt, *args):
@@ -3669,7 +3669,7 @@ class Handler(BaseHTTPRequestHandler):
                 ec = obj.get("code") if str(obj.get("code", "")).startswith("SH-") else ERR.classify(code, dev_msg, self.path)
                 ent = ERR.lookup(ec) or ERR.lookup("SH-SYSTEM-001")
                 if ent is None:
-                    ent = {"code": "SH-SYSTEM-001", "message": "书阁遇到了一点小问题，已经记录下来", "dev": "", "http": 500, "log": True}
+                    ent = {"code": "SH-SYSTEM-001", "message": "星流书阁遇到了一点小问题，已经记录下来", "dev": "", "http": 500, "log": True}
                 ec = ent["code"]
                 rid = getattr(self, "_rid", "") or ERR.new_rid()
                 user_msg = ent["message"]
@@ -3912,7 +3912,7 @@ class Handler(BaseHTTPRequestHandler):
         if not self._client_in_lan():
             self.close_connection = True
             try:
-                self.send_json({"error": "书阁只允许本机或同一局域网（Wi-Fi）内的设备访问，已拒绝外部网络请求"}, 403)
+                self.send_json({"error": "星流书阁只允许本机或同一局域网（Wi-Fi）内的设备访问，已拒绝外部网络请求"}, 403)
             except Exception:
                 pass
             return False
@@ -3981,11 +3981,11 @@ class Handler(BaseHTTPRequestHandler):
     def api_local_recover(self, body):
         """本机自救：关闭局域网共享回到纯本机模式（只允许本机发起的请求）。"""
         if not self._client_is_this_machine():
-            return self.send_json({"error": "只有书阁所在的这台电脑才能关闭局域网共享并回到本机模式"}, 403)
+            return self.send_json({"error": "只有星流书阁所在的这台电脑才能关闭局域网共享并回到本机模式"}, 403)
         CFG["share_mode"] = False
         save_config()
         log("LAN share disabled from local recovery (client=%s)" % (self.client_address[0] if self.client_address else "?"))
-        return self.send_json({"ok": True, "message": "已关闭局域网共享，回到本机模式；请刷新页面。重启书阁后将只监听 127.0.0.1。"})
+        return self.send_json({"ok": True, "message": "已关闭局域网共享，回到本机模式；请刷新页面。重启星流书阁后将只监听 127.0.0.1。"})
 
     def _init_auth(self):
         self._auth = self._build_auth()
@@ -4746,7 +4746,7 @@ class Handler(BaseHTTPRequestHandler):
             if path == "/api/local_recover":
                 # 未登录也可调用，但只允许本机来源 + 严格同源 JSON 请求
                 if not self._client_is_this_machine():
-                    return self.send_json({"error": "只有书阁所在的这台电脑才能关闭局域网共享并回到本机模式"}, 403)
+                    return self.send_json({"error": "只有星流书阁所在的这台电脑才能关闭局域网共享并回到本机模式"}, 403)
                 if not self._origin_ok():
                     return self.send_json({"error": "forbidden origin"}, 403)
                 ct = (self.headers.get("Content-Type") or "").split(";")[0].strip().lower()
@@ -4902,7 +4902,7 @@ class Handler(BaseHTTPRequestHandler):
                 return self.api_auto_tag_rules_apply()
             if path == "/api/local_import":
                 if not self._client_is_this_machine():
-                    return self.send_json({"error": "本机导入只允许书阁所在的电脑调用"}, 403)
+                    return self.send_json({"error": "本机导入只允许星流书阁所在的电脑调用"}, 403)
                 return self.api_local_import(body)
             if path == "/api/pipeline/preview":
                 if not self._need_admin(): return
@@ -5598,7 +5598,7 @@ class Handler(BaseHTTPRequestHandler):
         if ext == "pdf":
             return self.send_json({"kind": "pdf", "total": 1, "chapters": [{"i": 0, "t": "PDF 文档"}]})
         return self.send_json({"kind": "ext", "total": 0, "chapters": [],
-                               "message": "暂不支持在书阁内直接阅读 .%s 格式，可用系统程序打开" % ext.upper()})
+                               "message": "暂不支持在星流书阁内直接阅读 .%s 格式，可用系统程序打开" % ext.upper()})
 
     def api_book_content(self, bid, idx):
         conn = db()
@@ -5684,7 +5684,7 @@ class Handler(BaseHTTPRequestHandler):
             "mobi": "application/x-mobipocket-ebook", "azw3": "application/octet-stream",
             "fb2": "application/x-fictionbook+xml", "docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
             "doc": "application/msword", "rtf": "application/rtf",
-            # HTML 类书籍的 raw 不按 text/html 返回，避免书籍内脚本在书阁同源下执行（阅读走清洗后的 content 接口）
+            # HTML 类书籍的 raw 不按 text/html 返回，避免书籍内脚本在星流书阁同源下执行（阅读走清洗后的 content 接口）
             "html": "text/plain; charset=utf-8", "htm": "text/plain; charset=utf-8", "xhtml": "text/plain; charset=utf-8",
             "umd": "application/octet-stream", "cbz": "application/vnd.comicbook+zip",
             "cbr": "application/vnd.comicbook-rar",
@@ -5753,9 +5753,9 @@ class Handler(BaseHTTPRequestHandler):
         return self.send_bytes(data, ctype, cache="no-store", extra_headers=headers)
 
     def api_offline_sync_import(self, body):
-        """导入手机离线包里导出的阅读记录（同步文件或同步码）。严格校验，只认书阁自己的格式。"""
+        """导入手机离线包里导出的阅读记录（同步文件或同步码）。严格校验，只认星流书阁自己的格式。"""
         if not isinstance(body, dict) or body.get("shuge_offline_sync") != 1:
-            return self.send_json({"code": "SH-OFFLINE-010", "error": "这不是书阁导出的阅读记录文件"}, 400)
+            return self.send_json({"code": "SH-OFFLINE-010", "error": "这不是星流书阁导出的阅读记录文件"}, 400)
         bid = str(body.get("book_id") or "").strip()
         if not re.fullmatch(r"[0-9a-f]{6,16}", bid):
             return self.send_json({"code": "SH-OFFLINE-011", "error": "阅读记录里的书籍编号无效"}, 400)
@@ -5782,7 +5782,7 @@ class Handler(BaseHTTPRequestHandler):
         try:
             b = get_book(conn, bid, self.uid)
             if not b:
-                return self.send_json({"code": "SH-OFFLINE-003", "error": "书阁里没有这本书（可能被移动或删除了）"}, 404)
+                return self.send_json({"code": "SH-OFFLINE-003", "error": "星流书阁里没有这本书（可能被移动或删除了）"}, 404)
             bfp = str(b.get("fp") or "")
             if fp and bfp and fp != bfp:
                 return self.send_json({"code": "SH-OFFLINE-014", "error": "这本书在电脑上已经变了"}, 409)
@@ -6920,10 +6920,10 @@ class Handler(BaseHTTPRequestHandler):
             return self.send_bytes(data, "text/csv; charset=utf-8",
                                    extra_headers={"Content-Disposition": "attachment; filename*=UTF-8''all-annotations.csv"})
         if fmt == "html":
-            data = build_annotations_html("书阁 · 全部批注笔记", sections, tpl=tpl).encode("utf-8")
+            data = build_annotations_html("星流书阁 · 全部批注笔记", sections, tpl=tpl).encode("utf-8")
             return self.send_bytes(data, "text/html; charset=utf-8",
                                    extra_headers={"Content-Disposition": "attachment; filename*=UTF-8''all-annotations.html"})
-        ctx = {"book_title": "书阁 · 全部批注笔记", "title": "书阁 · 全部批注笔记", "author": "",
+        ctx = {"book_title": "星流书阁 · 全部批注笔记", "title": "星流书阁 · 全部批注笔记", "author": "",
                "count": len(all_rows), "books": len(sections), "date": time.strftime("%Y-%m-%d %H:%M")}
         md = [_tpl_expand(tpl.get("header_md") or "# {{book_title}}", ctx), ""]
         if "{{count}}" not in (tpl.get("header_md") or ""):
@@ -7319,7 +7319,7 @@ class Handler(BaseHTTPRequestHandler):
 
     def api_pipeline_preview(self, body):
         if not self._client_is_this_machine():
-            return self.send_json({"error": "入库整理需要读取本机文件夹，只能在书阁所在的电脑上操作"}, 403)
+            return self.send_json({"error": "入库整理需要读取本机文件夹，只能在星流书阁所在的电脑上操作"}, 403)
         if not lib_ready():
             return self.send_json({"error": "请先选择书库文件夹"}, 400)
         src_dir = os.path.abspath(os.path.expanduser(str(body.get("dir") or "").strip().strip('"')))
@@ -7539,7 +7539,7 @@ class Handler(BaseHTTPRequestHandler):
 
     def api_pipeline_apply(self, body):
         if not self._client_is_this_machine():
-            return self.send_json({"error": "入库整理只能在书阁所在的电脑上操作"}, 403)
+            return self.send_json({"error": "入库整理只能在星流书阁所在的电脑上操作"}, 403)
         jid, job = self._pipeline_job(body.get("job_id"))
         if not job:
             return self.send_404("整理任务不存在")
@@ -7583,7 +7583,7 @@ class Handler(BaseHTTPRequestHandler):
 
     def api_pipeline_undo(self, body):
         if not self._client_is_this_machine():
-            return self.send_json({"error": "入库整理只能在书阁所在的电脑上操作"}, 403)
+            return self.send_json({"error": "入库整理只能在星流书阁所在的电脑上操作"}, 403)
         jid, job = self._pipeline_job(body.get("job_id"))
         if not job:
             return self.send_404("整理任务不存在")
@@ -8038,12 +8038,12 @@ class Handler(BaseHTTPRequestHandler):
         return self.send_json({"ok": True, **stats})
 
     def api_scrape_search(self, bid, qs):
-        # 书阁已彻底禁用所有联网功能（包括元数据刮削），保留路由仅返回明确错误
-        return self.send_json({"error": "书阁不联网：已禁用在线查询 / 元数据抓取功能，请手动编辑书籍信息"}, 403)
+        # 星流书阁已彻底禁用所有联网功能（包括元数据刮削），保留路由仅返回明确错误
+        return self.send_json({"error": "星流书阁不联网：已禁用在线查询 / 元数据抓取功能，请手动编辑书籍信息"}, 403)
 
     def api_scrape_apply(self, bid, body):
         # 同上：不发起任何外部请求，也不接受外部封面 URL
-        return self.send_json({"error": "书阁不联网：已禁用联网应用元数据功能，请手动编辑书籍信息"}, 403)
+        return self.send_json({"error": "星流书阁不联网：已禁用联网应用元数据功能，请手动编辑书籍信息"}, 403)
 
     def api_upload(self):
         self.close_connection = True  # 上传连接用完即关，避免未读完的请求体污染 keep-alive
@@ -8123,7 +8123,7 @@ class Handler(BaseHTTPRequestHandler):
     def api_local_import(self, body):
         """桌面壳 / 本机拖拽导入：把本机路径的文件复制到书库 _上传 并入库（仅本机来源）。"""
         if not self._client_is_this_machine():
-            return self.send_json({"error": "本机导入只允许书阁所在的电脑调用"}, 403)
+            return self.send_json({"error": "本机导入只允许星流书阁所在的电脑调用"}, 403)
         if not lib_ready():
             return self.send_json({"error": "还没有选择书库"}, 400)
         paths = body.get("paths") if isinstance(body.get("paths"), list) else ([body.get("path")] if body.get("path") else [])
@@ -8201,17 +8201,17 @@ class Handler(BaseHTTPRequestHandler):
     def api_pair_create(self, body):
         """本机管理员生成一次性扫码接入二维码（仅局域网私网地址，5 分钟有效，只能使用一次）。"""
         if not self._client_is_this_machine():
-            return self.send_json({"error": "扫码接入二维码只允许在书阁所在的这台电脑上生成"}, 403)
+            return self.send_json({"error": "扫码接入二维码只允许在星流书阁所在的这台电脑上生成"}, 403)
         if self.role != "admin":
             return self.send_json({"error": "需要管理员权限"}, 403)
         if not share_mode():
-            return self.send_json({"error": "当前未开启局域网共享。请先在 设置 → 局域网共享 开启并重启书阁，再来生成二维码。"}, 400)
+            return self.send_json({"error": "当前未开启局域网共享。请先在 设置 → 局域网共享 开启并重启星流书阁，再来生成二维码。"}, 400)
         try:
             bind_host = str(self.server.server_address[0] or "")
         except Exception:
             bind_host = ""
         if bind_host in ("127.0.0.1", "::1", "localhost"):
-            return self.send_json({"error": "当前书阁只监听本机地址（127.0.0.1），手机无法访问。请重启书阁让局域网监听生效后再生成二维码。"}, 400)
+            return self.send_json({"error": "当前星流书阁只监听本机地址（127.0.0.1），手机无法访问。请重启星流书阁让局域网监听生效后再生成二维码。"}, 400)
         try:
             port = self.server.server_address[1]
         except Exception:
@@ -8295,10 +8295,10 @@ class Handler(BaseHTTPRequestHandler):
         color = "#e5c98d" if ok else "#f0967f"
         meta = '<meta http-equiv="refresh" content="0;url=/">' if auto_redirect else ""
         script = "<script>setTimeout(function(){location.replace('/');},120);</script>" if auto_redirect else ""
-        link = '<p><a href="/" style="color:#e5c98d">进入书阁</a></p>' if ok else '<p style="color:#8a7a64">请回到书阁电脑上重新生成二维码。</p>'
+        link = '<p><a href="/" style="color:#e5c98d">进入星流书阁</a></p>' if ok else '<p style="color:#8a7a64">请回到星流书阁电脑上重新生成二维码。</p>'
         return ("<!doctype html><html lang=\"zh-CN\"><head><meta charset=\"utf-8\">"
                 "<meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">" + meta +
-                "<title>书阁 · 扫码接入</title><style>"
+                "<title>星流书阁 · 扫码接入</title><style>"
                 "html,body{margin:0;height:100%;background:#11100d;color:#ece4d3;font-family:'Microsoft YaHei UI','PingFang SC',sans-serif}"
                 ".wrap{min-height:100%;display:flex;align-items:center;justify-content:center;padding:24px;box-sizing:border-box}"
                 ".card{width:min(420px,100%);background:#1b1813;border:1px solid rgba(255,244,220,.16);border-radius:16px;padding:28px 24px;text-align:center}"
@@ -8306,18 +8306,18 @@ class Handler(BaseHTTPRequestHandler):
                 "h1{font-size:20px;margin:10px 0 12px;color:" + color + "}"
                 "p{font-size:13.5px;line-height:1.8;color:#a89b84;margin:8px 0}"
                 "a{font-size:14px}"
-                "</style></head><body><div class=\"wrap\"><div class=\"card\"><div class=\"brand\">书阁</div>"
+                "</style></head><body><div class=\"wrap\"><div class=\"card\"><div class=\"brand\">星流书阁</div>"
                 "<h1>" + htmlmod.escape(title) + "</h1><p>" + htmlmod.escape(message) + "</p>" + link +
                 "</div></div>" + script + "</body></html>")
 
     def _serve_join_page(self, qs):
-        """手机扫码打开的页面：校验一次性 token -> 绑定会话 cookie -> 自动进入书阁（仅私网局域网）。"""
+        """手机扫码打开的页面：校验一次性 token -> 绑定会话 cookie -> 自动进入星流书阁（仅私网局域网）。"""
         token = (qs.get("t", [""])[0] or "").strip()
         if not share_mode():
-            return self.send_bytes(self._join_page_html("未开启局域网共享", "当前书阁处于本机单机模式，无法扫码接入。请在书阁电脑的「设置 → 局域网共享」开启共享并重启书阁。").encode("utf-8"),
+            return self.send_bytes(self._join_page_html("未开启局域网共享", "当前星流书阁处于本机单机模式，无法扫码接入。请在星流书阁电脑的「设置 → 局域网共享」开启共享并重启星流书阁。").encode("utf-8"),
                                    "text/html; charset=utf-8", 403, cache="no-store")
         if not token:
-            return self.send_bytes(self._join_page_html("二维码无效", "缺少接入凭证，请重新扫描书阁电脑上显示的二维码。").encode("utf-8"),
+            return self.send_bytes(self._join_page_html("二维码无效", "缺少接入凭证，请重新扫描星流书阁电脑上显示的二维码。").encode("utf-8"),
                                    "text/html; charset=utf-8", 400, cache="no-store")
         now = time.time()
         rec = None
@@ -8336,11 +8336,11 @@ class Handler(BaseHTTPRequestHandler):
         if rec is None:
             state = locals().get("err", "invalid")
             if state == "used":
-                title, msg = "二维码已使用", "这个二维码已经接入过一台设备，为安全起见只能使用一次。请在书阁电脑上重新生成二维码。"
+                title, msg = "二维码已使用", "这个二维码已经接入过一台设备，为安全起见只能使用一次。请在星流书阁电脑上重新生成二维码。"
             elif state == "expired":
-                title, msg = "二维码已过期", "二维码有效期为 5 分钟，请回到书阁电脑上点击刷新后再扫描。"
+                title, msg = "二维码已过期", "二维码有效期为 5 分钟，请回到星流书阁电脑上点击刷新后再扫描。"
             else:
-                title, msg = "二维码无效", "没有找到对应的接入凭证，请在书阁电脑上重新生成二维码。"
+                title, msg = "二维码无效", "没有找到对应的接入凭证，请在星流书阁电脑上重新生成二维码。"
             return self.send_bytes(self._join_page_html(title, msg).encode("utf-8"),
                                    "text/html; charset=utf-8", 410 if state in ("used", "expired") else 404, cache="no-store")
         # 确实有 token 才创建会话（单次使用；失败回滚 used 标记）
@@ -8362,7 +8362,7 @@ class Handler(BaseHTTPRequestHandler):
                 if token in PAIR_TOKENS:
                     PAIR_TOKENS[token]["used"] = False; PAIR_TOKENS[token]["used_at"] = 0
             log("pair_claim failed: %s" % str(e)[:150])
-            return self.send_bytes(self._join_page_html("接入失败", "创建本机登录会话失败，请稍后重试或在书阁电脑上重新生成二维码。").encode("utf-8"),
+            return self.send_bytes(self._join_page_html("接入失败", "创建本机登录会话失败，请稍后重试或在星流书阁电脑上重新生成二维码。").encode("utf-8"),
                                    "text/html; charset=utf-8", 500, cache="no-store")
         with PAIR_LOCK:
             if token in PAIR_TOKENS:
@@ -8372,7 +8372,7 @@ class Handler(BaseHTTPRequestHandler):
         except Exception:
             pass
         cookie = "shuge_sid=%s; Path=/; HttpOnly; SameSite=Lax; Max-Age=%d" % (ses["sid"], AUTH.SESSION_DAYS * 86400)
-        page = self._join_page_html("扫码接入成功", "已通过本机局域网安全接入书阁（角色：" + ("访客只读" if urole == "guest" else "管理员") + "），正在进入书架…", ok=True, auto_redirect=True)
+        page = self._join_page_html("扫码接入成功", "已通过本机局域网安全接入星流书阁（角色：" + ("访客只读" if urole == "guest" else "管理员") + "），正在进入书架…", ok=True, auto_redirect=True)
         return self.send_bytes(page.encode("utf-8"), "text/html; charset=utf-8", 200, cache="no-store",
                                extra_headers={"Set-Cookie": cookie, "Referrer-Policy": "no-referrer"})
 
@@ -8392,7 +8392,7 @@ class Handler(BaseHTTPRequestHandler):
             "pair_ready": bool(share_mode() and urls and str(bind_host) not in ("127.0.0.1", "::1", "localhost")),
             "pair_ttl": PAIR_TTL,
             "policy": "仅同一 Wi-Fi / 局域网私网来源可访问；公网 IP 一律 403 拒绝；不连互联网、不做端口映射",
-            "notice": "首次开启/变更共享设置后需要重启书阁才会切换监听地址；本机访问始终免登录。" if share_mode() else "当前为本机单机模式：只监听 127.0.0.1，仅本机可访问，不连互联网。",
+            "notice": "首次开启/变更共享设置后需要重启星流书阁才会切换监听地址；本机访问始终免登录。" if share_mode() else "当前为本机单机模式：只监听 127.0.0.1，仅本机可访问，不连互联网。",
             "offline": True,
         })
 
@@ -8405,7 +8405,7 @@ class Handler(BaseHTTPRequestHandler):
         finally:
             conn.close()
         if fmt == "md":
-            t = "# 书阁书单 · %s\n\n共 %d 本\n\n" % (time.strftime("%Y-%m-%d"), len(books))
+            t = "# 星流书阁书单 · %s\n\n共 %d 本\n\n" % (time.strftime("%Y-%m-%d"), len(books))
             for b in sorted(books, key=lambda x: (x.get("title") or x["name"]).lower()):
                 st = "已读" if b["status"] == "done" else ("在读 %d%%" % round(b.get("pct") or 0) if b["status"] == "reading" else "未读")
                 t += "- 《%s》%s（%s，%s%s）\n" % (
@@ -9199,12 +9199,12 @@ class Handler(BaseHTTPRequestHandler):
             log("share_mode enabled by user %s" % self.uid)
             return self.send_json({"ok": True, "share_mode": True, "restart_required": True,
                                    "lan_urls": AUTH.lan_urls(int(CFG.get("port") or 8765)),
-                                   "message": "已开启局域网共享（仅限同一 Wi-Fi / 局域网内的设备访问，公网 IP 一律拒绝，不连互联网）：请关闭黑色窗口并重新双击「启动书阁.bat」，之后用刚才的管理员账号登录，同一 Wi-Fi 下的手机/电脑即可访问。"})
+                                   "message": "已开启局域网共享（仅限同一 Wi-Fi / 局域网内的设备访问，公网 IP 一律拒绝，不连互联网）：请关闭黑色窗口并重新双击「启动星流书阁.bat」，之后用刚才的管理员账号登录，同一 Wi-Fi 下的手机/电脑即可访问。"})
         CFG["share_mode"] = False
         save_config()
         log("share_mode disabled by user %s" % self.uid)
         return self.send_json({"ok": True, "share_mode": False, "restart_required": True,
-                               "message": "已关闭局域网共享，重启书阁后恢复本机免登录。"})
+                               "message": "已关闭局域网共享，重启星流书阁后恢复本机免登录。"})
 
     def api_config_set(self, body):
         if "fulltext" in body:
@@ -9465,7 +9465,7 @@ class Handler(BaseHTTPRequestHandler):
                     ok = False
             if not ok:
                 return self.send_bytes(b"Authentication required", "text/plain", code=401,
-                                       extra_headers={"WWW-Authenticate": 'Basic realm="Shuge"'})
+                                       extra_headers={"WWW-Authenticate": 'Basic realm="Xingliu Shuge"'})
         host = self.headers.get("Host") or ("127.0.0.1:%d" % self.server.server_address[1])
         base = "http://" + host
         uid = self.uid or 1
@@ -9867,7 +9867,7 @@ def build_annotations_html(title, sections, tpl=None):
                 card += '<div class="meta">%s</div>' % " · ".join(meta)
             parts.append('<article class="card" style="border-left-color:%s">%s</article>' % (hexc, card))
         parts.append('</section>')
-    body = "".join(parts) if parts else '<div class="empty">还没有批注。在书阁阅读器里选中文字，就能高亮、下划线和写想法。</div>'
+    body = "".join(parts) if parts else '<div class="empty">还没有批注。在星流书阁阅读器里选中文字，就能高亮、下划线和写想法。</div>'
     css = (
         "*{box-sizing:border-box}body{margin:0;background:#f3ede0;color:#2c251c;font-family:'Songti SC','Noto Serif SC',Georgia,serif;line-height:1.85}"
         ".page{max-width:820px;margin:0 auto;padding:42px 26px 70px}"
@@ -9894,7 +9894,7 @@ def build_annotations_html(title, sections, tpl=None):
     return (
         '<!DOCTYPE html><html lang="zh-CN"><head><meta charset="utf-8">'
         '<meta name="viewport" content="width=device-width,initial-scale=1">'
-        '<title>%s · 书阁批注笔记</title><style>%s</style></head><body><div class="page">'
+        '<title>%s · 星流书阁批注笔记</title><style>%s</style></head><body><div class="page">'
         '<header><h1>%s</h1><div class="sub">%s</div></header>'
         '%s<div class="foot">%s</div></div></body></html>'
     ) % (e(title), css, h1, sub, body, foot)
@@ -9957,7 +9957,7 @@ def main():
         log("env admin setup failed: %s" % e)
     port = int(CFG.get("port") or 8765)
     if _port_has_shuge(port):
-        print("[书阁] 服务已在运行：http://127.0.0.1:%d" % port)
+        print("[星流书阁] 服务已在运行：http://127.0.0.1:%d" % port)
         if not _no_browser():
             webbrowser.open("http://127.0.0.1:%d/" % port)
         return
@@ -9975,7 +9975,7 @@ def main():
             continue
     if server is None:
         log("start failed: %s" % last_err)
-        print("[书阁] 无法启动服务：端口被别的程序占用了，请关掉占用端口的程序或换个端口再试。（SH-PORT-001）\n      技术信息：%s" % last_err)
+        print("[星流书阁] 无法启动服务：端口被别的程序占用了，请关掉占用端口的程序或换个端口再试。（SH-PORT-001）\n      技术信息：%s" % last_err)
         if not _no_browser():
             input("按回车退出...")
         return
@@ -9987,13 +9987,13 @@ def main():
     except Exception:
         pass
     print("=" * 52)
-    print("  书阁 · 本地小说书库  %s" % VERSION)
+    print("  星流书阁 · 本地小说书库  %s" % VERSION)
     if lib_ready():
         print("  书库目录：%s" % LIB_DIR)
     else:
         print("  尚未选择书库：请在打开的页面里选择你的书库文件夹")
     print("  访问地址：%s" % url)
-    print("  离线模式：不连互联网、不上传任何数据（书阁不发起任何外部网络请求）")
+    print("  离线模式：不连互联网、不上传任何数据（星流书阁不发起任何外部网络请求）")
     if share_mode():
         print("  局域网共享：已开启（仅同一 Wi-Fi / 局域网内可访问，需要登录；公网 IP 会被拒绝）")
         for lu in AUTH.lan_urls(port):
@@ -10010,7 +10010,7 @@ def main():
     try:
         server.serve_forever()
     except KeyboardInterrupt:
-        print("\n[书阁] 已退出")
+        print("\n[星流书阁] 已退出")
     finally:
         try:
             if os.path.isfile(RUNTIME_PATH):

@@ -13,7 +13,7 @@
       "header_md": "# 《{{book_title}}》批注笔记",
       "header_html": "{{book_title}}",
       "subtitle_html": "共 {{count}} 条 · {{date}}",
-      "footer_html": "由书阁本地导出 · 仅保存在本机",
+      "footer_html": "由星流书阁本地导出 · 仅保存在本机",
       "fields": ["book", "author", "chapter", "quote", "note", "color"],
       "colors": {"yellow": "黄", "green": "绿", "blue": "蓝", "pink": "粉", "purple": "紫", "underline": "下划线"}
     }

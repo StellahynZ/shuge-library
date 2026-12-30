@@ -37,8 +37,8 @@ jobs:
       - name: Smoke check staged package
         shell: pwsh
         run: |
-          $app = "build/stage/书阁"
-          if (-not (Test-Path (Join-Path $app "书阁.exe"))) { throw "missing 书阁.exe" }
+          $app = "build/stage/星流书阁"
+          if (-not (Test-Path (Join-Path $app "星流书阁.exe"))) { throw "missing 星流书阁.exe" }
           if (-not (Test-Path (Join-Path $app "runtime/python/python.exe"))) { throw "missing runtime python" }
           if (-not (Test-Path (Join-Path $app "web/app.js"))) { throw "missing web/app.js" }
           & (Join-Path $app "runtime/python/python.exe") --version
@@ -49,5 +49,5 @@ jobs:
         run: |
           $line = Select-String -LiteralPath server.py -Pattern '^VERSION\s*=\s*"([^"]+)"' | Select-Object -First 1
           $version = $line.Matches[0].Groups[1].Value
-          python scripts/package_release.py --root "build/stage/书阁" --version $version --output "dist/Shuge-$version-windows-portable-unsigned.zip" --sha256-file dist/SHA256SUMS.txt
+          python scripts/package_release.py --root "build/stage/星流书阁" --version $version --output "dist/XingliuShuge-$version-windows-portable-unsigned.zip" --sha256-file dist/SHA256SUMS.txt
           Get-Content dist/SHA256SUMS.txt

@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""书阁 v2.7 第二轮回归：阅读手感 / 误触防护 / 进度不丢 / 原版 EPUB / 壁纸 / 错误目录
+"""星流书阁 v2.7 第二轮回归：阅读手感 / 误触防护 / 进度不丢 / 原版 EPUB / 壁纸 / 错误目录
 用法: python3 scripts/regression_v27.py http://127.0.0.1:18801 [library_dir]
 需要: playwright + chromium（/usr/local/bin/chromium）
 """

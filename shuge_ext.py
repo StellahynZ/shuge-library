@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""书阁 · 开放接口：OPDS 1.2 目录订阅 与 KOReader KOSync 同步。"""
+"""星流书阁 · 开放接口：OPDS 1.2 目录订阅 与 KOReader KOSync 同步。"""
 import time
 import json
 import hmac
@@ -48,8 +48,8 @@ def opds_root(base):
             % (xesc(title), xesc(path), now, xesc(desc), base + path, OPDS_NAV))
     xml = ('<?xml version="1.0" encoding="utf-8"?>\n'
            '<feed xmlns="http://www.w3.org/2005/Atom" xmlns:opds="http://opds-spec.org/2010/catalog">\n'
-           '<id>urn:shuge:opds:root</id><title>书阁 · 本地书库</title><updated>%s</updated>\n'
-           '<author><name>Shuge</name></author>\n'
+           '<id>urn:shuge:opds:root</id><title>星流书阁 · 本地书库</title><updated>%s</updated>\n'
+           '<author><name>Xingliu Shuge</name></author>\n'
            '<link rel="self" href="%s/opds" type="%s"/>\n'
            '<link rel="search" href="%s/opds/opensearch.xml" type="application/opensearchdescription+xml"/>\n'
            '%s\n</feed>' % (now, base, OPDS_NAV, base, "\n".join(body)))
@@ -59,7 +59,7 @@ def opds_root(base):
 def opds_search_desc(base):
     xml = ('<?xml version="1.0" encoding="utf-8"?>\n'
            '<OpenSearchDescription xmlns="http://a9.com/-/spec/opensearch/1.1/">\n'
-           '<ShortName>书阁</ShortName><Description>搜索书阁书库</Description>\n'
+           '<ShortName>星流书阁</ShortName><Description>搜索星流书阁书库</Description>\n'
            '<InputEncoding>UTF-8</InputEncoding>\n'
            '<Url type="application/atom+xml" template="%s/opds/search?q={searchTerms}"/>\n'
            '</OpenSearchDescription>' % base)

@@ -1,10 +1,10 @@
 #requires -Version 7.0
 <#
 .SYNOPSIS
-构建书阁 Windows 绿色便携包（未签名）到暂存目录。
+构建星流书阁 Windows 绿色便携包（未签名）到暂存目录。
 
 .DESCRIPTION
-- 用 Windows 自带 .NET Framework 4.x 的 csc.exe 从 desktop/ShugeShell.cs 编译 书阁.exe
+- 用 Windows 自带 .NET Framework 4.x 的 csc.exe 从 desktop/ShugeShell.cs 编译 星流书阁.exe
 - 从白名单复制源码、web、文档与脚本
 - 准备 runtime/python：默认从 python.org 下载固定版本的 embeddable zip；
   也可用 -RuntimeDirectory 指定本机已有 Python 运行时（离线构建/本地验证）
@@ -17,7 +17,7 @@
 Python embeddable 版本，默认 3.12.10。
 
 .PARAMETER OutputDirectory
-暂存输出目录，默认 build/stage；脚本会在其中创建 书阁/ 文件夹。
+暂存输出目录，默认 build/stage；脚本会在其中创建 星流书阁/ 文件夹。
 
 .PARAMETER RuntimeDirectory
 可选：本机已有 Python embeddable 目录（包含 python.exe），指定后不联网下载。
@@ -50,18 +50,18 @@ if (-not $Version) {
 }
 
 $OutputDirectory = Resolve-RepoPath $OutputDirectory
-$AppDir = Join-Path $OutputDirectory "书阁"
+$AppDir = Join-Path $OutputDirectory "星流书阁"
 if (Test-Path -LiteralPath $AppDir) { Remove-Item -LiteralPath $AppDir -Recurse -Force }
 New-Item -ItemType Directory -Path $AppDir -Force | Out-Null
 
-Write-Host "[1/4] 编译桌面壳 书阁.exe ..."
+Write-Host "[1/4] 编译桌面壳 星流书阁.exe ..."
 $cscCandidates = @(
     (Join-Path $env:WINDIR "Microsoft.NET\Framework64\v4.0.30319\csc.exe"),
     (Join-Path $env:WINDIR "Microsoft.NET\Framework\v4.0.30319\csc.exe")
 )
 $csc = $cscCandidates | Where-Object { Test-Path -LiteralPath $_ } | Select-Object -First 1
 if (-not $csc) { throw "未找到 .NET Framework 4.x 的 csc.exe；请在 Windows 10/11 上构建" }
-$exePath = Join-Path $AppDir "书阁.exe"
+$exePath = Join-Path $AppDir "星流书阁.exe"
 $iconPath = Join-Path $RepoRoot "desktop\shuge.ico"
 $manifestPath = Join-Path $RepoRoot "desktop\app.manifest"
 $shellSource = Join-Path $RepoRoot "desktop\ShugeShell.cs"
@@ -81,7 +81,7 @@ $cscArgs = @(
 & $csc @cscArgs
 if ($LASTEXITCODE -ne 0) { throw "csc.exe 编译失败（退出码 $LASTEXITCODE）" }
 $vi = (Get-Item -LiteralPath $exePath).VersionInfo
-Write-Host ("      已生成 书阁.exe (" + (Get-Item -LiteralPath $exePath).Length + " 字节, FileVersion=" + $vi.FileVersion + ", ProductVersion=" + $vi.ProductVersion + ")")
+Write-Host ("      已生成 星流书阁.exe (" + (Get-Item -LiteralPath $exePath).Length + " 字节, FileVersion=" + $vi.FileVersion + ", ProductVersion=" + $vi.ProductVersion + ")")
 
 Write-Host "[2/4] 复制程序文件 ..."
 $rootFiles = @(
@@ -92,8 +92,11 @@ $rootFiles = @(
     "shuge_fts.py",
     "shuge_ops.py",
     "shuge_qr.py",
-    "启动书阁.bat",
-    "停止书阁.bat",
+    "shuge_errors.py",
+    "shuge_offline.py",
+    "shuge_safety.py",
+    "启动星流书阁.bat",
+    "停止星流书阁.bat",
     "安装文件关联.bat",
     "卸载文件关联.bat",
     "LICENSE",

@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""书阁 · 手机离线阅读包（自包含单文件 HTML / 标准 EPUB）。
+"""星流书阁 · 手机离线阅读包（自包含单文件 HTML / 标准 EPUB）。
 
 安全设计（默认即安全，用户无感）：
 - 离线包不联网：HTML 头部带 CSP（default-src 'none'；connect-src 'none'；只允许内联样式/脚本与 data: 图片）。
@@ -201,7 +201,7 @@ READER_JS = r"""
     var payload = syncPayload();
     $('syncText').value = JSON.stringify(payload);
     $('syncText').select();
-    toast('同步码已生成，回连后粘贴到书阁「导入阅读记录」');
+    toast('同步码已生成，回连后粘贴到星流书阁「导入阅读记录」');
   });
   $('btnSyncFile').addEventListener('click', function(){
     var payload = syncPayload();
@@ -209,7 +209,7 @@ READER_JS = r"""
       var blob = new Blob([JSON.stringify(payload)], {type: 'application/json'});
       var url = URL.createObjectURL(blob);
       var a = document.createElement('a');
-      a.href = url; a.download = '书阁阅读记录-' + (data.book_id || 'book') + '.json';
+      a.href = url; a.download = '星流书阁阅读记录-' + (data.book_id || 'book') + '.json';
       document.body.appendChild(a); a.click();
       setTimeout(function(){ document.body.removeChild(a); URL.revokeObjectURL(url); }, 500);
       toast('已导出阅读记录文件');
@@ -246,8 +246,8 @@ READER_HTML = r"""<!DOCTYPE html>
 <div id="modal"><div class="box" id="appearance"><h3>阅读设置</h3>
   <div class="row"><button id="fsDown">字小一点</button><button id="fsUp">字大一点</button></div>
   <div class="row"><button data-theme="sepia">纸黄</button><button data-theme="white">白色</button><button data-theme="green">护眼绿</button><button data-theme="dark">夜间</button></div>
-  <h3 style="margin-top:14px">把阅读记录带回书阁</h3>
-  <div style="font-size:13px;color:var(--muted)">回连上电脑后，打开书阁这本书的「导入阅读记录」，粘贴同步码或选择导出的文件。</div>
+  <h3 style="margin-top:14px">把阅读记录带回星流书阁</h3>
+  <div style="font-size:13px;color:var(--muted)">回连上电脑后，打开星流书阁这本书的「导入阅读记录」，粘贴同步码或选择导出的文件。</div>
   <textarea id="syncText" readonly aria-label="同步码"></textarea>
   <div class="row"><button id="btnSync">复制同步码</button><button id="btnSyncFile">导出阅读记录文件</button><button id="modalClose">关闭</button></div>
 </div></div>

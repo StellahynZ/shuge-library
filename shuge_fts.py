@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""书阁 · 全文检索（SQLite FTS5 trigram），后台线程索引 TXT / EPUB。"""
+"""星流书阁 · 全文检索（SQLite FTS5 trigram），后台线程索引 TXT / EPUB。"""
 import os
 import re
 import time

@@ -1,5 +1,5 @@
-// 书阁桌面壳（.NET Framework WinForms，绿色单文件，完全离线，不依赖 Electron/Tauri/联网）
-// 功能：启动/复用本机书阁服务；托盘常驻与最小化；托盘菜单打开书阁/导入文件/注册文件关联/退出；
+// 星流书阁桌面壳（.NET Framework WinForms，绿色单文件，完全离线，不依赖 Electron/Tauri/联网）
+// 功能：启动/复用本机星流书阁服务；托盘常驻与最小化；托盘菜单打开星流书阁/导入文件/注册文件关联/退出；
 //       接收命令行传入的书籍路径（双击关联文件或拖拽文件到 exe），调用本机 /api/local_import 导入。
 using System;
 using System.Collections.Generic;
@@ -15,17 +15,17 @@ using System.Threading;
 using System.Windows.Forms;
 using Microsoft.Win32;
 
-[assembly: AssemblyTitle("书阁")]
-[assembly: AssemblyDescription("书阁本地书库 - 绿色桌面启动器")]
+[assembly: AssemblyTitle("星流书阁")]
+[assembly: AssemblyDescription("星流书阁本地书库 - 绿色桌面启动器")]
 [assembly: AssemblyConfiguration("")]
-[assembly: AssemblyCompany("书阁")]
-[assembly: AssemblyProduct("书阁")]
-[assembly: AssemblyCopyright("Copyright © 2026 书阁")]
+[assembly: AssemblyCompany("星流书阁")]
+[assembly: AssemblyProduct("星流书阁")]
+[assembly: AssemblyCopyright("Copyright © 2026 星流书阁")]
 [assembly: AssemblyTrademark("")]
 [assembly: AssemblyCulture("")]
-[assembly: AssemblyVersion("2.5.0.3")]
-[assembly: AssemblyFileVersion("2.5.0.3")]
-[assembly: AssemblyInformationalVersion("V2.5.20261230.3")]
+[assembly: AssemblyVersion("2.5.0.6")]
+[assembly: AssemblyFileVersion("2.5.0.6")]
+[assembly: AssemblyInformationalVersion("V2.5.20261230.6")]
 [assembly: ComVisible(false)]
 
 namespace ShugeShell
@@ -68,7 +68,7 @@ namespace ShugeShell
                     serverUp = WaitHealth(30);
                     if (!serverUp)
                     {
-                        MessageBox.Show("书阁本地服务启动失败。\n请确认程序目录完整（包含 runtime、server.py、config.json），或双击「启动书阁.bat」查看错误信息。", "书阁", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                        MessageBox.Show("星流书阁本地服务启动失败。\n请确认程序目录完整（包含 runtime、server.py、config.json），或双击「启动星流书阁.bat」查看错误信息。", "星流书阁", MessageBoxButtons.OK, MessageBoxIcon.Error);
                         return 1;
                     }
                 }
@@ -91,7 +91,7 @@ namespace ShugeShell
             }
             catch (Exception ex)
             {
-                try { MessageBox.Show("书阁桌面壳出错：" + ex.Message, "书阁", MessageBoxButtons.OK, MessageBoxIcon.Error); } catch (Exception) { }
+                try { MessageBox.Show("星流书阁桌面壳出错：" + ex.Message, "星流书阁", MessageBoxButtons.OK, MessageBoxIcon.Error); } catch (Exception) { }
                 return 2;
             }
         }
@@ -241,12 +241,12 @@ namespace ShugeShell
                 {
                     int n = files.Count;
                     try { Match m = Regex.Match(resp, "\"(?:added|count|imported)\"\\s*:\\s*(\\d+)"); if (m.Success) n = int.Parse(m.Groups[1].Value); } catch (Exception) { }
-                    Tray.ShowBalloonTip(2200, "书阁", "已提交导入 " + n + " 个文件，书阁会把它整理进书库。", ToolTipIcon.Info);
+                    Tray.ShowBalloonTip(2200, "星流书阁", "已提交导入 " + n + " 个文件，星流书阁会把它整理进书库。", ToolTipIcon.Info);
                 }
             }
             catch (Exception ex)
             {
-                if (Tray != null) Tray.ShowBalloonTip(2500, "书阁导入失败", ex.Message, ToolTipIcon.Warning);
+                if (Tray != null) Tray.ShowBalloonTip(2500, "星流书阁导入失败", ex.Message, ToolTipIcon.Warning);
             }
         }
 
@@ -260,7 +260,7 @@ namespace ShugeShell
         {
             using (OpenFileDialog dlg = new OpenFileDialog())
             {
-                dlg.Title = "选择要导入书阁的文件（可多选）";
+                dlg.Title = "选择要导入星流书阁的文件（可多选）";
                 dlg.Multiselect = true;
                 dlg.Filter = "电子书与压缩包|*.epub;*.txt;*.pdf;*.mobi;*.azw3;*.fb2;*.cbz;*.cbr;*.cb7;*.cbt;*.umd;*.docx;*.html;*.zip;*.rar;*.7z|所有文件|*.*";
                 if (dlg.ShowDialog() == DialogResult.OK)
@@ -275,7 +275,7 @@ namespace ShugeShell
         static void SetupTray()
         {
             Tray = new NotifyIcon();
-            Tray.Text = "书阁 · 本地书库";
+            Tray.Text = "星流书阁 · 本地书库";
             try
             {
                 string png = Path.Combine(BaseDir, @"web\icons\icon-192.png");
@@ -288,18 +288,18 @@ namespace ShugeShell
             catch (Exception) { }
             if (Tray.Icon == null) Tray.Icon = SystemIcons.Application;
             ContextMenuStrip menu = new ContextMenuStrip();
-            menu.Items.Add("打开书阁", null, delegate { OpenBrowser(); });
+            menu.Items.Add("打开星流书阁", null, delegate { OpenBrowser(); });
             menu.Items.Add("显示控制面板", null, delegate { ShowPanel(); });
-            menu.Items.Add("导入文件到书阁…", null, delegate { ImportDialog(); });
+            menu.Items.Add("导入文件到星流书阁…", null, delegate { ImportDialog(); });
             menu.Items.Add(new ToolStripSeparator());
-            menu.Items.Add("注册双击打开（.epub/.txt/.pdf 等，写入当前用户）", null, delegate { RegisterAssociations(); Tray.ShowBalloonTip(2000, "书阁", "文件关联已注册：双击书籍文件即用书阁打开。", ToolTipIcon.Info); });
-            menu.Items.Add("取消文件关联", null, delegate { UnregisterAssociations(); Tray.ShowBalloonTip(2000, "书阁", "已取消书阁文件关联。", ToolTipIcon.Info); });
+            menu.Items.Add("注册双击打开（.epub/.txt/.pdf 等，写入当前用户）", null, delegate { RegisterAssociations(); Tray.ShowBalloonTip(2000, "星流书阁", "文件关联已注册：双击书籍文件即用星流书阁打开。", ToolTipIcon.Info); });
+            menu.Items.Add("取消文件关联", null, delegate { UnregisterAssociations(); Tray.ShowBalloonTip(2000, "星流书阁", "已取消星流书阁文件关联。", ToolTipIcon.Info); });
             menu.Items.Add(new ToolStripSeparator());
-            menu.Items.Add("退出书阁（停止本地服务）", null, delegate { ExitAll(); });
+            menu.Items.Add("退出星流书阁（停止本地服务）", null, delegate { ExitAll(); });
             Tray.ContextMenuStrip = menu;
             Tray.DoubleClick += delegate { OpenBrowser(); };
             Tray.Visible = true;
-            Tray.ShowBalloonTip(2500, "书阁已启动", "本地服务运行中：127.0.0.1:" + Port + "（仅本机 / 局域网，完全离线）。右键托盘图标可导入文件、注册双击打开或退出。", ToolTipIcon.Info);
+            Tray.ShowBalloonTip(2500, "星流书阁已启动", "本地服务运行中：127.0.0.1:" + Port + "（仅本机 / 局域网，完全离线）。右键托盘图标可导入文件、注册双击打开或退出。", ToolTipIcon.Info);
         }
 
         static void CleanupTray()
@@ -339,12 +339,12 @@ namespace ShugeShell
 
         static void RegisterAssociations()
         {
-            string exe = Path.Combine(BaseDir, "书阁.exe");
+            string exe = Path.Combine(BaseDir, "星流书阁.exe");
             if (!File.Exists(exe)) { try { exe = Process.GetCurrentProcess().MainModule.FileName; } catch (Exception) { } }
             string progId = "Shuge.BookFile";
             using (RegistryKey cls = Registry.CurrentUser.CreateSubKey(@"Software\Classes\" + progId))
             {
-                cls.SetValue("", "书阁电子书");
+                cls.SetValue("", "星流书阁电子书");
                 using (RegistryKey icon = cls.CreateSubKey("DefaultIcon")) icon.SetValue("", "\"" + exe + "\",0");
                 using (RegistryKey cmd = cls.CreateSubKey(@"shell\open\command")) cmd.SetValue("", "\"" + exe + "\" \"%1\"");
             }
@@ -390,7 +390,7 @@ namespace ShugeShell
     {
         public StatusForm()
         {
-            this.Text = "书阁 · 本地书库";
+            this.Text = "星流书阁 · 本地书库";
             this.Width = 460; this.Height = 240;
             this.StartPosition = FormStartPosition.CenterScreen;
             this.FormBorderStyle = FormBorderStyle.FixedSingle;
@@ -398,17 +398,17 @@ namespace ShugeShell
             this.BackColor = Color.FromArgb(24, 22, 20);
             this.ForeColor = Color.FromArgb(236, 226, 208);
             Label title = new Label();
-            title.Text = "书阁正在运行"; title.Font = new Font("Microsoft YaHei UI", 16f, FontStyle.Bold);
+            title.Text = "星流书阁正在运行"; title.Font = new Font("Microsoft YaHei UI", 16f, FontStyle.Bold);
             title.ForeColor = Color.FromArgb(232, 193, 104); title.Left = 24; title.Top = 20; title.Width = 400; title.Height = 34;
             Label desc = new Label();
             desc.Text = "本地服务：http://127.0.0.1:" + Program_Port + "/\r\n完全离线 · 零遥测 · 仅本机 / 同 Wi-Fi 局域网可访问\r\n关闭本窗口会最小化到右下角托盘，不会停止服务。";
             desc.Left = 24; desc.Top = 58; desc.Width = 408; desc.Height = 64; desc.Font = new Font("Microsoft YaHei UI", 9.5f);
-            Button open = new Button(); open.Text = "打开书阁"; open.Left = 24; open.Top = 142; open.Width = 116; open.Height = 34;
+            Button open = new Button(); open.Text = "打开星流书阁"; open.Left = 24; open.Top = 142; open.Width = 116; open.Height = 34;
             open.BackColor = Color.FromArgb(232, 193, 104); open.ForeColor = Color.FromArgb(26, 20, 10); open.FlatStyle = FlatStyle.Flat;
             open.Click += delegate { try { Process.Start(Program_Url); } catch (Exception) { } };
             Button imp = new Button(); imp.Text = "导入文件…"; imp.Left = 150; imp.Top = 142; imp.Width = 116; imp.Height = 34;
             imp.Click += delegate { Program_ImportDialogPublic(); };
-            Button exit = new Button(); exit.Text = "退出书阁"; exit.Left = 276; exit.Top = 142; exit.Width = 116; exit.Height = 34;
+            Button exit = new Button(); exit.Text = "退出星流书阁"; exit.Left = 276; exit.Top = 142; exit.Width = 116; exit.Height = 34;
             exit.Click += delegate { Program_ExitPublic(); };
             this.Controls.Add(title); this.Controls.Add(desc); this.Controls.Add(open); this.Controls.Add(imp); this.Controls.Add(exit);
             this.FormClosing += delegate(object s, FormClosingEventArgs e)

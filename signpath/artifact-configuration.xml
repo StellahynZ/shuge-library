@@ -3,7 +3,7 @@
     <parameter name="version" required="true" />
   </parameters>
   <zip-file>
-    <pe-file path="书阁/书阁.exe" product-name="书阁" product-version="${version}">
+    <pe-file path="星流书阁/星流书阁.exe" product-name="星流书阁" product-version="${version}">
       <authenticode-sign />
     </pe-file>
   </zip-file>

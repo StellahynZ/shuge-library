@@ -1,38 +1,47 @@
 # 更新日志（CHANGELOG）
 
-## V2.5.20261230.3（2026-12-30）· 首次启动体验 / 桌面壳品牌化 / 图标修复（当前版本）
+## V2.5.20261230.6（2026-12-30）· 品牌更名「星流书阁」（当前版本）
+
+- 产品中文名由「书阁」统一更名为「星流书阁」，英文显示名采用「Xingliu Shuge」；界面标题、品牌标识、首次向导、设置页、导出页眉、帮助文档、桌面壳、托盘、启动脚本、发布包与签名配置同步更新。
+- 桌面程序改为 `星流书阁.exe`，绿色包顶层目录改为 `星流书阁/`，启动/停止脚本改为 `启动星流书阁.bat`、`停止星流书阁.bat`，发布包命名改为 `XingliuShuge-<版本>-windows-portable-*.zip`。
+- 重新绘制 192/512/maskable 应用图标与多尺寸 `desktop/shuge.ico`，图案改为「星流书阁」四字；Service Worker 缓存名升到 `shuge-v25-20261230-shell-4`，桌面壳版本号升到 `2.5.0.6`。
+- 兼容性：旧数据目录、SQLite 库、`data/`、`_书阁回收站`、浏览器 localStorage/cookie、Python 模块 `shuge_*.py`、`SH-*` 错误码、`X-Shuge-*` 响应头、桌面 ProgID `Shuge.BookFile` 与备份文件名前缀保持不变，已有书库、进度、批注与回收站无需迁移。
+- 修复打包脚本根文件白名单漏掉 `shuge_errors.py`、`shuge_offline.py`、`shuge_safety.py` 的问题，确保 v2.8/v2.9 新模块进入 Windows 绿色包。
+- 说明：GitHub 仓库地址 `StellahynZ/shuge-library` 与 SignPath 控制台中的待审核配置尚未变更；正式签名前需同步更新 SignPath 的 artifact configuration。
+
+## V2.5.20261230.3（2026-12-30）· 首次启动体验 / 桌面壳品牌化 / 图标修复
 
 > 只改善交付与首次打开体验，不改数据结构（v5）、不改书库与阅读功能、不增加任何联网行为；服务端版本号与 Service Worker 缓存名同步升到 `.3`。
 
 ### 0.0 开源与 SignPath Foundation 签名准备（不改变运行功能）
 - 项目以 MIT License 公开开源；新增 `SIGNING_POLICY.md`（代码签名政策）、`THIRD_PARTY_NOTICES.md`、`CONTRIBUTING.md`、`SECURITY.md`、`config.example.json`、`.gitignore`、`.gitattributes`。
-- 新增 `scripts/build-windows.ps1`（用系统 `csc.exe` 编译 `书阁.exe`、从 python.org 下载固定版本 Python 3.12.10 embeddable 运行时并组装白名单暂存目录）与 `scripts/package_release.py`（生成带顶层 `书阁/` 目录的确定性 ZIP 和 `SHA256SUMS.txt`）。
-- 新增 GitHub Actions：`ci.yml`（语法检查、构建、临时打包）与 `release.yml`（标签 `v*` 自动构建；配置 SignPath 凭据后提交签名请求，仅对 `书阁/书阁.exe` 做 Authenticode 签名；未配置时明确发布 `unsigned` 包）。
+- 新增 `scripts/build-windows.ps1`（用系统 `csc.exe` 编译 `星流书阁.exe`、从 python.org 下载固定版本 Python 3.12.10 embeddable 运行时并组装白名单暂存目录）与 `scripts/package_release.py`（生成带顶层 `星流书阁/` 目录的确定性 ZIP 和 `SHA256SUMS.txt`）。
+- 新增 GitHub Actions：`ci.yml`（语法检查、构建、临时打包）与 `release.yml`（标签 `v*` 自动构建；配置 SignPath 凭据后提交签名请求，仅对 `星流书阁/星流书阁.exe` 做 Authenticode 签名；未配置时明确发布 `unsigned` 包）。
 - 新增 `signpath/artifact-configuration.xml` 与 `signpath/README.md`（申请、Slug、Secrets/Variables 与验证步骤）；签名只在 GitHub 托管 CI 中进行，应用运行时仍保持完全离线。
 - 修复 `Dockerfile` 缺少 `COPY shuge_qr.py` 导致容器启动 `import shuge_qr` 失败的问题。
 - 公开文档脱敏：移除个人书库规模、个人路径、内部报告与未公开文档的引用；补充开源、第三方许可和签名状态说明。
 
 ### 0.1 桌面壳更像个正常软件
-- `书阁.exe` 从 19,968 字节增加到 54,272 字节：嵌入本地图标资源（16/24/32/48/64/128/256 多尺寸 ICO）、版本信息与应用程序清单（`asInvoker`，绝不请求管理员权限）。
-- 资源管理器「属性 → 详细信息」现在能看到：文件说明「书阁」、产品名「书阁」、公司「书阁」、文件版本 `2.5.0.3`、产品版本 `V2.5.20261230.3`、版权信息；不再是空白版本 0.0.0.0 的“三无 exe”。
+- `星流书阁.exe` 从 19,968 字节增加到 54,272 字节：嵌入本地图标资源（16/24/32/48/64/128/256 多尺寸 ICO）、版本信息与应用程序清单（`asInvoker`，绝不请求管理员权限）。
+- 资源管理器「属性 → 详细信息」现在能看到：文件说明「星流书阁」、产品名「星流书阁」、公司「星流书阁」、文件版本 `2.5.0.3`、产品版本 `V2.5.20261230.3`、版权信息；不再是空白版本 0.0.0.0 的“三无 exe”。
 - 新增 `desktop/app.manifest`、`desktop/shuge.ico`，源码 `desktop/ShugeShell.cs` 同步加入程序集元数据；仍可用系统自带 `csc.exe` 离线重编译。
 - 说明：当前发布尚未签名（项目已开源，正在准备申请 SignPath Foundation 免费开源签名）；嵌入图标与版本信息只能让文件更规范、减少“空白可疑 exe”观感，不能保证去掉下载来源的 SmartScreen 提示。真正的消除仍需代码签名证书与信誉积累。
 
 ### 0.2 首次启动文案与引导
-- 新增根目录 `首次使用说明.txt`：一步一步写清「解压整个文件夹 → 双击书阁.exe → 遇提示点『更多信息 → 仍要运行』→ 首次向导『浏览…』选书库文件夹并点『开始整理我的书架』」，并给出 `启动书阁.bat` 备选与卸载方法。
+- 新增根目录 `首次使用说明.txt`：一步一步写清「解压整个文件夹 → 双击星流书阁.exe → 遇提示点『更多信息 → 仍要运行』→ 首次向导『浏览…』选书库文件夹并点『开始整理我的书架』」，并给出 `启动星流书阁.bat` 备选与卸载方法。
 - 全包文档统一为对普通用户更友好的口径：先给操作路径（点哪里），把「个人开发、尚未签名（SignPath Foundation 申请准备中）、不是病毒」说清楚；技术说明（.NET WinForms、未签名、源码可重编译）保留在文档后半的诚实边界里，不删不改事实。
 - README/使用说明/使用说明书/功能全介绍/用户须知/隐私说明同步更新到 `V2.5.20261230.3`。
 
 ### 0.3 顺手修掉的视觉小 bug：应用图标被裁切
-- 原 `web/icons/icon-192.png`、`icon-512.png` 里的「书阁」二字上下溢出被裁掉（图标本身有 bug，浏览器标签页/PWA 安装/旧桌面壳都受影响）。
-- 重新绘制三张图标（深棕底、暖金细描边、上下居中「书阁」；`icon-maskable-512.png` 去掉外框并按安全区留白），尺寸严格为 192×192 / 512×512 / 512×512；新的 `desktop/shuge.ico` 也由同一套图形渲染。
+- 原 `web/icons/icon-192.png`、`icon-512.png` 里的「星流书阁」二字上下溢出被裁掉（图标本身有 bug，浏览器标签页/PWA 安装/旧桌面壳都受影响）。
+- 重新绘制三张图标（深棕底、暖金细描边、上下居中「星流书阁」；`icon-maskable-512.png` 去掉外框并按安全区留白），尺寸严格为 192×192 / 512×512 / 512×512；新的 `desktop/shuge.ico` 也由同一套图形渲染。
 - Service Worker 缓存名升为 `shuge-v25-20261230-shell-3`，确保浏览器重新拉取新图标与页面资源。
 
 ### 0.4 验收结果
-- 新版 `书阁.exe` 在独立解压副本 + 独立数据目录 + 独立端口 18791 实跑：通过桌面壳成功拉起本机服务（`/api/health` 200）；读取 `/api/auth/state` 得到 `local_auto=true` 且带 CSRF；通过同源 + CSRF 的 `POST /api/shutdown` 正常退出并关闭端口。
-- `readpe`/PowerShell 版本信息核对：FileDescription=书阁、ProductName=书阁、CompanyName=书阁、FileVersion=2.5.0.3、ProductVersion=V2.5.20261230.3、LegalCopyright=Copyright © 2026 书阁。
+- 新版 `星流书阁.exe` 在独立解压副本 + 独立数据目录 + 独立端口 18791 实跑：通过桌面壳成功拉起本机服务（`/api/health` 200）；读取 `/api/auth/state` 得到 `local_auto=true` 且带 CSRF；通过同源 + CSRF 的 `POST /api/shutdown` 正常退出并关闭端口。
+- `readpe`/PowerShell 版本信息核对：FileDescription=星流书阁、ProductName=星流书阁、CompanyName=星流书阁、FileVersion=2.5.0.3、ProductVersion=V2.5.20261230.3、LegalCopyright=Copyright © 2026 星流书阁。
 - 三张图标人工目视确认居中完整、无裁切；`desktop/shuge.ico` 含 7 个尺寸帧（16/24/32/48/64/128/256）。
-- 全新解压正式包验收：干净配置进入首次向导；包内 `书阁.exe` 启动正常；`/api/health` 返回 `V2.5.20261230.3`；`/sw.js` 含 `shuge-v25-20261230-shell-3`；`/icons/icon-192.png` 等 200；临时书库扫描入库正常。
+- 全新解压正式包验收：干净配置进入首次向导；包内 `星流书阁.exe` 启动正常；`/api/health` 返回 `V2.5.20261230.3`；`/sw.js` 含 `shuge-v25-20261230-shell-3`；`/icons/icon-192.png` 等 200；临时书库扫描入库正常。
 - 数据结构仍为 v5；服务端逻辑除版本号外未改动；旧版本可通过 Git 标签回看或从完整备份恢复。
 
 ---
@@ -122,7 +131,7 @@
 
 ### 0.3 复审补强（本轮一并收口）
 - **MOBI 真实样本转 EPUB 实测**：取本机真实 `糖果子弹.mobi`（1.1MB）复制到隔离书库，调用 `POST /api/book/<id>/to_epub` 走内置解析（本机未装 Calibre）成功生成 `_已转换/糖果子弹.epub`（约 92KB，标准 EPUB zip：mimetype/OPF/4 章目录/正文可读），接口返回 `converted_by=builtin` 与「MOBI/AZW3 已尽力转换为可读文本；复杂排版与图片不会保留」提示；AZW3/HUFF-CDIC 仍按原说明由本机 Calibre 兜底。
-- **桌面壳文件关联实跑**：备份当前用户注册表扩展名默认值后运行 `书阁.exe --register-associations`，确认 `.epub/.txt` 默认值变为 `Shuge.BookFile`、命令为 `"…\书阁.exe" "%1"`；再运行 `--unregister-associations` 并恢复原注册表值（已恢复，无残留）。
+- **桌面壳文件关联实跑**：备份当前用户注册表扩展名默认值后运行 `星流书阁.exe --register-associations`，确认 `.epub/.txt` 默认值变为 `Shuge.BookFile`、命令为 `"…\星流书阁.exe" "%1"`；再运行 `--unregister-associations` 并恢复原注册表值（已恢复，无残留）。
 - **英文界面覆盖审计**：用无头浏览器切到 English 逐页抓取残留中文，补齐阅读统计、快捷键弹窗、模板编辑弹窗、设置弹窗、书架管理、整理中心（概览/重复/体检/回收站/流水线/规则/记录）、扫码弹窗的离线英文文案；剩余中文仅限书名/用户标签/系统访客名示例/代码示例与「中文 / EN」语言按钮文字，属预期用户内容或语言标识；新增局部单位/术语替换规则（数字单位、状态词）并修复替换逻辑。
 - **离线/局域网铁律复核**：仍无任何外部网络请求；`PAIR_TOKENS` 仅存内存、5 分钟过期、一次性；扫码页仅私网可达；文档同步更新扫码接入说明与安全须知。
 
@@ -162,8 +171,8 @@
 - 新增 `auto_tag_rules` 表与 `GET /api/auto_tag_rules`、`POST /api/auto_tag_rules/save|delete|apply`；按格式或作者（支持通配符）自动加标签，只增不删；扫描结束后自动应用；规则与密码、模板可一起导出 JSON。
 
 ### 6. 桌面壳与系统集成（绿色便携，离线替代 Electron/Tauri）
-- 新增绿色单文件 `书阁.exe`（.NET Framework 4 WinForms，约 20 KB，源码 `desktop/ShugeShell.cs`）：启动 / 复用本机书阁服务（隐藏启动 `runtime\python\python.exe server.py --no-browser`），托盘常驻与控制面板（关闭面板最小化到托盘，不占任务栏）；托盘菜单提供打开书阁、显示控制面板、导入文件、注册/取消双击文件关联、退出书阁（停止本地服务）。
-- 支持命令行传入文件路径或拖拽文件到 `书阁.exe` 上，经本机 `/api/local_import` 导入；支持 `--register-associations` / `--unregister-associations` 写入当前用户 `HKCU\Software\Classes`（.epub/.txt/.pdf/.mobi/.azw3/.fb2/.cbz/.cbr 等，无需管理员，不改系统级关联）。
+- 新增绿色单文件 `星流书阁.exe`（.NET Framework 4 WinForms，约 20 KB，源码 `desktop/ShugeShell.cs`）：启动 / 复用本机星流书阁服务（隐藏启动 `runtime\python\python.exe server.py --no-browser`），托盘常驻与控制面板（关闭面板最小化到托盘，不占任务栏）；托盘菜单提供打开星流书阁、显示控制面板、导入文件、注册/取消双击文件关联、退出星流书阁（停止本地服务）。
+- 支持命令行传入文件路径或拖拽文件到 `星流书阁.exe` 上，经本机 `/api/local_import` 导入；支持 `--register-associations` / `--unregister-associations` 写入当前用户 `HKCU\Software\Classes`（.epub/.txt/.pdf/.mobi/.azw3/.fb2/.cbz/.cbr 等，无需管理员，不改系统级关联）。
 - 网页端支持把书籍文件或压缩包拖进窗口任意位置上传入库（`#dropzone` 覆盖层）。
 - 说明：当前打包环境完全禁外网且无 Rust/Cargo，不能联网安装 Tauri / Electron 依赖；因此采用系统自带 .NET Framework 编译的绿色小壳，包体更小、不联网、无 Node 运行时。.NET 壳为未签名 exe，部分杀软可能启发式误报；源码随包附带，可自行审阅或用 `csc.exe` 重新编译。
 
@@ -182,7 +191,7 @@
 - 隔离环境（`%TEMP%` 独立 config/data/library + 端口 18780）最终后端接口测试 **43/43 通过**：版本精确等于 `V2.5.20261230.1`、局域网模式/本机自动免登录、扫描（TXT/EPUB/PDF/MOBI/CBR）、CBR 目录与页面读取、阅读进度与统计 streak/剩余时间/继续阅读、多关键词与排除词搜索、筛选、批注 meta、模板保存启用与 MD/HTML 导出（含自定义页眉/字段/颜色名）、规则包含模板导入导出、自动标签、多条件书架、真实 `糖果子弹.mobi` 经接口内置转 EPUB 并读取目录、TXT 转 EPUB、本机导入、LAN 信息 `pair_ready`、扫码 token 生成/待接入/管理员接入/状态已接入/重复使用 410/访客接入/撤销 404/无效 404/Cookie 与 no-referrer 响应头、流水线预览/应用/撤销与批内查重、备份列表。
 - 无头浏览器 CDP 最终界面端到端测试 **35/35 通过**：书架继续阅读、列表进度条、周/月统计、多条件搜索与筛选历史、流水线预览/应用/撤销、模板列表/新建保存、多条件书架、设置 LAN 诊断、扫码弹窗二维码 SVG（版本 5 / 路径尺寸正确）、模拟手机打开扫码 URL 后电脑端显示已接入、切换访客角色、关闭弹窗清理 token、中英切换（书架/设置/整理中心英文断言）、快捷键弹窗、登录页输入框真实点击键入 `admin` 成功、PDF 文本层选字批注/高亮/文本重排、拖拽区/跳过导航、全程 0 控制台错误与未处理异常。
 - 另：二维码规范自检（格式信息 BCH、Reed-Solomon 伴随式为 0、反解 Byte 模式文本与输入 URL 完全一致）；文件关联注册/卸载实跑并恢复原注册表；桌面壳命令行导入实测。
-- CBR 实机读取测试通过；桌面壳命令行 `--show-panel --import` 导入测试通过（书阁隔离库成功入库）。
+- CBR 实机读取测试通过；桌面壳命令行 `--show-panel --import` 导入测试通过（星流书阁隔离库成功入库）。
 
 ## V2.3.0.0（2026-12-30）· P0 六项收口：批注锚点 / 查重核对 / 回收站治理 / 章节体检增强 / 每日备份
 
@@ -252,7 +261,7 @@
 - 版本号统一为四段式 **`V大.小.YYYYMMDD.修订`**：`VERSION = "V2.1.1.0"`；启动窗口、设置→关于、`/api/ping`、`/api/health`、备份 manifest、文档标题与全部文档统一为四段格式。
 
 ### 彻底离线（不发起任何外部网络请求）
-- **移除「联网补全信息（Google Books）」**：删除 EPUB 编辑器里的联网查询区块与前端处理逻辑；`/api/book/{id}/scrape`、`/api/book/{id}/scrape_apply` 固定返回 403（书阁不联网），不再发起任何外部请求。
+- **移除「联网补全信息（Google Books）」**：删除 EPUB 编辑器里的联网查询区块与前端处理逻辑；`/api/book/{id}/scrape`、`/api/book/{id}/scrape_apply` 固定返回 403（星流书阁不联网），不再发起任何外部请求。
 - **移除阅读器「查词」**：选中文字工具条去掉有道词典外链按钮。
 - **移除外部 IP 探测**：`shuge_auth.lan_urls` 不再 `connect(("8.8.8.8", 80))`，改为只枚举本机网卡/主机名的私网 IPv4 地址，不发任何外部数据包。
 - 代码审计：除本机 `127.0.0.1` 端口探测外，服务端与前端不再有任何 `http(s)` 外部请求 / 外部打开链接；PDF 阅读器 pdf.js 及全部图标本地加载。
@@ -295,7 +304,7 @@
 ### P0 产品化底座（报告 P0-1 ~ P0-8）
 - **去个人化与配置外置**：移除写死的个人书库路径；新增 `--port / --library / --host / --data-dir / --config` 参数与环境变量；配置与数据、书库三者分离。
 - **首次运行向导**：无书库时引导选文件夹并自动扫描；支持随时更换书库（旧索引先自动备份）。
-- **免 Python 分发包**：继续内置 Python embeddable；`停止书阁.bat` 改为读取 `data/runtime.json` 的 PID/端口（不再写死 8765）；日志写到 `data/logs/shuge.log`。
+- **免 Python 分发包**：继续内置 Python embeddable；`停止星流书阁.bat` 改为读取 `data/runtime.json` 的 PID/端口（不再写死 8765）；日志写到 `data/logs/shuge.log`。
 - **数据防丢**：扫描软删除（`missing` 标记）；新增内容指纹（`fp`）实现**稳定 ID**——文件改名/移动后仍能继承进度、标签、书签、批注；删除/损坏不再硬删记录。
 - **备份 / 恢复 / 迁移**：`PRAGMA user_version`（v2 schema 自动迁移，迁移前备份）；数据库自动备份；新增完整备份 zip（数据库+封面+配置+密码字典）创建/下载/恢复。
 - **安全基线**：Host 校验（本机/共享模式私网地址）；POST 校验 Origin、Sec-Fetch-Site、Content-Type（application/json）、CSRF Token；安全响应头（nosniff、Referrer-Policy、X-Frame-Options、CSP）；`/api/shutdown`、`/api/open`、`/api/reveal` 仅本机单机模式可用；解压限制文件数（20000）与总大小（4GB）；日志文件。

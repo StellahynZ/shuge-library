@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""书阁 v2.9 回归：本机豆包控制接口（/api/assistant/*）。
+"""星流书阁 v2.9 回归：本机豆包控制接口（/api/assistant/*）。
 
 覆盖：
 - 仅回环 + 专用令牌；无令牌/错令牌/Origin null/跨站 Origin 拒绝；非回环来源拒绝（含单测伪造来源）
@@ -270,7 +270,7 @@ def cli(*argv):
 
 
 rc, out, err = cli("status", "--human")
-ok("CLI status --human 可执行", rc == 0 and "书阁" in out, "rc=%s" % rc)
+ok("CLI status --human 可执行", rc == 0 and "星流书阁" in out, "rc=%s" % rc)
 ok("CLI 输出不含令牌", TOKEN not in out and TOKEN not in err)
 rc, out, err = cli("search", "--q", "a", "--human")
 ok("CLI search --human 可执行", rc == 0, "rc=%s %s" % (rc, err[:80]))

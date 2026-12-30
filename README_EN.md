@@ -1,32 +1,32 @@
-# Shuge · Local Novel Library (English Quick Start, V2.5.20261230.3)
+# Xingliu Shuge · Local Novel Library (English Quick Start, V2.5.20261230.6)
 
-> Version scheme: `Major.Minor.YYYYMMDD.Patch` — current build `V2.5.20261230.3` (first-run polish + launcher branding/icon fix; see `CHANGELOG.md`).
+> Version scheme: `Major.Minor.YYYYMMDD.Patch` — current build `V2.5.20261230.6` (rebranded as 星流书阁 / Xingliu Shuge; see `CHANGELOG.md`).
 
-Shuge is a local-first, fully offline personal ebook library for Chinese web novels / EPUBs / PDFs / comics.
+Xingliu Shuge is a local-first, fully offline personal ebook library for Chinese web novels / EPUBs / PDFs / comics.
 It runs offline on Windows (bundled Python) or Linux/macOS/Docker, with no telemetry and no external network requests.
 
 ## Code signing policy
 Free code signing provided by [SignPath.io](https://signpath.io), certificate by [SignPath Foundation](https://signpath.org). See [`SIGNING_POLICY.md`](SIGNING_POLICY.md) for team roles, build/signing process and verification. Builds remain unsigned until the SignPath Foundation application is approved.
 
 ## Privacy policy
-Shuge is local-first and fully offline; it does not collect or transfer any user data to external systems. See [`隐私说明.md`](隐私说明.md) for the full privacy statement (Chinese).
+Xingliu Shuge is local-first and fully offline; it does not collect or transfer any user data to external systems. See [`隐私说明.md`](隐私说明.md) for the full privacy statement (Chinese).
 
 This program will not transfer any information to other networked systems unless specifically requested by the user or the person installing or operating it.
 
-Shuge is a library manager only and does not provide any book source. Please keep books you lawfully own or have the right to use; any sharing or distribution to others via LAN links or OPDS is the user's own responsibility.
+Xingliu Shuge is a library manager only and does not provide any book source. Please keep books you lawfully own or have the right to use; any sharing or distribution to others via LAN links or OPDS is the user's own responsibility.
 
 ## Quick start (Windows)
-1. Unzip the whole folder (keep `书阁.exe` next to `runtime`, `web`, `server.py`, etc.).
-2. Double-click `书阁.exe` (desktop shell: starts the local server, opens the browser, stays in the system tray; right-click the tray icon to import files, register file associations or exit). If Windows shows "Windows protected your PC", click "More info → Run anyway" — Shuge is a personal local app and current builds are unsigned (the project is applying for SignPath Foundation's free open-source code signing; until approved releases remain unsigned); it is not a virus. Alternatively double-click `启动书阁.bat` (Start Shuge); see also `首次使用说明.txt`. `停止书阁.bat` remains available.
+1. Unzip the whole folder (keep `星流书阁.exe` next to `runtime`, `web`, `server.py`, etc.).
+2. Double-click `星流书阁.exe` (desktop shell: starts the local server, opens the browser, stays in the system tray; right-click the tray icon to import files, register file associations or exit). If Windows shows "Windows protected your PC", click "More info → Run anyway" — Xingliu Shuge is a personal local app and current builds are unsigned (the project is applying for SignPath Foundation's free open-source code signing; until approved releases remain unsigned); it is not a virus. Alternatively double-click `启动星流书阁.bat` (Start Xingliu Shuge); see also `首次使用说明.txt`. `停止星流书阁.bat` remains available.
 3. In the opened browser page, choose your book folder (or paste its path) → click "开始整理我的书架" (Start organizing my shelf).
 4. Books are indexed automatically; open `http://127.0.0.1:8765/`.
-5. Optional: run `安装文件关联.bat` (or tray menu → register file associations) to open `.epub/.txt/.pdf/.mobi/.azw3/...` with Shuge on double-click (HKCU only, no admin). `卸载文件关联.bat` removes it.
+5. Optional: run `安装文件关联.bat` (or tray menu → register file associations) to open `.epub/.txt/.pdf/.mobi/.azw3/...` with Xingliu Shuge on double-click (HKCU only, no admin). `卸载文件关联.bat` removes it.
 
 ## V2.5.20261230.3 highlights
-- Launcher branding: `书阁.exe` now embeds a multi-size local icon, assembly metadata (FileDescription/Product/Company, FileVersion 2.5.0.3, ProductVersion V2.5.20261230.3, copyright) and an `asInvoker` manifest; still an unsigned .NET WinForms shell (~54 KB), so SmartScreen reputation is not guaranteed — wording and in-package `首次使用说明.txt` were rewritten to give plain click-by-click guidance instead of internals.
-- Icon bug fix: the old `web/icons/icon-192.png` / `icon-512.png` had the "书阁" glyphs clipped; all three icons (192, 512, maskable 512) were redrawn, matching the new `desktop/shuge.ico`. Service Worker cache is now `shuge-v25-20261230-shell-3`.
+- Launcher branding: `星流书阁.exe` now embeds a multi-size local icon, assembly metadata (FileDescription/Product/Company, FileVersion 2.5.0.3, ProductVersion V2.5.20261230.3, copyright) and an `asInvoker` manifest; still an unsigned .NET WinForms shell (~54 KB), so SmartScreen reputation is not guaranteed — wording and in-package `首次使用说明.txt` were rewritten to give plain click-by-click guidance instead of internals.
+- Icon bug fix: the old `web/icons/icon-192.png` / `icon-512.png` had the "星流书阁" glyphs clipped; all three icons (192, 512, maskable 512) were redrawn, matching the new `desktop/shuge.ico`. Service Worker cache is now `shuge-v25-20261230-shell-3`.
 - Server logic is unchanged apart from the version string; data schema remains v5. Historical V2.5.20261230.2 hardening details remain in `CHANGELOG.md`.
-- Open source & free code signing: the project is open sourced under MIT and prepared for SignPath Foundation's free code signing (see `SIGNING_POLICY.md`, `signpath/README.md`, `.github/workflows/release.yml`; application still pending). Builds published before approval remain unsigned; once approved, tagged GitHub Actions builds sign only `书阁/书阁.exe` with a certificate issued to SignPath Foundation. The application itself stays fully offline; signing happens only in GitHub-hosted CI.
+- Open source & free code signing: the project is open sourced under MIT and prepared for SignPath Foundation's free code signing (see `SIGNING_POLICY.md`, `signpath/README.md`, `.github/workflows/release.yml`; application still pending). Builds published before approval remain unsigned; once approved, tagged GitHub Actions builds sign only `星流书阁/星流书阁.exe` with a certificate issued to SignPath Foundation. The application itself stays fully offline; signing happens only in GitHub-hosted CI.
 
 ## V2.4 highlights
 - Fully offline rule: loopback only unless LAN sharing is enabled; private LAN ranges only, public IPs get 403; no external requests, zero telemetry. On this PC you are signed in automatically as local admin; the login page offers "disable LAN sharing and return to local-only mode".
@@ -36,7 +36,7 @@ Shuge is a library manager only and does not provide any book source. Please kee
 - Import pipeline (Curate → Import Pipeline): choose a folder → extract archives → clean TXT → convert TXT/MOBI/AZW3 to EPUB (local Calibre first, built-in fallback) → template rename → duplicate report. Preview never touches your library; apply imports into `_入库整理/<job>`; undo moves them to the recoverable Recycle Bin. Batch duplicate detection compares cleaned-text fingerprints, so cross-format copies are still flagged.
 - Shelves: multi-condition smart shelves (AND/OR over status, format, tag, author, series, keyword, progress, cover), list-view progress bars, auto-tag rules by format/author (add-only, run after scans).
 - LAN QR login: Settings → LAN diagnostics → Phone QR Login; the PC shows an offline-generated QR (pure local, no QR API) and a phone on the same Wi-Fi scans it to sign in automatically (admin or read-only guest). One-time token, 5-minute TTL, memory-only, LAN/private addresses only; no internet involved.
-- Desktop shell: green single-file `书阁.exe` (~54 KB since V2.5.20261230.3, with local icon, version metadata and `asInvoker` manifest; .NET Framework WinForms offline replacement because Tauri/Electron dependencies cannot be installed without internet). Tray minimization, file-argument/drag-drop import via local `/api/local_import`, HKCU file associations. Unsigned; some antivirus heuristics may flag it — source is in `desktop/ShugeShell.cs`.
+- Desktop shell: green single-file `星流书阁.exe` (~54 KB since V2.5.20261230.3, with local icon, version metadata and `asInvoker` manifest; .NET Framework WinForms offline replacement because Tauri/Electron dependencies cannot be installed without internet). Tray minimization, file-argument/drag-drop import via local `/api/local_import`, HKCU file associations. Unsigned; some antivirus heuristics may flag it — source is in `desktop/ShugeShell.cs`.
 - English UI toggle (`中文 / EN` in the sidebar or Settings), keyboard shortcuts (`?`, `Alt+1..9`, `/`, Enter/Space on cards/nav, Esc, Tab focus loop in dialogs), skip link, ARIA roles/labels, focus-visible outlines, WCAG AA/AAA contrast-checked secondary text.
 - PDF: real text layer for selecting text, page-positioned highlights/notes (`meta: pdf_page` + normalized rects), overlay highlights and chips, text reflow mode with annotation list and reflow selection. CBR verified with local UnRAR; MOBI/AZW3 → EPUB via local Calibre or built-in extractor. No Chinese thesaurus.
 

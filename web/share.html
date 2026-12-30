@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>书阁 · 分享阅读</title>
+<title>星流书阁 · 分享阅读</title>
 <style>
 :root{--bg:#f4efe4;--tx:#2c2620;--line:rgba(60,40,20,.16);--gold:#9c6f27;--panel:#fffdf7}
 *{box-sizing:border-box}
@@ -26,7 +26,7 @@ iframe.pdf{width:100%;height:calc(100vh - 56px);border:0;display:block}
 </head>
 <body>
 <div class="bar" id="bar"></div>
-<div class="top"><span class="t" id="title">书阁 · 分享阅读</span><span class="pct" id="pct"></span><button id="tocbtn">目录</button><a id="dl" href="#" download>下载原文件</a></div>
+<div class="top"><span class="t" id="title">星流书阁 · 分享阅读</span><span class="pct" id="pct"></span><button id="tocbtn">目录</button><a id="dl" href="#" download>下载原文件</a></div>
 <div id="tocbox" style="display:none;background:var(--panel);border-bottom:1px solid var(--line);max-height:42vh;overflow:auto;padding:8px 16px;font-family:'Microsoft YaHei UI',sans-serif;font-size:13px"></div>
 <div id="wrap"><div class="center">正在打开…</div></div>
 <div class="nav"><button id="prev">← 上一章</button><button id="next">下一章 →</button></div>
@@ -64,7 +64,7 @@ iframe.pdf{width:100%;height:calc(100vh - 56px);border:0;display:block}
   async function boot(){
     try{
       const d = await api('/api/share/'+token+'/info');
-      S.book = d.book; document.title = (d.book.title||d.book.name||'分享阅读')+' · 书阁';
+      S.book = d.book; document.title = (d.book.title||d.book.name||'分享阅读')+' · 星流书阁';
       $('#title').textContent = d.book.title || d.book.name || '';
       $('#dl').href = '/api/share/'+token+'/raw';
       if(d.book.ext === 'pdf'){

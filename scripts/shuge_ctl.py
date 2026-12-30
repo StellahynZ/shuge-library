@@ -1,13 +1,13 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""shuge_ctl.py — 书阁「本机豆包」命令行控制（仅回环、仅标准库）。
+"""shuge_ctl.py — 星流书阁「本机豆包」命令行控制（仅回环、仅标准库）。
 
 边界（与 SECURITY.md 一致）：
 - 只连接 127.0.0.1 / localhost / ::1，绝不连其他主机；端口与数据目录可参数化。
 - 令牌来自 data/assistant_token（或 --token / 环境变量 SHUGE_ASSISTANT_TOKEN），
   令牌不会出现在任何输出、错误信息或日志里。
 - 只读命令：status / search / book / shelves / stats / notes / continue。
-- 写命令（需在书阁设置里开启「允许本机豆包整理书库」）：tag / untag / status-set /
+- 写命令（需在星流书阁设置里开启「允许本机豆包整理书库」）：tag / untag / status-set /
   shelf-add / shelf-remove / bookmark-add / note-add / shelf-create / undo。
 - 输出默认为稳定 JSON；加 --human 输出中文摘要。失败时退出码非 0，stderr 为
   {"code", "message", "rid"}。
@@ -76,7 +76,7 @@ def _http_call(host, port, token, method, path, body=None, timeout=10):
         raw = resp.read().decode("utf-8", "replace")
     except OSError as e:
         # 不回显主机/路径等敏感细节，只给通用人话码
-        return 0, {"code": "SH-NET-001", "message": "连不上书阁本机服务（服务未启动或端口不对）", "rid": ""}
+        return 0, {"code": "SH-NET-001", "message": "连不上星流书阁本机服务（服务未启动或端口不对）", "rid": ""}
     finally:
         try:
             conn.close()
@@ -156,7 +156,7 @@ def _query_get(args, command):
 def _human(command, data):
     d = data.get("data", data)
     if command == "status":
-        return "书阁运行中：版本 %s，书库就绪 %s，共 %d 本；模式：%s" % (
+        return "星流书阁运行中：版本 %s，书库就绪 %s，共 %d 本；模式：%s" % (
             d.get("version", "?"), "是" if d.get("lib_ready") else "否",
             int(d.get("total") or 0), "只读" if d.get("read_only") else "可写")
     if command in ("search", "continue"):
@@ -191,7 +191,7 @@ def _human(command, data):
 
 
 def main(argv=None):
-    ap = argparse.ArgumentParser(description="书阁本机豆包控制 CLI（仅回环）")
+    ap = argparse.ArgumentParser(description="星流书阁本机豆包控制 CLI（仅回环）")
     ap.add_argument("command", choices=READ_COMMANDS + WRITE_COMMANDS)
     ap.add_argument("--host", default=DEFAULT_HOST)
     ap.add_argument("--port", type=int, default=int(os.environ.get("SHUGE_PORT", "") or DEFAULT_PORT))

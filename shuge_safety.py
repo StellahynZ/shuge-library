@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""书阁安全基元：架构不变量（无出站外联）+ 安全解析。
+"""星流书阁安全基元：架构不变量（无出站外联）+ 安全解析。
 - 这里不引入任何网络库；仅做 XML 防 XXE/实体膨胀 与 主域名白名单辅助。
 - 所有 XML 解析统一走 xml_fromstring / xml_iterparse：拒绝 DOCTYPE / ENTITY（阻断 XXE 与 Billion Laughs）。
 """

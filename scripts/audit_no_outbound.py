@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""书阁架构不变量审计：工程本身不存在任何主动/被动连接外网的能力。
+"""星流书阁架构不变量审计：工程本身不存在任何主动/被动连接外网的能力。
 扫描 Python / JS / HTML：
   1) 禁止出站网络客户端库与调用（requests/httpx/aiohttp/urllib.request/urlopen/http.client/websocket/ftp/smtp/paramiko/boto3…）
   2) socket 连接只允许显式回环/私网字面量（当前仅 127.0.0.1 自检）

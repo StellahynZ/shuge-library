@@ -50,11 +50,11 @@ jobs:
       - name: Verify staged build
         shell: pwsh
         run: |
-          $app = "build/stage/书阁"
-          if (-not (Test-Path (Join-Path $app "书阁.exe"))) { throw "missing 书阁.exe" }
+          $app = "build/stage/星流书阁"
+          if (-not (Test-Path (Join-Path $app "星流书阁.exe"))) { throw "missing 星流书阁.exe" }
           if (-not (Test-Path (Join-Path $app "runtime/python/python.exe"))) { throw "missing runtime python" }
           & (Join-Path $app "runtime/python/python.exe") --version
-          $vi = (Get-Item (Join-Path $app "书阁.exe")).VersionInfo
+          $vi = (Get-Item (Join-Path $app "星流书阁.exe")).VersionInfo
           if ($vi.ProductVersion -ne $env:RELEASE_VERSION) { throw "ProductVersion mismatch: $($vi.ProductVersion) != $env:RELEASE_VERSION" }
 
       - name: Upload unsigned staging folder for SignPath
@@ -87,14 +87,14 @@ jobs:
         if: steps.sign.outcome == 'success'
         shell: pwsh
         run: |
-          python scripts/package_release.py --find-root signed --version $env:RELEASE_VERSION --output "dist/Shuge-$env:RELEASE_VERSION-windows-portable-signed.zip" --sha256-file dist/SHA256SUMS.txt
+          python scripts/package_release.py --find-root signed --version $env:RELEASE_VERSION --output "dist/XingliuShuge-$env:RELEASE_VERSION-windows-portable-signed.zip" --sha256-file dist/SHA256SUMS.txt
           "SIGNED_STATUS=signed by SignPath Foundation" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
 
       - name: Package unsigned portable ZIP (fallback / signing not configured)
         if: steps.sign.outcome != 'success'
         shell: pwsh
         run: |
-          python scripts/package_release.py --root "build/stage/书阁" --version $env:RELEASE_VERSION --output "dist/Shuge-$env:RELEASE_VERSION-windows-portable-unsigned.zip" --sha256-file dist/SHA256SUMS.txt
+          python scripts/package_release.py --root "build/stage/星流书阁" --version $env:RELEASE_VERSION --output "dist/XingliuShuge-$env:RELEASE_VERSION-windows-portable-unsigned.zip" --sha256-file dist/SHA256SUMS.txt
           "SIGNED_STATUS=unsigned (SignPath signing not configured or not yet approved)" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
 
       - name: Upload final release ZIP
@@ -114,9 +114,9 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           $tag = "${{ github.ref_name }}"
-          $title = "书阁 $env:RELEASE_VERSION"
+          $title = "星流书阁 $env:RELEASE_VERSION"
           $notes = @"
-          ## 书阁 $env:RELEASE_VERSION
+          ## 星流书阁 $env:RELEASE_VERSION
 
           本地优先、完全离线的个人小说书库与阅读器（Windows 绿色便携包）。
 

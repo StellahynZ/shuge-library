@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""书阁 · 小说文件处理工具箱（纯标准库，不依赖第三方包）。
+"""星流书阁 · 小说文件处理工具箱（纯标准库，不依赖第三方包）。
 
 包含：EPUB 体检/修复、EPUB 合并/拆分、TXT 分章规则、TXT 转 EPUB、TXT 净化、
 残缺 EPUB 取证、文件名规范化、TXT 替换等。所有函数只处理给定路径的文件。
@@ -434,7 +434,7 @@ def epub_repair(path):
     uid_m = re.search(r"<dc:identifier\b[^>]*>(.*?)</dc:identifier>", opf_txt, re.S)
     uid = (uid_m.group(1).strip() if uid_m else uuid.uuid4().hex)
     title_m = re.search(r"<dc:title\b[^>]*>(.*?)</dc:title>", opf_txt, re.S)
-    book_title = strip_tags(title_m.group(1)) if title_m else "书阁"
+    book_title = strip_tags(title_m.group(1)) if title_m else "星流书阁"
     if not has_nav:
         nav_path = (opf_dir + "/shuge-nav.xhtml") if opf_dir else "shuge-nav.xhtml"
         nav_href = "shuge-nav.xhtml"
@@ -1011,7 +1011,7 @@ def chapter_health(chapters, mojibake=None):
     if gaps:
         findings.append("章节编号存在 %d 处跳号（共缺 %d 个编号，如第 %d 章后直接到第 %d 章）" % (
             len(gaps), missing_total, gaps[0]["after"], gaps[0]["before"]))
-        suggestions.append("跳号常见于删减版或漏抓章节；如果缺得很多，建议换更完整的版本（书阁的疑似重复功能可以帮你对比多个版本的文件大小）。")
+        suggestions.append("跳号常见于删减版或漏抓章节；如果缺得很多，建议换更完整的版本（星流书阁的疑似重复功能可以帮你对比多个版本的文件大小）。")
     if out_of_order:
         findings.append("%d 处章节编号倒序（可能章序错乱）" % len(out_of_order))
         suggestions.append("章序错乱的 EPUB 可用「拆分卷」或重新导入更整齐的版本。")
@@ -1110,7 +1110,7 @@ def forensics(path):
 
 
 def forensics_markdown(rows):
-    lines = ["# 书阁 · 残缺 EPUB 取证报告", "", "生成时间：%s" % time.strftime("%Y-%m-%d %H:%M:%S"), "",
+    lines = ["# 星流书阁 · 残缺 EPUB 取证报告", "", "生成时间：%s" % time.strftime("%Y-%m-%d %H:%M:%S"), "",
              "| 文件名 | 大小 | 可恢复条目 | 正文文件 | 判定 |", "|---|---|---|---|---|"]
     for r in rows:
         lines.append("| %s | %.2f MB | %d | %d | %s |" % (

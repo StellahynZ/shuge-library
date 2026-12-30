@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""书阁 · 多种电子书格式解析（纯标准库）
+"""星流书阁 · 多种电子书格式解析（纯标准库）
 
 为「尽可能多的适配、极大程度包容」而生的文本提取层：
 - 内置直接解析：txt / md / fb2 / html / xhtml / docx / docm / odt / rtf / umd /
@@ -892,7 +892,7 @@ def _palmdoc_read_section(rec0, text_recs, start_idx=0):
         info["publisher"] = _exth_str(101)[:120]
         info["description"] = _exth_str(103)[:2000]
     if encryption not in (0, 0xFFFF):
-        raise FormatError("MOBI/AZW 受 DRM 加密保护，书阁不破解 DRM，无法直接解析（可用已授权的阅读器打开后转成 EPUB/TXT）")
+        raise FormatError("MOBI/AZW 受 DRM 加密保护，星流书阁不破解 DRM，无法直接解析（可用已授权的阅读器打开后转成 EPUB/TXT）")
     # 解压正文记录
     parts = []
     total = 0
@@ -1207,10 +1207,10 @@ def extract_book_text(path, ext=None, converter=True):
                 names = {"lit": "Microsoft Reader (LIT)", "lrf": "索尼 LRF（BBeB）", "tcr": "TCR",
                          "snb": "SNB 掌上书苑", "pml": "Palm Markup Language (PML)"}
                 raise FormatError(
-                    "书阁内置暂不支持直接解析 %s，本机也没有找到 Calibre（ebook-convert）或 LibreOffice："
-                    "可安装免费的 Calibre 后重试（书阁会自动调用它离线转换），或先用其他软件转成 EPUB/TXT"
+                    "星流书阁内置暂不支持直接解析 %s，本机也没有找到 Calibre（ebook-convert）或 LibreOffice："
+                    "可安装免费的 Calibre 后重试（星流书阁会自动调用它离线转换），或先用其他软件转成 EPUB/TXT"
                     % names.get(ext, ext.upper()))
-            raise FormatError("暂不支持直接阅读 .%s 格式：可安装 Calibre（ebook-convert）后由书阁自动转换，或用系统程序打开" % ext.upper())
+            raise FormatError("暂不支持直接阅读 .%s 格式：可安装 Calibre（ebook-convert）后由星流书阁自动转换，或用系统程序打开" % ext.upper())
     res.setdefault("title", "")
     res.setdefault("author", "")
     res.setdefault("series", "")

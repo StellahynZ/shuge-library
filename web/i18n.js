@@ -1,4 +1,4 @@
-/* 书阁 · 界面语言与无障碍增强（完全离线，无外部资源）
+/* 星流书阁 · 界面语言与无障碍增强（完全离线，无外部资源）
    中文界面默认；点左下角 English 切换后，通过精确词典 + 模式规则翻译界面文字（不翻译书籍正文/书名）。 */
 (function () {
   const STORE = 'shuge_lang';
@@ -74,7 +74,7 @@
     '中': 'Medium', '宽': 'Wide', '宋体': 'Serif', '黑体': 'Sans', '楷体': 'Kai',
     '写下你的想法：': 'Write your note:', '修改想法（留空 = 只保留标记，点取消不改）：': 'Edit note (empty = highlight only):',
     '原文可能已改动': 'Original text may have changed', '定位原文': 'Locate in Book', '打开阅读': 'Open Book',
-    '只看有想法': 'With Notes Only', '导出全部': 'Export All', '还没有批注。在书阁阅读器里选中文字，就能高亮、下划线和写想法。': 'No annotations yet. Select text in the reader to highlight or add notes.',
+    '只看有想法': 'With Notes Only', '导出全部': 'Export All', '还没有批注。在星流书阁阅读器里选中文字，就能高亮、下划线和写想法。': 'No annotations yet. Select text in the reader to highlight or add notes.',
     // 阅读统计
     '阅读统计与每日目标': 'Reading Stats & Daily Goal', '今日': 'Today', '目标': 'Goal', '累计': 'Total', '已读完': 'Finished',
     '连续阅读': 'Current Streak', '最长连续': 'Longest Streak', '天': 'days', '天（当前）': 'days (current)',
@@ -100,7 +100,7 @@
     '暂无目录': 'No contents', '还没有书签。': 'No bookmarks yet.', '全部章节': 'All chapters', '目录为空': 'Contents is empty',
     '个文件': 'files', '项': 'items', '本': 'books', '组': 'groups', '条批注': 'annotations', '章': 'chapters',
     // 登录
-    '登录书阁': 'Sign in to Shuge', '创建管理员账号': 'Create Admin Account', '登录': 'Sign In',
+    '登录星流书阁': 'Sign in to Xingliu Shuge', '创建管理员账号': 'Create Admin Account', '登录': 'Sign In',
     '创建并登录': 'Create & Sign In', '请填写用户名和密码': 'Enter username and password',
     '两次密码不一致': 'Passwords do not match', '这是本机电脑？关闭局域网共享并回到本机模式': 'On this PC? Disable LAN sharing and return to local-only mode',
     // 阅读器设置
@@ -145,22 +145,22 @@
     '周/月视图只展示在你电脑本机，不上传任何地方。': 'Weekly/monthly views are shown only on this computer; nothing is uploaded anywhere.',
     '键盘快捷键与无障碍': 'Keyboard Shortcuts & Accessibility',
     // V2.5 扫码接入与完整英文界面补充
-    '手机扫码接入书阁': 'Scan to Connect to Shuge', '手机扫码接入（二维码免密登录）': 'Phone QR Login (password-free on LAN)',
+    '手机扫码接入星流书阁': 'Scan to Connect to Xingliu Shuge', '手机扫码接入（二维码免密登录）': 'Phone QR Login (password-free on LAN)',
     '手机扫码接入（免密登录）': 'Phone QR Login (password-free on LAN)',
     '手机和电脑连接': 'Connect your phone and PC to', '同一个 Wi-Fi / 局域网': 'the same Wi-Fi / LAN',
-    '，用手机相机或浏览器扫描下方二维码即可自动登录并打开书阁，不需要在手机上输入地址和密码。': ' then scan the QR code below with the phone camera or browser to sign in and open Shuge automatically — no URL or password typing needed on the phone.',
+    '，用手机相机或浏览器扫描下方二维码即可自动登录并打开星流书阁，不需要在手机上输入地址和密码。': ' then scan the QR code below with the phone camera or browser to sign in and open Xingliu Shuge automatically — no URL or password typing needed on the phone.',
     '不经过互联网': 'No internet connection is used', '；二维码含一次性接入凭证，5 分钟内有效、只能使用一次，请勿截图发给别人。': '. The QR code contains a one-time credential valid for 5 minutes and usable once — do not share screenshots.',
     '接入身份': 'Join As', '我的设备（管理员）': 'My Device (Admin)', '访客（只读）': 'Guest (Read-only)',
     '局域网地址': 'LAN Address', '等待生成…': 'Waiting to generate…', '请稍候…': 'Please wait…',
     '正在生成二维码…': 'Generating QR code…', '无法生成二维码': 'Unable to generate QR code', '未生成': 'Not generated',
     '刷新二维码': 'Refresh QR Code', '复制链接': 'Copy Link', '等待手机扫码': 'Waiting for phone scan',
-    '手机扫码后，书阁只在本机为这台设备创建登录会话；访客只能阅读，不能修改书库。二维码过期或接入成功后会自动失效。': 'After scanning, Shuge creates a local sign-in session for this device on this PC; guests can read but cannot modify the library. The QR code expires or becomes invalid after use.',
+    '手机扫码后，星流书阁只在本机为这台设备创建登录会话；访客只能阅读，不能修改书库。二维码过期或接入成功后会自动失效。': 'After scanning, Xingliu Shuge creates a local sign-in session for this device on this PC; guests can read but cannot modify the library. The QR code expires or becomes invalid after use.',
     '手机已接入成功！': 'Phone connected successfully!', '已为手机创建登录会话；如果手机还没进入书架，重新扫刷新后的二维码即可。': 'A sign-in session was created for the phone. If the phone has not opened the shelf yet, refresh the QR code and scan again.',
     '已复制接入链接（请勿发给别人）': 'Join link copied (do not share it)',
-    '当前未开启局域网共享。请先开启共享并重启书阁。': 'LAN sharing is off. Enable sharing and restart Shuge first.',
-    '局域网监听尚未生效：请重启书阁后再来生成二维码。': 'LAN listening is not active yet. Restart Shuge, then generate the QR code.',
+    '当前未开启局域网共享。请先开启共享并重启星流书阁。': 'LAN sharing is off. Enable sharing and restart Xingliu Shuge first.',
+    '局域网监听尚未生效：请重启星流书阁后再来生成二维码。': 'LAN listening is not active yet. Restart Xingliu Shuge, then generate the QR code.',
     '未检测到局域网 IP：请确认电脑已连接 Wi-Fi / 路由器。': 'No LAN IP detected. Make sure this PC is connected to Wi-Fi / a router.',
-    '返回设置': 'Back to Settings', '当前未开启局域网共享。请先在 设置 → 局域网共享 开启并重启书阁，再来生成二维码。': 'LAN sharing is off. Enable it in Settings → LAN Sharing, restart Shuge, then generate the QR code.',
+    '返回设置': 'Back to Settings', '当前未开启局域网共享。请先在 设置 → 局域网共享 开启并重启星流书阁，再来生成二维码。': 'LAN sharing is off. Enable it in Settings → LAN Sharing, restart Xingliu Shuge, then generate the QR code.',
     '每日阅读目标': 'Daily Reading Goal', '周视图（7 天）': 'Week (7 days)', '月视图（30 天）': 'Month (30 days)',
     '字/分': 'chars/min', '最近 8 周：': 'Last 8 weeks: ',
     '· 连续阅读天数以本地自然日计算：今天读了算今天，今天还没读但昨天读了则从昨天往前连续计数。': '· Streaks use local calendar days: reading today counts today; if you have not read today but did yesterday, counting continues from yesterday.',
@@ -197,10 +197,10 @@
     '经典书摘卡（默认）': 'Classic Quote Card (default)', '按作者 / 格式自动给书打标签（只增不删，不会摘掉手动标签）': 'Auto-tag books by author / format (add-only; manual tags are kept)',
     '还没有自动标签规则。例：格式匹配 `epub,txt` → 标签「电子书」；作者包含 `刘慈欣` → 标签「科幻」。': 'No auto-tag rules yet. Example: format pattern epub,txt → tag "Book"; author contains * → tag "Author".',
     '查看运行日志（最新 200 行）': 'View Runtime Log (latest 200 lines)', '还没有整理记录。': 'No activity yet.',
-    '开启后只允许同一 Wi-Fi / 局域网内的手机、平板、电脑访问本机书库（需要登录，支持多账号、访客只读）。书阁不连互联网、不做端口映射，来自公网 IP 的请求一律拒绝；不放心就保持关闭。需要重启书阁生效。': 'When enabled, only phones, tablets and PCs on the same Wi-Fi / LAN can access this library (sign-in required, multiple accounts, read-only guests supported). Shuge never connects to the internet, does no port mapping, and rejects all public IP requests. Keep it off if unsure. Restart Shuge to take effect.',
+    '开启后只允许同一 Wi-Fi / 局域网内的手机、平板、电脑访问本机书库（需要登录，支持多账号、访客只读）。星流书阁不连互联网、不做端口映射，来自公网 IP 的请求一律拒绝；不放心就保持关闭。需要重启星流书阁生效。': 'When enabled, only phones, tablets and PCs on the same Wi-Fi / LAN can access this library (sign-in required, multiple accounts, read-only guests supported). Xingliu Shuge never connects to the internet, does no port mapping, and rejects all public IP requests. Keep it off if unsure. Restart Xingliu Shuge to take effect.',
     '局域网共享运行中（仅同一 Wi-Fi 可访问；公网 IP 会被拒绝，不连互联网）。手机/平板浏览器打开：': 'LAN sharing is running (same Wi-Fi only; public IPs are rejected; no internet). Open in a phone/tablet browser:',
     '未检测到局域网 IP：请确认这台电脑连着 Wi-Fi / 路由器；同一 Wi-Fi 下的手机或平板可用上面的局域网地址访问（需开启共享并登录）。': 'No LAN IP detected. Make sure this PC is on Wi-Fi / a router; phones or tablets on the same Wi-Fi can use the LAN address above (sharing + sign-in required).',
-    '手机/平板与电脑连同一个 Wi-Fi 后，在浏览器打开上面的「局域网」地址即可；也可以点下方按钮生成二维码，手机扫码直接接入。完全离线，不经过互联网。若打不开，请在 Windows 防火墙允许「专用网络」访问书阁。': 'Connect the phone/tablet and PC to the same Wi-Fi, then open the LAN address above in a browser — or click the QR button below to let the phone scan and join directly. Fully offline. If it will not open, allow Shuge on Windows Firewall for Private networks.',
+    '手机/平板与电脑连同一个 Wi-Fi 后，在浏览器打开上面的「局域网」地址即可；也可以点下方按钮生成二维码，手机扫码直接接入。完全离线，不经过互联网。若打不开，请在 Windows 防火墙允许「专用网络」访问星流书阁。': 'Connect the phone/tablet and PC to the same Wi-Fi, then open the LAN address above in a browser — or click the QR button below to let the phone scan and join directly. Fully offline. If it will not open, allow Xingliu Shuge on Windows Firewall for Private networks.',
     '局域网共享': 'LAN Sharing', '手机扫码': 'Phone QR Login', '扫码接入': 'QR Join',
     '已接入': 'Connected', '接口': 'API', '二维码': 'QR Code',
     // 审计补充：笔记 / 整理中心 / 弹窗字段 / 快捷键
@@ -219,7 +219,7 @@
     '书名': 'Title', '章节': 'Chapter', '原文': 'Quote', '想法': 'Note', '颜色': 'Color', '进度': 'Progress', '时间': 'Time',
     '黄': 'Yellow', '绿': 'Green', '蓝': 'Blue', '粉': 'Pink', '紫': 'Purple', '下划线': 'Underline',
     '黄 (yellow)': 'Yellow (yellow)', '绿 (green)': 'Green (green)', '蓝 (blue)': 'Blue (blue)', '粉 (pink)': 'Pink (pink)', '紫 (purple)': 'Purple (purple)', '下划线 (underline)': 'Underline (underline)',
-    '书阁界面完全本地运行，支持键盘操作与屏幕阅读器语义；弹窗带焦点循环，Esc 关闭。': 'Shuge runs entirely locally, with full keyboard operation and screen-reader semantics; dialogs trap focus and close with Esc.',
+    '星流书阁界面完全本地运行，支持键盘操作与屏幕阅读器语义；弹窗带焦点循环，Esc 关闭。': 'Xingliu Shuge runs entirely locally, with full keyboard operation and screen-reader semantics; dialogs trap focus and close with Esc.',
     '聚焦顶部搜索框': 'Focus the top search box', '切换侧栏页面（书架 / 在读 / 收藏 / 批注笔记 / 阅读统计 / 作者 / 系列 / 整理中心 / 压缩包）': 'Switch sidebar pages (Library / Reading / Favorites / Notes / Reading Stats / Authors / Series / Curate / Archives)',
     '在按钮、输入框、书架卡片间移动焦点（弹窗内循环）': 'Move focus between buttons, inputs and shelf cards (cycles inside dialogs)',
     'Enter / 空格': 'Enter / Space', '在侧栏导航、「继续阅读」卡片、书架卡片上触发打开': 'Activate sidebar items, Continue Reading cards and shelf cards',
@@ -232,18 +232,18 @@
     '这是局域网共享的第一次使用（仅同一 Wi-Fi 下的设备可访问）。请创建管理员用户名和密码（至少 4 位）。': 'First use of LAN sharing (same Wi-Fi devices only). Create an admin username and password (at least 4 characters).',
     '这是开启了局域网共享的书库（仅同一 Wi-Fi / 局域网内可访问），请输入账号密码。': 'This library has LAN sharing enabled (same Wi-Fi / LAN only). Enter your username and password.',
     '用户名': 'Username', '密码': 'Password', '再输一次密码': 'Repeat Password', '登录失败': 'Sign-in failed', '操作失败': 'Operation failed',
-    '关闭局域网共享并回到纯本机模式吗？（只会关闭共享，不会删除任何书籍/进度/账号；重启书阁后只监听 127.0.0.1）': 'Disable LAN sharing and return to local-only mode? (No books, progress or accounts are deleted; after restart Shuge listens on 127.0.0.1 only.)',
+    '关闭局域网共享并回到纯本机模式吗？（只会关闭共享，不会删除任何书籍/进度/账号；重启星流书阁后只监听 127.0.0.1）': 'Disable LAN sharing and return to local-only mode? (No books, progress or accounts are deleted; after restart Xingliu Shuge listens on 127.0.0.1 only.)',
     '当前登录：': 'Signed in: ', '当前本机访问（自动免登录的本机管理员）：': 'Local access (automatic local admin): ',
     '（管理员）': ' (Admin)', '（普通用户）': ' (User)', '局域网共享已开启': 'LAN sharing On', '仅同一 Wi-Fi / 局域网可访问，公网 IP 自动拒绝': 'same Wi-Fi / LAN only; public IPs rejected',
     '关闭局域网共享（重启后生效）': 'Disable LAN Sharing (restart required)', '立即关闭共享并回到本机模式': 'Disable Sharing & Return to Local Mode',
     '修改密码': 'Change Password', '改密码': 'Change Password', '修改': 'Save',
     '网络策略：仅同一 Wi-Fi / 局域网私网来源可访问；公网 IP 一律 403 拒绝；不连互联网、不做端口映射': 'Network policy: same Wi-Fi / private LAN sources only; public IPs get 403; no internet, no port mapping',
-    '手机和电脑连同一个 Wi-Fi，扫一下二维码即可打开书阁；5 分钟有效、仅能使用一次': 'Phone and PC on the same Wi-Fi; scan the QR code to open Shuge — valid 5 min, single use',
+    '手机和电脑连同一个 Wi-Fi，扫一下二维码即可打开星流书阁；5 分钟有效、仅能使用一次': 'Phone and PC on the same Wi-Fi; scan the QR code to open Xingliu Shuge — valid 5 min, single use',
     '扫码访客': 'QR Guest', '新增用户': 'Add User', '添加': 'Add', '重置密码': 'Reset Password',
     '全文检索': 'Full-text Search', '关闭自动全文索引': 'Disable Auto Full-text Index', '开启自动全文索引': 'Enable Auto Full-text Index',
     '索引 EPUB 与各类文本文档（TXT/MD/FB2/HTML/DOCX/ODT/RTF/UMD/MOBI/AZW3 等）正文，供书架顶部「全文」搜索使用。当前配置：': 'Index the text of EPUB and text documents (TXT/MD/FB2/HTML/DOCX/ODT/RTF/UMD/MOBI/AZW3, etc.) for the top Full-text search. Current setting: ',
     '备份包含：书库数据库（进度/标签/批注/设置/用户）、封面缓存、配置、密码字典。书籍原文件不包含在备份包内。': 'Backups include: library database (progress/tags/annotations/settings/users), cover cache, config and password dictionary. Original book files are not included.',
-    '开启后每天第一次启动书阁会自动创建完整备份（文件名 shuge-daily-日期.zip，最多保留最近 14 份，手动备份不会被自动清理）。恢复前会先做 SQLite integrity_check 完整性检查与版本兼容检查。': 'When enabled, the first launch each day creates a full backup (shuge-daily-date.zip, keeping the latest 14 automatic backups; manual backups are never auto-removed). Restores run SQLite integrity_check and version compatibility checks first.',
+    '开启后每天第一次启动星流书阁会自动创建完整备份（文件名 shuge-daily-日期.zip，最多保留最近 14 份，手动备份不会被自动清理）。恢复前会先做 SQLite integrity_check 完整性检查与版本兼容检查。': 'When enabled, the first launch each day creates a full backup (shuge-daily-date.zip, keeping the latest 14 automatic backups; manual backups are never auto-removed). Restores run SQLite integrity_check and version compatibility checks first.',
     '还没有完整备份（点上方「立即创建完整备份」）': 'No full backup yet (click Create Full Backup Now above)',
     '界面支持中文 / English 一键切换（侧栏底部也有「中文 / EN」按钮）；侧栏、书架卡片、弹窗和阅读器支持键盘操作，按': 'Switch UI between Chinese / English (also the 中文 / EN button at the bottom of the sidebar). Sidebar, shelf cards, dialogs and reader support keyboard operation; press',
     '查看快捷键，按': 'for shortcuts, press', '切换页面，弹窗内': 'to switch pages, and inside dialogs press', '关闭，': 'to close; press', '依次聚焦。正文与次要文字对比度按 WCAG AA 调整。': 'to move focus in order. Body and secondary text contrast is tuned to WCAG AA.',
@@ -257,7 +257,7 @@
     '格式': 'Format', '状态': 'Status', '清除筛选': 'Clear Filters', '显示': 'Showing',
     '正在整理书架…': 'Loading your shelf…', '没有符合当前筛选的书': 'No books match these filters',
     '试试切回「全部」格式或状态，或点筛选条里的「清除筛选」；也可以打开「全部分类统计」看看每一类的藏书数量。': 'Try switching Format or Status back to All, or click Clear Filters. You can also open All Categories to see every count.',
-    '点左下角「重新整理书库」或「上传书籍」，把小说文件夹交给书阁。': 'Use Rescan Library or Upload Books to add your book folder.',
+    '点左下角「重新整理书库」或「上传书籍」，把小说文件夹交给星流书阁。': 'Use Rescan Library or Upload Books to add your book folder.',
     'PDF 文档': 'PDF Documents', '文档 / 文本': 'Documents / Text', '其他格式': 'Other Formats', '暂无藏书': 'No books yet',
     '按状态与收藏': 'Status & Favorites', '其他大类': 'Other Categories', '全部可点击': 'All clickable', '实时': 'Live',
     '按作者': 'By Authors', '按系列': 'By Series', '按标签': 'By Tags',
@@ -275,7 +275,7 @@
     '打开设置 / 局域网 / 备份': 'Open Settings / LAN / Backup', '重新整理书库': 'Rescan Library', '上传书籍': 'Upload Books',
     '前往：书架': 'Go to: Library', '前往：在读': 'Go to: Reading', '前往：收藏': 'Go to: Favorites', '前往：批注笔记': 'Go to: Notes',
     '前往：阅读统计': 'Go to: Reading Stats', '前往：作者': 'Go to: Authors', '前往：系列': 'Go to: Series', '前往：整理中心': 'Go to: Curate', '前往：压缩包': 'Go to: Archives',
-    '书阁 · 本地快速操作': 'Shuge · Local Quick Actions', '选择': 'Select', '执行': 'Run', '快速操作（Ctrl+K）': 'Quick Actions (Ctrl+K)',
+    '星流书阁 · 本地快速操作': 'Xingliu Shuge · Local Quick Actions', '选择': 'Select', '执行': 'Run', '快速操作（Ctrl+K）': 'Quick Actions (Ctrl+K)',
     '条': 'notes', '体检 · 去重 · 修复': 'Health · Duplicates · Repair',
     '全部': 'All'
   };
@@ -350,7 +350,7 @@
     [/^（普通用户）\s*·\s*局域网共享已开启（仅同一 Wi-Fi \/ 局域网可访问，公网 IP 自动拒绝）$/,'(User) · LAN sharing On (same Wi-Fi / LAN only; public IPs rejected)'],
     [/^索引 EPUB 与各类文本文档（TXT\/MD\/FB2\/HTML\/DOCX\/ODT\/RTF\/UMD\/MOBI\/AZW3 等）正文，供书架顶部「全文」搜索使用。当前配置：已开启$/,'Index the text of EPUB and text documents (TXT/MD/FB2/HTML/DOCX/ODT/RTF/UMD/MOBI/AZW3, etc.) for the top Full-text search. Current setting: On'],
     [/^索引 EPUB 与各类文本文档（TXT\/MD\/FB2\/HTML\/DOCX\/ODT\/RTF\/UMD\/MOBI\/AZW3 等）正文，供书架顶部「全文」搜索使用。当前配置：已关闭$/,'Index the text of EPUB and text documents (TXT/MD/FB2/HTML/DOCX/ODT/RTF/UMD/MOBI/AZW3, etc.) for the top Full-text search. Current setting: Off'],
-    [/^书阁\s+(V\S+)\s+·\s+本地优先 · 完全离线 · 零遥测 · 不发起任何外部网络请求。$/,'Shuge $1 · Local-first · Fully offline · Zero telemetry · No external network requests.']
+    [/^星流书阁\s+(V\S+)\s+·\s+本地优先 · 完全离线 · 零遥测 · 不发起任何外部网络请求。$/,'Xingliu Shuge $1 · Local-first · Fully offline · Zero telemetry · No external network requests.']
   ];
   // 已有英文骨架但残留中文单位/术语的句子，做安全的局部替换
   const PHRASES = [
@@ -369,9 +369,9 @@
     ['页眉 Markdown（单本导出时）', 'Markdown Header (single-book export)'], ['颜色显示名（导出时替代 yellow/green/...）', 'Color Labels (replace yellow/green/... on export)'],
     ['可用变量：', 'Available variables: '], ['。修改只影响之后导出的 Markdown / HTML 书摘卡。', '. Changes affect future Markdown / HTML quote card exports only.'],
     ['手机和电脑连接', 'Connect your phone and PC to'], ['同一个 Wi-Fi / 局域网', 'the same Wi-Fi / LAN'],
-    ['，用手机相机或浏览器扫描下方二维码即可自动登录并打开书阁，不需要在手机上输入地址和密码。', ' then scan the QR code below to sign in and open Shuge automatically — no URL or password typing on the phone.'],
+    ['，用手机相机或浏览器扫描下方二维码即可自动登录并打开星流书阁，不需要在手机上输入地址和密码。', ' then scan the QR code below to sign in and open Xingliu Shuge automatically — no URL or password typing on the phone.'],
     ['不经过互联网', 'No internet'], ['；二维码含一次性接入凭证，5 分钟内有效、只能使用一次，请勿截图发给别人。', '. One-time credential valid for 5 minutes; do not share screenshots.'],
-    ['手机扫码后，书阁只在本机为这台设备创建登录会话；访客只能阅读，不能修改书库。二维码过期或接入成功后会自动失效。', 'Scanning creates a local session for this device on this PC; guests are read-only. The QR code expires or is invalidated after use.'],
+    ['手机扫码后，星流书阁只在本机为这台设备创建登录会话；访客只能阅读，不能修改书库。二维码过期或接入成功后会自动失效。', 'Scanning creates a local session for this device on this PC; guests are read-only. The QR code expires or is invalidated after use.'],
     ['有效期 ', 'Valid for '], ['（仅本机 / 同一 Wi-Fi）', ' (local PC / same Wi-Fi only)'], ['等待手机扫码（管理员）…', 'Waiting for phone scan (Admin)…'], ['等待手机扫码（访客只读）…', 'Waiting for phone scan (Guest read-only)…'],
     ['查看运行日志（最新 200 行）', 'View Runtime Log (latest 200 lines)']
   ];

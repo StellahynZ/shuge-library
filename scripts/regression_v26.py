@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""书阁 v2.6 打磨回归（本地运行，需先用 --no-browser 启动服务）
+"""星流书阁 v2.6 打磨回归（本地运行，需先用 --no-browser 启动服务）
 用法: python3 scripts/regression_v26.py http://127.0.0.1:18801
 检查：错误目录完整性 / 错误响应信封 / 离线包安全（CSP、无外链、无令牌、无电脑IP）/ 离线包可独立阅读 /
       阅读记录导入校验与大小限制 / ETag 304 / 并发 / FTS 重建期间 /api/books 延迟
