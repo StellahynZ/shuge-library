@@ -124,7 +124,7 @@ foreach ($rel in $rootFiles) {
     if (-not (Test-Path -LiteralPath $src)) { throw "缺少文件：$rel" }
     Copy-Item -LiteralPath $src -Destination (Join-Path $AppDir $rel)
 }
-foreach ($dir in @("web", "desktop", "deploy")) {
+foreach ($dir in @("web", "desktop", "deploy", "docs")) {
     $src = Join-Path $RepoRoot $dir
     if (-not (Test-Path -LiteralPath $src)) { throw "缺少目录：$dir" }
     Copy-Item -LiteralPath $src -Destination (Join-Path $AppDir $dir) -Recurse
