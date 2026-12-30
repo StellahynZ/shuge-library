@@ -833,16 +833,17 @@ def main():
     ap.add_argument("--hot-timeout", type=float, default=300.0, help="热启动就绪超时（秒）")
     ap.add_argument("--keep", action="store_true", help="保留临时大目录（默认测完清理）")
     ap.add_argument("--no-snapshot", action="store_true", help="直接从 --repo 启动，不做 git archive 快照")
-    ap.add_argument("--ref", default="87cbc81", help="被基准的提交/分支（git archive 快照来源，默认 87cbc81）")
+    ap.add_argument("--ref", default=None, help="被基准的提交/分支（git archive 快照来源，默认 HEAD）")
     args = ap.parse_args()
 
     WARMUP = args.warmup
     REPEATS = args.repeats
     os.makedirs(args.out, exist_ok=True)
     src_repo = os.path.abspath(args.repo)
-    commit = git_head(src_repo, args.ref)
+    ref = args.ref or "HEAD"
+    commit = git_head(src_repo, ref)
     env = collect_env(src_repo, commit)
-    env["ref"] = args.ref
+    env["ref"] = ref
     env["repo_dir"] = src_repo
     env["methodology"] = {
         "warmup": args.warmup,
@@ -863,7 +864,7 @@ def main():
     if args.no_snapshot:
         args.repo = src_repo
     else:
-        args.repo = make_snapshot(src_repo, args.ref, work_root)
+        args.repo = make_snapshot(src_repo, ref, work_root)
 
     scales = [int(x) for x in args.scales.split(",") if x.strip()]
     all_results = []

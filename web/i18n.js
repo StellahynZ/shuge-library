@@ -26,6 +26,7 @@
     '这里还空空如也': 'Your library is empty', '换个筛选条件，或点击左下角「重新整理书库」/「上传书籍」。': 'Try another filter, or use "Rescan Library" / "Upload Books" on the left.',
     '正在整理书库…': 'Scanning library…', '封面墙': 'Grid', '列表': 'List', '已选': 'Selected',
     '全选本页': 'Select Page', '退出批量': 'Exit Batch', '设为已读': 'Mark Finished', '设为在读': 'Mark Reading',
+    '编辑元数据': 'Edit Metadata', '批量编辑元数据': 'Batch Edit Metadata',
     '加标签': 'Add Tag', '去标签': 'Remove Tag', '批量替换': 'Batch Replace', '规范重命名': 'Normalize Names',
     '合并 EPUB': 'Merge EPUB', 'TXT→EPUB': 'TXT → EPUB', '继续阅读': 'Continue Reading', '继续': 'Continue',
     '搜索历史': 'Search History', '清除历史': 'Clear History', '按作者': 'By Author', '按标签': 'By Tag',

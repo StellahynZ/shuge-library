@@ -1,5 +1,5 @@
 /* 星流书阁 Service Worker：只缓存应用外壳，不缓存 API 与书库内容 */
-const CACHE = 'shuge-v25-20261230-shell-6';
+const CACHE = 'shuge-v25-20261230-shell-7';
 const SHELL = ['/', '/app.js', '/i18n.js', '/manifest.webmanifest', '/icons/icon-192.png', '/icons/icon-512.png'];
 
 self.addEventListener('install', e => {

@@ -61,3 +61,6 @@ jobs:
 
       - name: Regression v37 (Calibre read-only import preview/import/undo, security boundaries)
         run: python3 scripts/regression_v37.py
+
+      - name: Regression v38 (batch metadata editing, undo/conflicts, search reflection, permissions)
+        run: python3 scripts/regression_v38.py

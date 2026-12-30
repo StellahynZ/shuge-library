@@ -493,7 +493,7 @@ def run_icons():
         ok("%s 尺寸 %dx%d" % (path, size, size), dims == (size, size), dims)
     st, body, h = req("GET", "/sw.js")
     sw = body.decode("utf-8", "ignore") if isinstance(body, bytes) else str(body)
-    ok("SW 缓存名已升 shell-6", st == 200 and "shuge-v25-20261230-shell-6" in sw, "HTTP %s" % st)
+    ok("SW 缓存名已升 shell-7", st == 200 and "shuge-v25-20261230-shell-7" in sw, "HTTP %s" % st)
     st, body, h = req("GET", "/manifest.webmanifest")
     mf = body.decode("utf-8", "ignore") if isinstance(body, bytes) else str(body)
     ok("manifest 引用三枚图标", st == 200 and all(x in mf for x in expect.keys()), "HTTP %s" % st)

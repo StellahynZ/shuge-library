@@ -60,7 +60,7 @@ except Exception:
     pass
 
 APP = "shuge"
-VERSION = "V2.5.20261230.8"
+VERSION = "V2.5.20261230.9"
 BASE = os.path.dirname(os.path.abspath(__file__))
 
 
@@ -136,6 +136,15 @@ CALIBRE_MAX_BATCH_BYTES = 2 * 1024 * 1024 * 1024   # 单批总字节上限
 CALIBRE_MAX_FILE_BYTES = 600 * 1024 * 1024         # 单文件上限
 CALIBRE_MAX_COVER_BYTES = 20 * 1024 * 1024         # 单封面上限
 CALIBRE_KEEP_BATCHES = 20              # 本地保留的可撤销批次数
+
+# ---------- 批量元数据编辑（书架显示信息，可撤销） ----------
+META_UNDO_PATH = os.path.join(DATA_DIR, "meta_edit_batches.json")
+META_KEEP_BATCHES = 20                # 本地保留的可撤销批次数
+META_BATCH_MAX = 500                  # 单批最多修改书数
+META_TEXT_LIMITS = {"author": 100, "series": 120, "publisher": 120}
+META_TAGS_MAX = 30
+META_TAG_LEN = 40
+META_ID_RE = re.compile(r"^[0-9a-fA-F]{6,16}$")
 CALIBRE_FORMAT_RANK = {"epub": 0, "azw3": 1, "azw": 1, "mobi": 2, "pdf": 3, "txt": 4,
                        "fb2": 5, "docx": 6, "rtf": 7, "html": 8, "htm": 8, "xhtml": 8, "umd": 9}
 # 封面魔数（用于拒绝 HTML/脚本伪装的图片）
@@ -752,6 +761,96 @@ DB_WRITE_LOCK = threading.RLock()   # 写事务串行化：网络盘/FUSE 上避
 _DB_POOL = []
 _DB_POOL_LOCK = threading.Lock()
 _DB_POOL_MAX = 8
+
+# 列表响应短缓存：列表接口每次都要扫全表并逐行转 dict；并发 HTTP 线程下 CPython GIL 与
+# SQLite 逐行取数会形成队头阻塞（实测 1k 书库 10 并发 p95 >1.3s）。用独立只读连接读取
+# PRAGMA data_version + 文件 inode 作为版本号，任何其它连接提交写入后自动失效，避免脏读。
+_BOOKS_CACHE = {}
+_BOOKS_CACHE_MAX = 64
+_BOOKS_CACHE_LOCK = threading.Lock()
+_BOOKS_CACHE_VERSION = None
+_BOOKS_VER_CONN = None
+_BOOKS_VER_INO = None
+_BOOKS_VER_LOCK = threading.Lock()
+
+# 文件夹选择框防重入：Windows 上 FolderBrowserDialog 若从后台服务进程直接弹出，可能被浏览器挡住；
+# 用屏幕外 TopMost owner 抢前台，同时保证同一时间只弹一个框。
+_PICK_FOLDER_BUSY = False
+_PICK_FOLDER_LOCK = threading.Lock()
+
+
+def _books_cache_state():
+    """返回列表缓存版本键 (db 路径, inode, size, data_version)；失败返回 None（自动跳过缓存）。"""
+    global _BOOKS_VER_CONN, _BOOKS_VER_INO
+    if not DB_PATH or not os.path.isfile(DB_PATH):
+        return None
+    with _BOOKS_VER_LOCK:
+        try:
+            st = os.stat(DB_PATH)
+            if _BOOKS_VER_CONN is None or _BOOKS_VER_INO != (DB_PATH, st.st_ino):
+                try:
+                    if _BOOKS_VER_CONN is not None:
+                        _BOOKS_VER_CONN.close()
+                except Exception:
+                    pass
+                c = sqlite3.connect(DB_PATH, timeout=5, check_same_thread=False)
+                c.execute("PRAGMA query_only=ON")
+                _BOOKS_VER_CONN = c
+                _BOOKS_VER_INO = (DB_PATH, st.st_ino)
+            dv = _BOOKS_VER_CONN.execute("PRAGMA data_version").fetchone()[0]
+            return (DB_PATH, st.st_ino, st.st_size, st.st_mtime_ns, int(dv))
+        except Exception:
+            try:
+                if _BOOKS_VER_CONN is not None:
+                    _BOOKS_VER_CONN.close()
+            except Exception:
+                pass
+            _BOOKS_VER_CONN = None
+            _BOOKS_VER_INO = None
+            return None
+
+
+def _books_cache_reset():
+    """数据库文件被替换/回滚/丢弃连接池时调用：关闭独立版本连接并清空缓存，
+    避免旧连接继续持有已删除的 -wal/-shm 句柄导致新写入对其它连接不可见。"""
+    global _BOOKS_VER_CONN, _BOOKS_VER_INO, _BOOKS_CACHE_VERSION
+    with _BOOKS_VER_LOCK:
+        if _BOOKS_VER_CONN is not None:
+            try:
+                _BOOKS_VER_CONN.close()
+            except Exception:
+                pass
+        _BOOKS_VER_CONN = None
+        _BOOKS_VER_INO = None
+    with _BOOKS_CACHE_LOCK:
+        _BOOKS_CACHE.clear()
+        _BOOKS_CACHE_VERSION = None
+
+
+def _books_cache_get(uid, raw_query, ver):
+    if ver is None:
+        return None
+    global _BOOKS_CACHE_VERSION
+    key = (uid, raw_query)
+    with _BOOKS_CACHE_LOCK:
+        if _BOOKS_CACHE_VERSION != ver:
+            _BOOKS_CACHE.clear()
+            _BOOKS_CACHE_VERSION = ver
+        return _BOOKS_CACHE.get(key)
+
+
+def _books_cache_put(uid, raw_query, ver, data):
+    if ver is None or len(data) > 4 * 1024 * 1024:
+        return
+    global _BOOKS_CACHE_VERSION
+    key = (uid, raw_query)
+    with _BOOKS_CACHE_LOCK:
+        if _BOOKS_CACHE_VERSION != ver:
+            _BOOKS_CACHE.clear()
+            _BOOKS_CACHE_VERSION = ver
+        _BOOKS_CACHE[key] = data
+        while len(_BOOKS_CACHE) > _BOOKS_CACHE_MAX:
+            _BOOKS_CACHE.pop(next(iter(_BOOKS_CACHE)), None)
 # WAL 在网络盘/FUSE 上依赖 -shm/-wal 共享内存与 mmap，可能不可靠；初始化 WAL 失败时全局回退 DELETE。
 _JOURNAL_DELETE = False
 
@@ -898,6 +997,10 @@ def db():
 def _fallback_to_delete():
     """历史名称保留：I/O 错误后清空连接池、丢弃可能持有失效页缓存的连接，但不把日志模式切到 DELETE。
     WAL 仍是并发写唯一可靠模式；误切 DELETE 会放大 FUSE 上的并发 SHORT_READ（见 _apply_pragmas 注释）。"""
+    try:
+        _books_cache_reset()
+    except Exception:
+        pass
     with _DB_POOL_LOCK:
         for c in _DB_POOL:
             try:
@@ -1156,7 +1259,8 @@ def init_db():
         # 旧库升级：补充新列
         cols = [r[1] for r in conn.execute("PRAGMA table_info(books)").fetchall()]
         for col, ddl in (("missing", "INTEGER DEFAULT 0"), ("fp", "TEXT DEFAULT ''"), ("description", "TEXT DEFAULT ''"),
-                         ("publisher", "TEXT DEFAULT ''"), ("language", "TEXT DEFAULT ''")):
+                         ("publisher", "TEXT DEFAULT ''"), ("language", "TEXT DEFAULT ''"),
+                         ("series_index", "TEXT DEFAULT ''")):
             if col not in cols:
                 conn.execute("ALTER TABLE books ADD COLUMN %s %s" % (col, ddl))
         bcols = [r[1] for r in conn.execute("PRAGMA table_info(bookmarks)").fetchall()]
@@ -1246,7 +1350,7 @@ BOOK_SELECT = (
     "SELECT b.id, b.relpath, b.name, b.ext, b.kind, b.size, b.mtime, b.title, b.author, b.series, "
     "b.chapters, b.wc, b.has_cover, b.meta, b.added, COALESCE(b.missing,0) AS missing, "
     "COALESCE(b.fp,'') AS fp, COALESCE(b.description,'') AS description, COALESCE(b.publisher,'') AS publisher, "
-    "COALESCE(b.language,'') AS language, "
+    "COALESCE(b.language,'') AS language, COALESCE(b.series_index,'') AS series_index, "
     "COALESCE(s.status,'unread') AS status, COALESCE(s.fav,0) AS fav, COALESCE(s.tags,'[]') AS tags, "
     "COALESCE(s.cur,0) AS cur, COALESCE(s.pct,0) AS pct, COALESCE(s.last_read,0) AS last_read, "
     "COALESCE(s.rev,0) AS rev "
@@ -3270,6 +3374,104 @@ def _calibre_save_batches(batches):
     os.replace(tmp, CALIBRE_UNDO_PATH)
 
 
+# ---------- 批量元数据编辑辅助 ----------
+def _meta_load_batches():
+    try:
+        if os.path.isfile(META_UNDO_PATH):
+            with open(META_UNDO_PATH, "r", encoding="utf-8") as f:
+                data = json.load(f)
+            if isinstance(data, list):
+                return data
+    except Exception:
+        pass
+    return []
+
+
+def _meta_save_batches(batches):
+    batches = list(batches)[:META_KEEP_BATCHES]
+    os.makedirs(os.path.dirname(META_UNDO_PATH), exist_ok=True)
+    tmp = META_UNDO_PATH + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as f:
+        json.dump(batches, f, ensure_ascii=False, indent=2)
+    os.replace(tmp, META_UNDO_PATH)
+
+
+def _meta_parse_index(v):
+    """解析系列序号：接受整数 / 一位小数 / 数字字符串；返回规范化字符串，非法返回 None；空值返回 ''。"""
+    if isinstance(v, bool):
+        return None
+    if v is None:
+        return ""
+    if isinstance(v, (int, float)):
+        fv = float(v)
+    elif isinstance(v, str):
+        s = v.strip()
+        if not s:
+            return ""
+        try:
+            fv = float(s)
+        except Exception:
+            return None
+    else:
+        return None
+    if not math.isfinite(fv) or fv < 0:
+        return None
+    if abs(fv - round(fv, 1)) > 1e-9:
+        return None
+    return ("%g" % round(fv, 1))
+
+
+def _meta_clean_fields(raw):
+    """校验并规范化 fields。返回 (clean, err)；err 为 (code, message)。clean 仅含本次提供的键。"""
+    if not isinstance(raw, dict):
+        return None, ("SH-META-001", "fields 必须是对象")
+    clean = {}
+    allowed = set(META_TEXT_LIMITS) | {"series_index", "tags"}
+    for k, v in raw.items():
+        if k not in allowed:
+            return None, ("SH-META-001", "不支持的字段：%s" % k)
+        if k in META_TEXT_LIMITS:
+            if v is None:
+                clean[k] = ""
+                continue
+            if not isinstance(v, str):
+                return None, ("SH-META-002", "%s 必须是文字" % k)
+            s = v.strip()
+            if len(s) > META_TEXT_LIMITS[k]:
+                return None, ("SH-META-002", "%s 过长（最多 %d 字）" % (k, META_TEXT_LIMITS[k]))
+            clean[k] = s
+        elif k == "series_index":
+            if v == "":
+                clean[k] = ""
+                continue
+            idx = _meta_parse_index(v)
+            if idx is None:
+                return None, ("SH-META-002", "系列序号必须是不小于 0 的数字（可带一位小数）")
+            clean[k] = idx
+        else:  # tags
+            if v is None:
+                clean[k] = []
+                continue
+            if not isinstance(v, list):
+                return None, ("SH-META-002", "tags 必须是数组")
+            tags = []
+            seen = set()
+            for t in v:
+                if not isinstance(t, str):
+                    return None, ("SH-META-002", "标签必须是文字")
+                t = t.strip()
+                if not t or t in seen:
+                    continue
+                if len(t) > META_TAG_LEN:
+                    return None, ("SH-META-002", "标签过长（最多 %d 字）" % META_TAG_LEN)
+                seen.add(t)
+                tags.append(t)
+            if len(tags) > META_TAGS_MAX:
+                return None, ("SH-META-002", "标签最多 %d 个" % META_TAGS_MAX)
+            clean[k] = tags
+    return clean, None
+
+
 def _calibre_existing_books(conn):
     """书库现有书目（用于查重）：fp + 标题/作者。"""
     rows = conn.execute(
@@ -4658,6 +4860,10 @@ def _swap_db_from_zip(z):
     names = z.namelist()
     if "data/library.db" not in names:
         raise ValueError("备份包缺少数据库文件")
+    try:
+        _books_cache_reset()  # 先释放列表缓存的独立连接，避免其继续持有即将删除的 -wal/-shm
+    except Exception:
+        pass
     for ext in ("-wal", "-shm"):
         try:
             if os.path.exists(DB_PATH + ext):
@@ -4865,6 +5071,10 @@ class Handler(BaseHTTPRequestHandler):
             except Exception:
                 pass
         data = json.dumps(obj, ensure_ascii=False, default=_json_default).encode("utf-8")
+        self._send_json_bytes(data, code)
+
+    def _send_json_bytes(self, data, code=200):
+        """发送已编码 JSON 字节（列表响应缓存复用，保持与 send_json 相同的安全响应头）。"""
         self.send_response(code)
         self.send_header("Content-Type", "application/json; charset=utf-8")
         self.send_header("Content-Length", str(len(data)))
@@ -6153,6 +6363,10 @@ class Handler(BaseHTTPRequestHandler):
                 self.send_json({"ok": True})
                 threading.Thread(target=lambda: (time.sleep(0.4), os._exit(0)), daemon=True).start()
                 return
+            if path == "/api/books/batch_meta":
+                return self.api_batch_meta(body)
+            if path == "/api/books/batch_meta/undo":
+                return self.api_batch_meta_undo(body)
             m = re.match(r"^/api/book/([0-9a-f]{6,16})/to_epub$", path)
             if m:
                 return self.api_book_to_epub(m.group(1), body)
@@ -6490,13 +6704,32 @@ class Handler(BaseHTTPRequestHandler):
         return self.send_json({"ok": True, "updated": n})
 
     def api_pick_folder(self):
-        """弹 Windows 原生「选择文件夹」对话框，返回所选路径。"""
+        """弹 Windows 原生「选择文件夹」对话框，返回所选路径。
+        隐藏服务进程直接 ShowDialog 不会抢前台，可能被浏览器挡在后台；这里在 PowerShell
+        里建一个屏幕外 TopMost 的小 owner 窗体先 Show()，再 $f.ShowDialog($owner)，
+        让文件夹框成为前台窗口（任务栏/Alt-Tab 可见）。同一时间只允许一个弹窗。"""
+        global _PICK_FOLDER_BUSY
+        with _PICK_FOLDER_LOCK:
+            if _PICK_FOLDER_BUSY:
+                return self.send_json({"path": "", "error": "文件夹选择框已经打开了，请先完成或关闭当前弹窗，再点一次「浏览…」。"})
+            _PICK_FOLDER_BUSY = True
         ps = (
             "Add-Type -AssemblyName System.Windows.Forms;"
+            "Add-Type -AssemblyName System.Drawing;"
+            "$owner = New-Object System.Windows.Forms.Form;"
+            "$owner.ShowInTaskbar = $false;"
+            "$owner.StartPosition = 'Manual';"
+            "$owner.Location = New-Object System.Drawing.Point(-3000, -3000);"
+            "$owner.Size = New-Object System.Drawing.Size(1, 1);"
+            "$owner.FormBorderStyle = 'None';"
+            "$owner.TopMost = $true;"
+            "$owner.Show();"
+            "$owner.Activate();"
             "$f = New-Object System.Windows.Forms.FolderBrowserDialog;"
             "$f.Description = '选择你的小说 / 电子书文件夹';"
             "$f.ShowNewFolderButton = $true;"
-            "$r = $f.ShowDialog();"
+            "$r = $f.ShowDialog($owner);"
+            "$owner.Close();"
             "if ($r -eq 'OK') { [Console]::OutputEncoding = [Text.Encoding]::UTF8; Write-Output $f.SelectedPath }"
         )
         try:
@@ -6505,9 +6738,17 @@ class Handler(BaseHTTPRequestHandler):
             out = r.stdout.decode("utf-8", "ignore").strip()
             if not out:
                 out = r.stdout.decode("gbk", "ignore").strip()
+            if not out and getattr(r, "returncode", 0) not in (0, None):
+                return self.send_json({"path": "", "error": "打不开系统文件夹选择框，请手动填写或粘贴文件夹路径。"})
             return self.send_json({"path": out})
+        except subprocess.TimeoutExpired:
+            return self.send_json({"path": "", "error": "文件夹选择框等待超时，请再点一次「浏览…」重试。"})
         except Exception as e:
-            return self.send_json({"path": "", "error": str(e)})
+            log("pick_folder failed: %s %s" % (type(e).__name__, SAFE.strip_abs_paths(str(e))))
+            return self.send_json({"path": "", "error": "打不开系统文件夹选择框，请手动填写或粘贴文件夹路径。"})
+        finally:
+            with _PICK_FOLDER_LOCK:
+                _PICK_FOLDER_BUSY = False
 
     def api_setup(self, body):
         global LIB_DIR
@@ -7344,6 +7585,165 @@ class Handler(BaseHTTPRequestHandler):
         finally:
             conn.close()
 
+    # ---------------- 批量元数据编辑（管理员，可撤销） ----------------
+    def _meta_book_old(self, conn, bid, uid=None):
+        """快照一本书可被本接口修改的字段旧值；tags 按用户隔离（与单本编辑口径一致）。"""
+        row = conn.execute(
+            "SELECT author, series, series_index, publisher FROM books WHERE id=? AND COALESCE(missing,0)=0",
+            (bid,)).fetchone()
+        if not row:
+            return None
+        old = {k: (row[k] or "") for k in ("author", "series", "series_index", "publisher")}
+        st = state_get(conn, uid or self.uid, bid)
+        try:
+            old["tags"] = json.loads(st.get("tags") or "[]")
+        except Exception:
+            old["tags"] = []
+        return old
+
+    def api_batch_meta(self, body):
+        if not self._need_admin():
+            return
+        raw_ids = body.get("ids")
+        raw_fields = body.get("fields")
+        if not isinstance(raw_ids, list) or not raw_ids:
+            return self.send_json({"code": "SH-META-001", "error": "ids 不能为空数组"}, 400)
+        if len(raw_ids) > META_BATCH_MAX:
+            return self.send_json({"code": "SH-META-003", "error": "一次最多修改 %d 本书" % META_BATCH_MAX}, 413)
+        ids = []
+        for x in raw_ids:
+            if isinstance(x, str) and META_ID_RE.fullmatch(x) and x not in ids:
+                ids.append(x)
+        if not ids:
+            return self.send_json({"code": "SH-META-001", "error": "书籍编号格式非法"}, 400)
+        clean, err = _meta_clean_fields(raw_fields)
+        if err:
+            return self.send_json({"code": err[0], "error": err[1]}, 400)
+        if not clean:
+            return self.send_json({"code": "SH-META-001", "error": "没有提供要修改的字段"}, 400)
+
+        conn = db()
+        try:
+            existing, missing = {}, []
+            for bid in ids:
+                row = conn.execute("SELECT id FROM books WHERE id=? AND COALESCE(missing,0)=0", (bid,)).fetchone()
+                if row:
+                    existing[bid] = self._meta_book_old(conn, bid)
+                else:
+                    missing.append(bid)
+            if not existing:
+                return self.send_json({"code": "SH-META-004", "error": "找不到要修改的书", "missing": missing}, 404)
+            if missing:
+                # 整批原子口径：存在缺失编号时整批拒绝，列出缺失项，不部分落库
+                return self.send_json({"code": "SH-META-004", "error": "有几本书找不到了", "missing": missing}, 404)
+
+            snapshot = {}
+            for bid, old in existing.items():
+                new = dict(old)
+                for k in ("author", "series", "series_index", "publisher"):
+                    if k in clean:
+                        new[k] = clean[k]
+                if "tags" in clean:
+                    new["tags"] = list(clean["tags"])
+                snapshot[bid] = {"old": old, "new": new}
+
+            def _write(c):
+                for bid, rec in snapshot.items():
+                    sets, vals = [], []
+                    for k in ("author", "series", "series_index", "publisher"):
+                        if k in clean:
+                            sets.append("%s=?" % k)
+                            vals.append(clean[k])
+                    if sets:
+                        c.execute("UPDATE books SET " + ", ".join(sets) + " WHERE id=?", vals + [bid])
+                    if "tags" in clean:
+                        state_update(c, self.uid, bid, tags=json.dumps(clean["tags"], ensure_ascii=False))
+                add_oplog(c, self.uid, "batch_meta", "批量修改 %d 本书元数据" % len(snapshot))
+
+            db_write_retry(_write)
+        finally:
+            conn.close()
+
+        token = secrets.token_urlsafe(12)
+        batches = _meta_load_batches()
+        batches.append({
+            "token": token, "uid": self.uid, "ts": time.time(), "status": "applied",
+            "books": [{"id": bid, "old": r["old"], "new": r["new"]} for bid, r in snapshot.items()],
+        })
+        _meta_save_batches(batches)
+
+        items = [{"id": bid, **rec["new"]} for bid, rec in snapshot.items()]
+        return self.send_json({"ok": True, "token": token, "updated": len(snapshot),
+                               "skipped": missing, "items": items})
+
+    def api_batch_meta_undo(self, body):
+        if not self._need_admin():
+            return
+        token = str(body.get("token") or "").strip()
+        if not token:
+            return self.send_json({"code": "SH-META-005", "error": "缺少撤销批次编号"}, 404)
+        batches = _meta_load_batches()
+        rec = next((b for b in batches if b.get("token") == token), None)
+        if not rec or rec.get("status") != "applied":
+            return self.send_json({"code": "SH-META-005",
+                                   "error": "找不到要撤销的修改记录（可能已撤销或已清理）"}, 404)
+
+        uid = rec.get("uid") or self.uid
+        restore, conflicts = [], []
+        conn = db()
+        try:
+            for item in rec.get("books", []):
+                bid = item.get("id")
+                old, new = item.get("old") or {}, item.get("new") or {}
+                cur = self._meta_book_old(conn, bid, uid)
+                if cur is None:
+                    conflicts.append({"id": bid, "fields": ["_book"], "reason": "书已不存在"})
+                    continue
+                field_conflicts = []
+                restore_fields = {}
+                for k in ("author", "series", "series_index", "publisher"):
+                    if k in new:
+                        if str(cur.get(k) or "") != str(new.get(k) or ""):
+                            field_conflicts.append(k)
+                        else:
+                            restore_fields[k] = old.get(k) or ""
+                if "tags" in new:
+                    if sorted(cur.get("tags") or []) != sorted(new.get("tags") or []):
+                        field_conflicts.append("tags")
+                    else:
+                        restore_fields["tags"] = old.get("tags") or []
+                if field_conflicts:
+                    conflicts.append({"id": bid, "fields": field_conflicts, "reason": "后续已被改动"})
+                if restore_fields:
+                    restore.append({"id": bid, "fields": restore_fields})
+
+            if restore:
+                def _write(c):
+                    for r in restore:
+                        bid = r["id"]
+                        sets, vals = [], []
+                        for k in ("author", "series", "series_index", "publisher"):
+                            if k in r["fields"]:
+                                sets.append("%s=?" % k)
+                                vals.append(r["fields"][k])
+                        if sets:
+                            c.execute("UPDATE books SET " + ", ".join(sets) + " WHERE id=?", vals + [bid])
+                        if "tags" in r["fields"]:
+                            state_update(c, uid, bid,
+                                         tags=json.dumps(r["fields"]["tags"], ensure_ascii=False))
+                    add_oplog(c, self.uid, "batch_meta_undo",
+                              "撤销批量元数据批次 %s：%d 本" % (token, len(restore)))
+                db_write_retry(_write)
+        finally:
+            conn.close()
+
+        for b in batches:
+            if b.get("token") == token:
+                b["status"] = "undone"
+        _meta_save_batches(batches)
+        return self.send_json({"ok": True, "token": token, "restored": len(restore),
+                               "skipped": len(conflicts), "conflicts": conflicts})
+
     def api_add_bookmark(self, bid, body):
         chapter = _safe_int(body.get("chapter"), 0, 0, 10_000_000)
         pct = _safe_float(body.get("pct"), 0.0, 0.0, 100.0)
@@ -7606,6 +8006,13 @@ class Handler(BaseHTTPRequestHandler):
             limit = min(300, max(1, int(g("limit", "120") or 120)))
         except Exception:
             limit = 120
+        # 列表响应缓存：仅读、按 uid + 原始查询串 + DB data_version/inode 失效；new=1 依赖当前时间不缓存
+        _cache_ver = _books_cache_state() if g("new") not in ("1", "true") else None
+        _raw_query = (self.path.split("?", 1)[1] if "?" in self.path else "")[:2048]
+        if _cache_ver is not None:
+            _cached = _books_cache_get(self.uid, _raw_query, _cache_ver)
+            if _cached is not None:
+                return self._send_json_bytes(_cached, 200)
         conn = db()
         try:
             rows = conn.execute(BOOK_SELECT + "WHERE COALESCE(b.missing,0)=0 AND b.kind=? ORDER BY b.added DESC",
@@ -7700,7 +8107,15 @@ class Handler(BaseHTTPRequestHandler):
             for b in page:
                 for k in ("description", "publisher", "language", "relpath", "fp", "mtime"):
                     b.pop(k, None)
-        return self.send_json({"items": page, "total": total, "offset": offset, "limit": limit, "facets": facets})
+        payload = {"items": page, "total": total, "offset": offset, "limit": limit, "facets": facets}
+        if _cache_ver is not None:
+            try:
+                _data = json.dumps(payload, ensure_ascii=False, default=_json_default).encode("utf-8")
+                _books_cache_put(self.uid, _raw_query, _cache_ver, _data)
+                return self._send_json_bytes(_data, 200)
+            except Exception:
+                pass
+        return self.send_json(payload)
 
     def _continue_items(self, conn):
         rows = conn.execute(BOOK_SELECT + "WHERE COALESCE(b.missing,0)=0 AND b.kind='book' AND COALESCE(s.last_read,0)>0 AND COALESCE(s.status,'unread')!='done' AND COALESCE(s.pct,0)<99.5 ORDER BY COALESCE(s.last_read,0) DESC LIMIT 16", (self.uid,)).fetchall()

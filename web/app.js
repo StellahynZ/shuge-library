@@ -772,9 +772,23 @@ function renderSetup(changing) {
 }
 async function pickFolder() {
   const btn = document.querySelector('[data-act="pick-folder"]');
+  const msg = $('#setup-msg');
   if (btn) { btn.disabled = true; btn.textContent = '请在弹窗里选择…'; }
-  try { const r = await post('/api/pick_folder', {}); if (r && r.path) { const inp = $('#setup-path'); if (inp) { inp.value = r.path; inp.focus(); } } } catch (e) {}
-  if (btn) { btn.disabled = false; btn.textContent = '浏览…'; }
+  try {
+    const r = await post('/api/pick_folder', {});
+    if (r && r.path) {
+      const inp = $('#setup-path'); if (inp) { inp.value = r.path; inp.focus(); }
+      if (msg) { msg.style.color = 'var(--tx2)'; msg.textContent = '已选择文件夹：' + r.path; }
+    } else if (r && r.error) {
+      if (msg) { msg.style.color = 'var(--red)'; msg.textContent = r.error; }
+    } else if (msg) {
+      msg.style.color = 'var(--tx2)'; msg.textContent = '没有选择文件夹，可以再点一次「浏览…」，或直接填写路径。';
+    }
+  } catch (e) {
+    if (msg) { msg.style.color = 'var(--red)'; msg.textContent = '打开文件夹选择框失败：' + ((e && e.message) ? e.message : '请手动填写或粘贴路径') + '。也可以直接填写路径。'; }
+  } finally {
+    if (btn) { btn.disabled = false; btn.textContent = '浏览…'; }
+  }
 }
 async function submitSetup() {
   const inp = $('#setup-path'); const msg = $('#setup-msg');
@@ -1048,6 +1062,7 @@ function phHtml(b, big) {
 
 function batchBarHtml() {
   const n = S.selected.size;
+  const isAdmin = !!(S.auth && S.auth.user && S.auth.user.role === 'admin');
   return '<div class="batchbar" id="batchbar">' +
     '<span class="cnt">已选 ' + n + ' 本</span>' +
     '<button class="btn ghost" data-batch="selectall">全选本页</button>' +
@@ -1059,6 +1074,7 @@ function batchBarHtml() {
     '<button class="btn" data-batch="fav">收藏</button>' +
     '<button class="btn" data-batch="tagadd">加标签</button>' +
     '<button class="btn" data-batch="tagdel">去标签</button>' +
+    (isAdmin ? '<button class="btn" data-batch="meta">编辑元数据</button>' : '') +
     '<button class="btn" data-batch="replace">批量替换</button>' +
     '<button class="btn" data-batch="rename">规范重命名</button>' +
     '<button class="btn" data-batch="merge">合并 EPUB</button>' +
@@ -1142,6 +1158,7 @@ async function batchAction(kind) {
   if (kind === 'rename') return openBatchTool('rename');
   if (kind === 'merge') return openBatchTool('merge');
   if (kind === 'txt2epub') return openBatchTool('txt2epub');
+  if (kind === 'meta') return openBatchMeta();
 }
 
 /* ---------- 全局搜索 ---------- */
@@ -2469,6 +2486,26 @@ function openBatchTool(kind) {
   modalCard(inner);
 }
 
+function openBatchMeta() {
+  const ids = Array.from(S.selected);
+  if (!ids.length) { toast('请先勾选书籍'); return; }
+  S.modalTool = { kind: 'meta', ids, token: null };
+  const n = ids.length;
+  const fieldRow = (key, label, ph) =>
+    '<div class="form-row"><label class="chk" style="width:96px;flex:none"><input type="checkbox" id="bm-on-' + key + '"> ' + label + '</label>' +
+    '<input id="bm-' + key + '" placeholder="' + (ph || '留空 = 清空') + '"></div>';
+  const inner = '<h3>批量编辑元数据</h3>' +
+    '<div class="v2-msg">对选中的 <b>' + n + '</b> 本书修改书架显示信息（不改原文件、不动阅读进度与批注）。勾选字段后填写；留空 = 清空该字段。</div>' +
+    fieldRow('author', '作者') + fieldRow('series', '系列') +
+    fieldRow('series_index', '系列序号', '如：1 或 1.5，留空清空') +
+    fieldRow('publisher', '出版社') +
+    '<div class="form-row"><label class="chk" style="width:96px;flex:none"><input type="checkbox" id="bm-on-tags"> 标签</label>' +
+    '<input id="bm-tags" placeholder="逗号分隔，留空 = 清空标签"></div>' +
+    '<div class="mrow" style="margin-top:12px"><button class="btn gold" data-toolact="meta-save">保存修改</button><button class="btn ghost" data-toolact="close">取消</button></div>' +
+    '<div class="v2-msg" id="bm-msg"></div><div id="bm-res"></div>';
+  modalCard(inner);
+}
+
 function openSplitTool(b) {
   S.modalTool = { kind: 'split', id: b.id, title: b.title || b.name };
   modalCard('<h3>拆分 EPUB · ' + esc(short(b.title || b.name, 30)) + '</h3>' +
@@ -3018,6 +3055,43 @@ async function modalToolAction(act, el) {
   const mt = S.modalTool || {};
   try {
     if (act === 'close') return closeModal();
+    if (act === 'meta-save') {
+      const ids = mt.ids || [];
+      if (!ids.length) { toast('请先勾选书籍'); return; }
+      const on = k => { const elx = $('#bm-on-' + k); return !!(elx && elx.checked); };
+      const val = k => { const elx = $('#bm-' + k); return elx ? elx.value.trim() : ''; };
+      const fields = {};
+      if (on('author')) fields.author = val('author');
+      if (on('series')) fields.series = val('series');
+      if (on('series_index')) fields.series_index = val('series_index');
+      if (on('publisher')) fields.publisher = val('publisher');
+      if (on('tags')) fields.tags = val('tags').split(/[,，]+/).map(s => s.trim()).filter(Boolean);
+      if (!Object.keys(fields).length) { toast('先勾选要修改的字段'); return; }
+      const msg = $('#bm-msg'); if (msg) msg.textContent = '正在写入…';
+      try {
+        const r = await post('/api/books/batch_meta', { ids, fields });
+        if (r.error) { if (msg) msg.textContent = r.error; return; }
+        mt.token = r.token;
+        if (msg) msg.textContent = '已更新 ' + (r.updated || 0) + ' 本书';
+        const res = $('#bm-res');
+        if (res) res.innerHTML = '<div class="mrow" style="margin-top:8px"><button class="btn ghost" data-toolact="meta-undo">撤销本次修改</button></div>';
+        await refreshData(true);
+      } catch (e) { if (msg) msg.textContent = '失败：' + e.message; }
+      return;
+    }
+    if (act === 'meta-undo') {
+      if (!mt.token) { toast('没有可撤销的记录'); return; }
+      const msg = $('#bm-msg');
+      try {
+        const r = await post('/api/books/batch_meta/undo', { token: mt.token });
+        if (r.error) { if (msg) msg.textContent = r.error; return; }
+        mt.token = null;
+        const res = $('#bm-res'); if (res) res.innerHTML = '';
+        if (msg) msg.textContent = '已撤销恢复 ' + (r.restored || 0) + ' 本' + (r.skipped ? '，' + r.skipped + ' 本因后续被改动跳过' : '');
+        await refreshData(true);
+      } catch (e) { if (msg) msg.textContent = '撤销失败：' + e.message; }
+      return;
+    }
     if (act === 'pair-open') { await openPairModal(); return; }
     if (act === 'pair-refresh') { await refreshPair(); return; }
     if (act === 'pair-settings') { closeModal(); openSettings(); return; }
