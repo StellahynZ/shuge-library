@@ -8,6 +8,11 @@ It runs offline on Windows (bundled Python) or Linux/macOS/Docker, with no telem
 ## Code signing policy
 Free code signing provided by [SignPath.io](https://signpath.io), certificate by [SignPath Foundation](https://signpath.org). See [`SIGNING_POLICY.md`](SIGNING_POLICY.md) for team roles, build/signing process and verification. Builds remain unsigned until the SignPath Foundation application is approved.
 
+## Privacy policy
+Shuge is local-first and fully offline; it does not collect or transfer any user data to external systems. See [`隐私说明.md`](隐私说明.md) for the full privacy statement (Chinese).
+
+This program will not transfer any information to other networked systems unless specifically requested by the user or the person installing or operating it.
+
 ## Quick start (Windows)
 1. Unzip the whole folder (keep `书阁.exe` next to `runtime`, `web`, `server.py`, etc.).
 2. Double-click `书阁.exe` (desktop shell: starts the local server, opens the browser, stays in the system tray; right-click the tray icon to import files, register file associations or exit). If Windows shows "Windows protected your PC", click "More info → Run anyway" — Shuge is a personal local app and current builds are unsigned (the project is applying for SignPath Foundation's free open-source code signing; until approved releases remain unsigned); it is not a virus. Alternatively double-click `启动书阁.bat` (Start Shuge); see also `首次使用说明.txt`. `停止书阁.bat` remains available.

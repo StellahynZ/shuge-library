@@ -8,7 +8,13 @@
 
 Free code signing provided by [SignPath.io](https://signpath.io), certificate by [SignPath Foundation](https://signpath.org).
 
-本项目已采用并公开代码签名政策，详见 [`SIGNING_POLICY.md`](SIGNING_POLICY.md)（团队角色与成员、构建与签名流程、验证方法）。目前在 SignPath Foundation 申请获批前发布的构建仍是未签名版本；获批后仅对 GitHub Actions 从公开标签构建出的 `书阁/书阁.exe` 做 Authenticode 签名。
+本项目已采用并公开代码签名政策，详见 [`SIGNING_POLICY.md`](SIGNING_POLICY.md)（团队角色与成员、构建与签名流程、验证方法）。当前状态见 `SIGNING_POLICY.md`：在 SignPath Foundation 申请获批前发布的构建仍是未签名版本；获批后仅对 GitHub Actions 从公开标签构建出的 `书阁/书阁.exe` 做 Authenticode 签名。
+
+## 隐私政策（Privacy policy）
+
+书阁是本地优先、完全离线的程序，不注册账号、零遥测、不向外部服务器上传数据。完整说明见 [`隐私说明.md`](隐私说明.md)。本程序不会向其他联网系统传输任何信息，除非用户明确请求或安装/操作者明确要求。
+
+This program will not transfer any information to other networked systems unless specifically requested by the user or the person installing or operating it.
 
 ## 一、它能做什么
 

@@ -76,6 +76,8 @@ jobs:
           project-slug: ${{ vars.SIGNPATH_PROJECT_SLUG || 'shuge' }}
           signing-policy-slug: ${{ vars.SIGNPATH_SIGNING_POLICY_SLUG || 'release-signing' }}
           artifact-configuration-slug: ${{ vars.SIGNPATH_ARTIFACT_CONFIGURATION_SLUG || 'shuge-windows-portable' }}
+          parameters: |
+            version: "${{ env.RELEASE_VERSION }}"
           github-artifact-id: ${{ steps.upload_unsigned.outputs.artifact-id }}
           wait-for-completion: true
           wait-for-completion-timeout-in-seconds: 3600

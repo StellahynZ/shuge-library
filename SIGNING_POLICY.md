@@ -21,10 +21,11 @@ Free code signing provided by [SignPath.io](https://signpath.io), certificate by
 
 | 角色 / Role | 成员 / Member | 职责 / Responsibilities |
 |---|---|---|
-| Maintainer / Committer（维护者、提交者） | [@StellahynZ](https://github.com/StellahynZ) | 审核并合并 Pull Request；维护代码、构建脚本和文档；创建发布标签（tag）。已启用双因素认证（2FA）。 |
-| Reviewer / Approver（审核者、签名批准者） | [@StellahynZ](https://github.com/StellahynZ) | 在 SignPath 中逐次审核签名请求：确认请求来自本仓库受保护标签的 GitHub Actions 构建、工作流未被篡改、待签名产物确为 `书阁.exe` 后批准或拒绝。已启用 2FA。 |
+| Author / Maintainer / Committer（作者、维护者、提交者） | [@StellahynZ](https://github.com/StellahynZ) | 修改源码、构建脚本和文档；审核并合并外部 Pull Request；创建发布标签（tag）。已启用双因素认证（2FA）。 |
+| Reviewer（审核者） | [@StellahynZ](https://github.com/StellahynZ) | 审核来自非提交者的 Pull Request 与全部构建/发布变更；当前为单人维护项目，维护者直接提交的变更通过公开提交历史和 CI 检查留痕。已启用 2FA。 |
+| Approver（签名批准者） | [@StellahynZ](https://github.com/StellahynZ) | 在 SignPath 中逐次审核签名请求：确认请求来自本仓库受保护标签的 GitHub Actions 构建、工作流未被篡改、待签名产物确为 `书阁.exe` 后批准或拒绝。已启用 2FA。 |
 
-当前为单人维护项目；如果未来增加协作者，新成员必须通过 Pull Request 审核加入并启用 2FA，并在本文件与 SignPath 项目中登记角色。
+当前为单人维护项目；如果未来增加协作者，新成员必须通过 Pull Request 审核加入并启用 2FA，并在本文件与 SignPath 项目中登记角色。所有团队成员在 GitHub 与 SignPath 两边均需启用多因素认证（MFA）。
 
 ## 3. 构建与签名流程 / Build and signing process
 
@@ -61,6 +62,14 @@ SignPath 的 API Token 只保存在 GitHub 仓库 Secrets（`SIGNPATH_API_TOKEN`
 
 如发现签名异常、构建链问题或安全漏洞，请不要公开提交利用细节；参见 `SECURITY.md` 通过 GitHub 私下报告。
 
-## 6. 许可 / License
+## 6. 隐私 / Privacy
+
+本项目隐私政策见 [`隐私说明.md`](隐私说明.md)。
+
+书阁是本地优先、完全离线的程序：不注册账号、零遥测、不向任何外部服务器上传数据；仅在用户主动开启「局域网共享」并访问本机/同一局域网地址时才在本地网络内提供访问。
+
+**This program will not transfer any information to other networked systems unless specifically requested by the user or the person installing or operating it.**
+
+## 7. 许可 / License
 
 书阁代码采用 MIT License（见 `LICENSE`），所有自有源代码均在本仓库公开；不含闭源专有组件，不含商业双授权。

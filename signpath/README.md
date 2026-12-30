@@ -14,15 +14,18 @@
 
 ## 二、申请与配置步骤
 
-1. 打开 <https://signpath.org>，按 SignPath Foundation 的申请流程提交项目：
+1. 打开 <https://signpath.org/apply>，按 SignPath Foundation 的申请流程提交项目：
    - 项目主页 / 仓库：`https://github.com/StellahynZ/shuge-library`
-   - 代码签名政策：`SIGNING_POLICY.md`
+   - 下载页：`https://github.com/StellahynZ/shuge-library/releases/latest`
+   - 代码签名政策：`https://github.com/StellahynZ/shuge-library/blob/main/SIGNING_POLICY.md`
+   - 隐私政策：`https://github.com/StellahynZ/shuge-library/blob/main/隐私说明.md`
    - 说明构建产物为 Windows 便携 ZIP 内的 `.NET Framework 4` 启动器 `书阁/书阁.exe`
    - 说明第三方组件：Mozilla pdf.js（Apache-2.0）与 Python 3.12 embeddable runtime（PSF-2.0），均为原样系统库/运行库
 2. 获批后在 SignPath 控制台完成配置：
    - 项目 slug：`shuge`
    - 签名策略 slug：`release-signing`
    - Artifact configuration slug：`shuge-windows-portable`，内容直接粘贴 `signpath/artifact-configuration.xml`
+     - 该配置要求传入参数 `version`（值为 `server.py` 中的 `VERSION`，如 `V2.5.20261230.3`），并强制校验 `书阁/书阁.exe` 的 `ProductName=书阁` 与 `ProductVersion=${version}`；`.github/workflows/release.yml` 已在提交签名请求时自动传入该参数。
    - Trusted Build System 选择 **GitHub.com** 并关联本仓库
    - 安装 SignPath GitHub App 到本仓库（`https://github.com/apps/signpath`）
 3. 在 GitHub 仓库 `Settings → Secrets and variables → Actions` 中配置：
