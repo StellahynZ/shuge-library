@@ -96,6 +96,8 @@ $rootFiles = @(
     "shuge_offline.py",
     "shuge_safety.py",
     "启动星流书阁.bat",
+    "升级星流书阁.bat",
+    "upgrade_portable.py",
     "停止星流书阁.bat",
     "安装文件关联.bat",
     "卸载文件关联.bat",

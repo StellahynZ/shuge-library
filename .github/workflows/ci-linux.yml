@@ -30,7 +30,7 @@ jobs:
           python3 -m py_compile server.py \
             shuge_auth.py shuge_ext.py shuge_formats.py shuge_fts.py \
             shuge_offline.py shuge_ops.py shuge_qr.py shuge_errors.py \
-            shuge_safety.py scripts/package_release.py
+            shuge_safety.py upgrade_portable.py scripts/package_release.py scripts/regression_portable_upgrade.py
 
       - name: Outbound audit (no external network clients)
         run: python3 scripts/audit_no_outbound.py
@@ -43,6 +43,9 @@ jobs:
           echo "Chromium: $CHROME_PATH"
           sudo ln -sf "$CHROME_PATH" /usr/local/bin/chromium
           /usr/local/bin/chromium --version
+
+      - name: Regression portable upgrade (green update keeps data, packaging guard)
+        run: python3 scripts/regression_portable_upgrade.py
 
       - name: Regression v33 (R3 root fixes + backend contracts)
         run: python3 scripts/regression_v33.py

@@ -17,6 +17,11 @@ import zipfile
 
 EXCLUDE_NAMES = {"config.json", ".DS_Store", "Thumbs.db"}
 EXCLUDE_DIRS = {"__pycache__", "data", ".git"}
+# 绿色包只允许包含程序文件：出现以下用户数据/配置痕迹直接拒绝打包，防止误把个人书库打进发布包
+FORBIDDEN_NAMES = {"config.json", "runtime.json", "assistant_token", "password_dict.txt"}
+FORBIDDEN_DIRS = {"data", "backups", "_上传", "_已解压", "_书阁回收站", "_升级备份", "_upgrade_backups"}
+FORBIDDEN_SUFFIXES = (".db", ".sqlite", ".sqlite3", ".db-wal", ".db-shm", ".db-journal", ".bak")
+REQUIRED_FILES = ("server.py", "web/index.html", "启动星流书阁.bat", "星流书阁.exe", "升级星流书阁.bat", "upgrade_portable.py")
 
 
 def find_app_root(search_dir: str):
@@ -44,6 +49,28 @@ def iter_files(root: str):
                 continue
             rel = os.path.relpath(full, root).replace(os.sep, "/")
             yield full, rel
+
+
+def validate_program_files(root: str):
+    """发布前硬门禁：包内不得夹带任何用户数据/配置，且必须包含可启动的核心文件。"""
+    files = list(iter_files(root))
+    rels = {rel for _, rel in files}
+    missing = [r for r in REQUIRED_FILES if r not in rels]
+    if missing:
+        raise SystemExit("错误：暂存目录缺少核心程序文件：%s" % ", ".join(missing))
+    bad = []
+    for _full, rel in files:
+        parts = rel.replace("\\", "/").split("/")
+        low = rel.lower()
+        if parts[0] in FORBIDDEN_DIRS or any(p in FORBIDDEN_DIRS for p in parts[:-1]):
+            bad.append(rel + "（用户数据目录）")
+            continue
+        name = parts[-1].lower()
+        if name in FORBIDDEN_NAMES or low.endswith(FORBIDDEN_SUFFIXES):
+            bad.append(rel + "（用户数据/配置文件）")
+    if bad:
+        raise SystemExit("错误：发布包中检测到用户数据或配置文件，已拒绝打包：\n  - " + "\n  - ".join(bad[:20]))
+    return len(files)
 
 
 def write_zip(root: str, output: str, top_name: str = "星流书阁") -> str:
@@ -93,7 +120,12 @@ def main():
         raise SystemExit("错误：%s 中缺少 server.py" % root)
     if not os.path.isfile(os.path.join(root, "星流书阁.exe")):
         raise SystemExit("错误：%s 中缺少 星流书阁.exe" % root)
+    validate_program_files(root)
     count = write_zip(root, args.output)
+    with zipfile.ZipFile(args.output) as zf:
+        bad_member = zf.testzip()
+        if bad_member:
+            raise SystemExit("错误：ZIP 完整性校验失败：%s" % bad_member)
     digest = sha256_file(args.output)
     fname = os.path.basename(args.output)
     print("ZIP %s" % args.output.encode("unicode_escape").decode("ascii"))
