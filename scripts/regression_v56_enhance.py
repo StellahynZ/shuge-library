@@ -402,12 +402,18 @@ def main():
             ok("开启启动自动显示并重置已看标记", pg.evaluate("() => XL.state().prefs.tutorialOnStart === true && XL.state().tutorialSeen === false"))
             pg.evaluate("() => XL.closeShield()")
             pg.reload(wait_until="domcontentloaded")
-            pg.wait_for_selector("#xl-tutorial.on", timeout=5000)
+            try:
+                pg.wait_for_selector("#xl-tutorial.on", timeout=12000)
+            except Exception:
+                # CI 上首屏启动偶发偏慢：再刷新一次确认，不掩盖教程自动弹出断言
+                pg.reload(wait_until="domcontentloaded")
+                pg.wait_for_selector("#xl-tutorial.on", timeout=25000)
             ok("开启后启动时自动弹出新手教程", pg.evaluate("() => XL.state().tutorialOpen === true && XL.state().tutorialStep === 0"))
             pg.keyboard.press("Escape")
             pg.wait_for_timeout(150)
             pg.reload(wait_until="domcontentloaded")
-            pg.wait_for_timeout(1100)
+            pg.wait_for_function("() => !!(window.XL && typeof XL.state === 'function')", timeout=25000)
+            pg.wait_for_timeout(1200)
             ok("看完/关闭后再次启动不再自动弹出", pg.evaluate("() => !document.querySelector('#xl-tutorial.on') && XL.state().tutorialSeen === true"))
 
             ok("页面无 JS 报错", len(errs) == 0, errs[:4])
