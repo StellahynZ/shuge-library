@@ -580,9 +580,19 @@ async function api(path, opt) {
   const headers = Object.assign({}, opt.headers || {});
   if (opt.method && opt.method !== 'GET' && S.csrf) headers['X-CSRF-Token'] = S.csrf;
   opt.headers = headers;
-  let r;
-  try { r = await fetch(path, opt); }
-  catch (netErr) {
+  const isGet = !opt.method || opt.method === 'GET';
+  let r = null, netErr = null;
+  // GET 遇到本机连接瞬时抖动（如浏览器复用空闲连接被重置）时自动重试一次；写操作绝不自动重放
+  for (let attempt = 0; attempt < (isGet ? 2 : 1); attempt++) {
+    try { r = await fetch(path, opt); netErr = null; break; }
+    catch (e) {
+      netErr = e;
+      if (attempt === 0 && isGet && !(opt.signal && opt.signal.aborted)) {
+        await new Promise(res => setTimeout(res, 180));
+      } else break;
+    }
+  }
+  if (!r) {
     // 断网/电脑关机/服务没起来：本地错误码 SH-NET-001
     throw mkErr('SH-NET-001', '连不上星流书阁了，可能是电脑关掉了或 Wi-Fi 断了', '', null);
   }
