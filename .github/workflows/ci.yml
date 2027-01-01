@@ -62,7 +62,7 @@ jobs:
           if (-not (Test-Path (Join-Path $app "ROADMAP.md"))) { throw "missing ROADMAP.md" }
           if ((Get-Content -LiteralPath (Join-Path $app "LICENSE") -Raw) -notmatch "GNU AFFERO GENERAL PUBLIC LICENSE") { throw "LICENSE is not AGPL-3.0" }
           if (Test-Path (Join-Path $app "docs/星流书阁交接文档.md")) { throw "internal handover doc must not be shipped" }
-          if (Test-Path (Join-Path $app "docs/护读增强说明.md") -eq $false) { throw "missing docs/护读增强说明.md" }
+          if (-not (Test-Path (Join-Path $app "docs/护读增强说明.md"))) { throw "missing docs/护读增强说明.md" }
           if (-not (Test-Path (Join-Path $app "vendor/7zip/win64/7z.exe"))) { throw "missing bundled 7z.exe" }
           if (-not (Test-Path (Join-Path $app "vendor/7zip/win64/7z.dll"))) { throw "missing bundled 7z.dll" }
           if (-not (Test-Path (Join-Path $app "vendor/eruditio/win64/eruditio-convert.exe"))) { throw "missing bundled eruditio-convert.exe" }

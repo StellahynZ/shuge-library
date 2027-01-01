@@ -111,28 +111,28 @@ jobs:
       - name: Regression v47 (USB / folder drop inbox watch, default off, no overwrite)
         run: python3 scripts/regression_v47_inbox_folder.py
 
-      - name: Regression v48 (library maintenance: health check, tasks, import config, undo)
+      - name: "Regression v48 (library maintenance: health check, tasks, import config, undo)"
         run: python3 scripts/regression_v48_maint.py
 
-      - name: Regression v51 (format extensions: MHT, WebArchive, JAR/JAD, WPS, iBooks, FB2.ZIP, JP/KR encoding, single-book archive)
+      - name: "Regression v51 (format extensions: MHT, WebArchive, JAR/JAD, WPS, iBooks, FB2.ZIP, JP/KR encoding, single-book archive)"
         run: python3 scripts/regression_v51_formats.py
 
-      - name: Regression v49 (data safety: version families, unified undo center, backup validation/rollback)
+      - name: "Regression v49 (data safety: version families, unified undo center, backup validation/rollback)"
         run: python3 scripts/regression_v49_safety.py
 
       - name: Regression v50 (reading queue, notes export by book/series/tag, LAN multi-device state and access log)
         run: python3 scripts/regression_v50_read_export.py
 
-      - name: Regression v52 (purify: block words, mojibake preview, invisible chars, candidates, purified EPUB export rollback)
+      - name: "Regression v52 (purify: block words, mojibake preview, invisible chars, candidates, purified EPUB export rollback)"
         run: python3 scripts/regression_v52_purify.py
 
-      - name: Regression v53 (local vaccine: cards, .xlv packs, seed pack, watch folder preview, layering)
+      - name: "Regression v53 (local vaccine: cards, .xlv packs, seed pack, watch folder preview, layering)"
         run: python3 scripts/regression_v53_vaccine.py
 
-      - name: Regression v54 (purify quality: false-positive corpus, short-word confirmation, remove-line density, history/rollback/hitlog)
+      - name: "Regression v54 (purify quality: false-positive corpus, short-word confirmation, remove-line density, history/rollback/hitlog)"
         run: python3 scripts/regression_v54_purify_quality.py
 
-      - name: Regression v55 (local StarDict dictionary: index, lookup, click-to-close, race guard, multi-word fallback)
+      - name: "Regression v55 (local StarDict dictionary: index, lookup, click-to-close, race guard, multi-word fallback)"
         run: python3 scripts/regression_v55_local_dict.py
 
       - name: Regression v56 (privacy veil / auto-veil / wheel / return stack / safe cover / incognito / immersive / help data)
