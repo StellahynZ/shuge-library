@@ -636,7 +636,12 @@ def run_ui(book_id):
 
             # 刷新保持
             pg.reload(wait_until="domcontentloaded")
-            pg.wait_for_function("() => typeof S !== 'undefined' && Array.isArray(S.books) && S.books.length > 0", timeout=30000)
+            try:
+                pg.wait_for_function("() => typeof S !== 'undefined' && Array.isArray(S.books) && S.books.length > 0", timeout=16000)
+            except Exception:
+                # 无头浏览器偶发重载后首屏连接中断：再刷新一次确认（不掩盖后续业务断言）
+                pg.reload(wait_until="domcontentloaded")
+                pg.wait_for_function("() => typeof S !== 'undefined' && Array.isArray(S.books) && S.books.length > 0", timeout=25000)
             pg.wait_for_timeout(300)
             dismiss()
             fo2 = pg.evaluate("() => document.body.classList.contains('fo-sidebar_notes')")

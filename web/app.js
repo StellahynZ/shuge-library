@@ -587,7 +587,7 @@ async function api(path, opt) {
   let r = null, netErr = null;
   // GET 与显式标记可安全重放的幂等写入（如整份排版覆盖）遇到本机连接瞬时抖动时自动重试；普通写操作绝不重放
   // GET 单次 12s 超时：避免浏览器复用坏连接时 fetch 永久挂起，超时后换新连接重试一次
-  const GET_TIMEOUT_MS = 12000;
+  const GET_TIMEOUT_MS = 6000;
   for (let attempt = 0; attempt < maxAttempts; attempt++) {
     let timer = null, fopt = opt;
     if (isGet && !opt.signal && typeof AbortController !== 'undefined') {
@@ -1187,10 +1187,17 @@ async function reloadBooks(append, token, preBooks) {
     if (seq !== booksSeq || reqToken !== renderToken || S.view !== viewAtStart || S.q) return;
     S.books = append ? S.books.concat(d.items || []) : (d.items || []);
     S.total = d.total || 0;
+    S._booksBootRetry = false;
     if (d.facets) S.bookFacets = d.facets;
     renderBooks($('#view'));
   } catch (e) {
     if (seq === booksSeq && reqToken === renderToken && S.view === viewAtStart && !S.q) {
+      if (!append && !S._booksBootRetry) {
+        // 刷新后首屏请求偶发被中断：短延迟自动重拉一次，不把用户留在“加载失败”
+        S._booksBootRetry = true;
+        setTimeout(() => { if (S.view === viewAtStart && !S.q) reloadBooks(false, reqToken); }, 500);
+        return;
+      }
       $('#view').innerHTML = '<div class="empty"><div class="empty-ico"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 8v5M12 16h.01"/></svg></div><b>加载失败</b>' + esc(e.message) + '</div>';
     }
   }
@@ -7365,10 +7372,19 @@ async function doScan() {
   if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost' || location.hostname === '127.0.0.1')) {
     try { navigator.serviceWorker.register('/sw.js').catch(() => {}); } catch (e) {}
   }
-  try {
-    await refreshData();
-    if (S.scan && S.scan.running) { showScan(); pollScan(); }
-  } catch (e) {
-    if (!$('#login').classList.contains('on')) $('#view').innerHTML = '<div class="empty"><b>连不上星流书阁服务</b>' + esc(e.message) + '</div>';
+  let bootRetry = 0;
+  async function bootLoad() {
+    try {
+      await refreshData();
+      if (S.scan && S.scan.running) { showScan(); pollScan(); }
+    } catch (e) {
+      if (bootRetry < 1) {
+        bootRetry++;
+        setTimeout(bootLoad, 600);
+        return;
+      }
+      if (!$('#login').classList.contains('on')) $('#view').innerHTML = '<div class="empty"><b>连不上星流书阁服务</b>' + esc(e.message) + '</div>';
+    }
   }
+  bootLoad();
 })();
