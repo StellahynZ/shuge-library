@@ -1,0 +1,100 @@
+{
+  "manifest": {
+    "id": "seed_general_v1",
+    "name": "通用广告与站点水印疫苗包 v1",
+    "version": "1.0.0",
+    "schema": "vaccine-pack/1",
+    "description": "内置通用广告引流、站点水印与章节排版提示规则。默认关闭，需用户手动安装并启用；规则只在本机生效，不联网、不上传任何内容。",
+    "license": "internal",
+    "categories": [
+      "广告引流",
+      "站点水印",
+      "章节排版"
+    ],
+    "created": "2026-12-31",
+    "rules_count": 10
+  },
+  "rules": [
+    {
+      "id": "seed-001",
+      "name": "请收藏本站",
+      "category": "站点水印",
+      "type": "literal",
+      "pattern": "请收藏本站",
+      "action": "delete"
+    },
+    {
+      "id": "seed-002",
+      "name": "请记住本书首发域名",
+      "category": "站点水印",
+      "type": "literal",
+      "pattern": "请记住本书首发域名",
+      "action": "delete"
+    },
+    {
+      "id": "seed-003",
+      "name": "天才一秒记住",
+      "category": "站点水印",
+      "type": "literal",
+      "pattern": "天才一秒记住",
+      "action": "delete"
+    },
+    {
+      "id": "seed-004",
+      "name": "本书首发域名",
+      "category": "站点水印",
+      "type": "literal",
+      "pattern": "本书首发域名",
+      "action": "delete"
+    },
+    {
+      "id": "seed-005",
+      "name": "请关注公众号",
+      "category": "广告引流",
+      "type": "literal",
+      "pattern": "请关注公众号",
+      "action": "delete"
+    },
+    {
+      "id": "seed-006",
+      "name": "扫码加入书友群",
+      "category": "广告引流",
+      "type": "literal",
+      "pattern": "扫码加入书友群",
+      "action": "delete"
+    },
+    {
+      "id": "seed-007",
+      "name": "新书求推荐票",
+      "category": "广告引流",
+      "type": "literal",
+      "pattern": "新书求推荐票",
+      "action": "delete"
+    },
+    {
+      "id": "seed-008",
+      "name": "本章未完，请点击下一页继续阅读",
+      "category": "章节排版",
+      "type": "literal",
+      "pattern": "本章未完，请点击下一页继续阅读",
+      "action": "delete"
+    },
+    {
+      "id": "seed-009",
+      "name": "手机阅读请访问",
+      "category": "章节排版",
+      "type": "literal",
+      "pattern": "手机阅读请访问",
+      "action": "delete"
+    },
+    {
+      "id": "seed-010",
+      "name": "收藏本站备用地址",
+      "category": "站点水印",
+      "type": "literal",
+      "pattern": "收藏本站备用地址",
+      "action": "delete"
+    }
+  ],
+  "allowlist": []
+}

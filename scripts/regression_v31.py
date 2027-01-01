@@ -128,7 +128,7 @@ async def browser_checks():
         await pg.wait_for_timeout(400)
         ok("设置中心弹窗打开", await pg.locator("#sc-groups").count() == 1)
         navs = await pg.eval_on_selector_all("#sc-nav .sc-nav-item", "els => els.map(e => e.textContent.trim())")
-        for t in ["阅读", "书架与界面", "书库与备份", "局域网与共享", "本机豆包", "功能开关"]:
+        for t in ["阅读", "外观", "书库与备份", "局域网与共享", "本机豆包", "功能开关"]:
             ok("导航含「%s」" % t, any(t in n for n in navs), navs)
         vis_groups = await pg.eval_on_selector_all("#sc-groups .sc-group", "els => els.filter(e => getComputedStyle(e).display !== 'none').map(e => e.dataset.group)")
         ok("设置中心一次只显示一个分类", vis_groups == ["reading"], vis_groups)

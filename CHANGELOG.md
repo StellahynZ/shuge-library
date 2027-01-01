@@ -1,5 +1,369 @@
 # 更新日志（CHANGELOG）
 
+## V2.5.20270101.29（2027-01-01）· 新手教程 + Phase 1B–4 全量迭代 + 深度排障
+
+> 版本号 `V2.5.20270101.29`（桌面壳 `2.5.0.29`、SW 缓存 `shuge-v29-20270101-shell-25`）；数据结构 SCHEMA v7（新增 `book_review`、`author_alias` 表，旧库自动迁移）；完全离线、零外联、不改原书、所有整理可撤销的口径不变。
+
+### 新增
+- **可选新手教程（`web/enhance.js`）**：5 步交互式引导——欢迎 / 放书 / 整理与找书 / 阅读器 / 护读与效率；进度圆点、上一步 / 下一步 / 跳过 / 完成，Esc 关闭、方向键翻页；入口在「护读」、阅读器设置与 Ctrl+K；「启动时自动显示」默认关闭，仅自动弹一次；偏好 `shuge_xl.tutorialOnStart` / `shuge_xl_tutorial_seen`。
+- **Phase 1B 视觉收口**：书架筛选折叠（常用格式胶囊 + 更多筛选）、卡片去外框、继续阅读横向主卡与实心继续按钮、空态下一步按钮（上传/扫描/清空筛选/去书架）、章节标题细双线与星点、浮层统一圆角阴影、字阶与间距令牌、`:focus-visible` 焦点与点击目标。
+- **Phase 2 阅读增强收尾**：7 个面板「这里怎么用」帮助锚点（书架/阅读器/TXT 整理/净化/作者舱/备份/护读）；返回栈支持脚注浮层与 PDF 页码，阅读器顶栏新增返回上一阅读位置按钮；沉浸全屏 1600×900 / 1920×1080 压测与截图；伴读小窗 Document PiP 只读镜像 POC 后于 .29 修订中移除（打开书不再额外弹出小窗）。
+- **Phase 3 书库低成本项**：
+  - 书库对账报告（扫描自动重连旧→新记录、歧义候选、失踪书与相似候选）；手动重连「我在别处找到了…」保留原 ID/进度/书签/批注，移除记录；均记任务可撤销；
+  - 空间账本只读统计（书库可见书、内部目录、封面、全文索引、三类备份、日志、漫画缓存、规则、缓存等）；「空回收站（可撤销）」移到 `data/trash_hold` 暂存并支持一键恢复，不永久删除；
+  - 读后记与评分（`book_review`，0–5 星 + 5000 字；按用户隔离；详情弹层编辑；列表按评分排序；随完整备份保存、随随身包导出）。
+- **Phase 4 书库重项**：
+  - TXT 排版诊所（粘连标题拆行、重复页眉页脚、空行堆积、可选硬换行合段与广告行；原文/修复预览；另存 `_已转换/*.整理版.txt` 新书，原书 sha256 不变，可撤销）；
+  - 作者首字分桶（作者舱可选项 `作者/<首字>/<作者>/`；A–Z / 0-9 / 中文首字 / #）；
+  - 作者别名合并（`author_alias`，只归一展示/作者视图/筛选/搜索，别名仍可搜，不改 `books.author` 与目录，可撤销）；
+  - 选书随身包（manifest v1 + books + covers；导出进度/书签/批注/标签/读后记，可导出试读包；导入校验 zip-slip/符号链接/炸弹/超大/条目数；同 fp 取较新合并、批注书签去重、标签并集、新书新 ID；可撤销）。
+- **后端模块**：`shuge_iteration.py`（纯标准库，挂入 EXTAPI 分发；`/api/iteration/*`、`/api/book/<id>/clinic*`）；`shuge_authors.py` 支持 `bucket` 预览参数；`server.py` 书籍/搜索/分面/详情接入评分与作者别名归一。
+- **工程/资产**：`scripts/regression_v57_iteration.py`；`scripts/make_sample_library.py` 公版合成示例库；`scripts/bench_2000.py` 2000 本基准；`scripts/capture_screenshots.py` 与 `scripts/check_contrast.py`；`docs/真实用户验证-5秒.md`、`docs/WebView2壳评估spike.md`、`docs/独立决策-私密分舱与封面工坊.md`；CI 补 v26–v31、v57 与 Windows Playwright 浏览器回归。
+
+### 变更 / 修复
+- 版本串统一 `.29`：`server.py`、`web/index.html` / `inbox.html` / `remote.html` `?v=`、`web/enhance.js`、`sw.js`（`shuge-v29-20270101-shell-25`）、`desktop/ShugeShell.cs`（`2.5.0.29`）；`regression_v32.py` / `regression_v56_enhance.py` 断言同步。
+- 深度排障：`boss_state` 严格校验 `hidden` 为布尔（畸形负载 400 不污染状态）；说明书数据坏条目回退内置指南；`regression_v56_enhance.py` 扩展到 52 项并新增畸形负载断言。
+- `scripts/regression_v56_enhance.py` 新增新手教程用例；全量回归含 v33 72/0、v38 137/0、v49 77/0、v56 52/0、v57 及零外联审计。
+
+## V2.5.20270101.28（2027-01-01）· 月夜护读增强收口 + 开源门面/AGPL
+
+> 版本号 `V2.5.20270101.28`（桌面壳 `2.5.0.28`、SW 缓存 `shell-24`）；数据结构不变；完全离线、零外联、不改原书的口径不变。
+
+### 新增
+- **瞬隐护读套件（`web/enhance.js` + `desktop/ShugeShell.cs` + `server.py`）**：
+  - 一键毛玻璃 `Ctrl+Alt+B`（再按或 Esc 还原）；失焦自动遮罩（**默认改为关闭**，可在护读设置打开，延迟 1–15 秒可调、小窗口默认不启用）；老板键 `Ctrl+Alt+H`（桌面壳全局热键；隐藏/恢复时 POST `/api/client/boss_state`，页面轮询 `/api/health.boss_hidden` 自动暂停/恢复朗读）；老板键遮蔽态点击遮罩不解除，需再按热键或 Esc。
+  - 安全封面 4 档（原封面 / 毛玻璃 / 中性占位 / 自定义，仅存本设备 `localStorage`）；书架、继续阅读、详情、搜索、**编辑弹窗 `.ecover`** 统一生效。
+  - 无痕阅读（修复后彻底不写 `localStorage['shuge_pos_*']`、不上送/排队进度、不自动改“在读”状态）；阅读尺；单段聚焦；净读（仅显示层过滤广告行，可切回原文）。
+- **快捷轮盘**：阅读器内长按 `` ` `` 0.2 秒，屏幕中央八扇区（目录/书签/搜索/批注/返回上一处/原文净读/朗读/排版）；移动鼠标选择松手执行，可点击扇区，Esc 取消；轮盘开启时 `Ctrl+Alt+B/H` 会先收起轮盘再执行；录制新快捷键时轮盘允许单键，其他快捷键必须带 Ctrl/Alt/Meta 或 F1–F12。
+- **返回栈**：目录、搜索命中、批注跳转自动记落点；`Alt+←` 回到上一处，保留 30 个，跨书清空（脚注浮层与 PDF 翻页的返回列为后续项）。
+- **沉浸全屏**：阅读器顶栏新增「沉浸全屏」按钮（不依赖可能被浏览器保留的 F11），悬停边缘唤出工具条，2 秒无操作隐藏鼠标；`fullscreenchange` 同步清理。
+- **离线说明书单一事实源**：新增 `scripts/docs2help.py`，从 `使用说明书.md`、`docs/星流书阁讲解稿.md`、`docs/护读增强说明.md` 生成 `web/help-data.js`（40 节，可搜索、离线可用）；`sw.js`/server 静态白名单同步加入 `/help-data.js`。
+- **开源与治理门面**：许可证切换为 **GNU AGPL-3.0-only**（完整 `LICENSE`）；新增 `CLA.md`、`TRADEMARK.md`、`CODE_OF_CONDUCT.md`、`GOVERNANCE.md`、`LICENSING.md`、`ROADMAP.md`、`.github/ISSUE_TEMPLATE/`、`.github/PULL_REQUEST_TEMPLATE.md`、`docs/COMPARISON.md`、`docs/验收-16条.md`；README/README_EN/SECURITY/SIGNING_POLICY/THIRD_PARTY_NOTICES/CONTRIBUTING 全面同步，修正 README 与 7-Zip LGPL 事实矛盾的原表述。
+- **测试**：新增 `scripts/regression_v56_enhance.py`（护读/轮盘/返回栈/安全封面/无痕/沉浸/快捷键/净读/说明书与 boss_hidden 契约）。
+
+### 修复
+- **D1 版本串统一**：`server.py` → `.28`；`web/index.html`、`inbox.html`、`remote.html` 全部 `?v=2.5.20270101.28`；与 `sw.js`（`shuge-v28-20270101-shell-24`）、`ShugeShell.cs`（`2.5.0.28`）一致；`build-windows.ps1` 新增版本一致性门禁。
+- **D2**：`regression_v32.py:496` 断言更新为 `shuge-v28-20270101-shell-24`。
+- **D3 无痕泄露**：`app.js` 新增 `incognitoReading()`，在 `readLocalPos / saveLocalPos / queueProgress / sendProgressKeepalive / saveProgress / markReading` 入口短路；无痕下进度只留内存。
+- **D4 老板键无窗口反向弹窗**：改为仅托盘提示，不自动打开窗口。
+- **D5 句柄捕获**：`ShugeShell.cs` 新增 `FindAppWindow()`（EnumWindows 按标题 + 进程名找 Edge/Chrome 应用窗口），已有 ReaderProfile 进程时也能拿到窗口并恢复/隐藏；托盘入口同样先查找。
+- **D6 热键占用**：注册失败时状态面板标红提示 + 托盘气泡；护读中心文案注明桌面壳全局热键固定 `Ctrl+Alt+H`，改键只影响页内兜底。
+- **D7**：通过 `/api/client/boss_state`（仅本机、登录 + CSRF、写请求校验）与 `/api/health.boss_hidden` 让页面感知壳隐藏，暂停/恢复朗读。
+- **D8**：`autoMask` 默认值改为 `false`，帮助文案同步“默认关闭”。
+- **D9**：`.xl-veil` 增加 `@supports not (backdrop-filter)` 兜底（94%–97% 不透明纯色），`.xl-mask` 同步加深。
+- **D10**：新增顶栏沉浸全屏按钮（见上）；F11 保留为可选快捷键。
+- **D11**：轮盘固定居中并在说明中写明；轮盘开启时不再吞掉遮罩/老板键组合键。
+- **D12**：`boss` 态遮罩点击不解除。
+- **D13**：安全封面补 `.ecover .imgwrap`；文案注明只存当前浏览器/本设备。
+- **D13b**：桌面壳隐藏状态与页面朗读联动（D7）。
+- **D14**：`GUIDE` 降级为离线说明书兜底；正常显示由 `SHUGE_HELP` 单一事实源渲染（40 节，带来源标签）。
+- **D15**：录制非轮盘快捷键要求修饰键或 F1–F12；全局快捷键分支在输入框内跳过无修饰键触发。
+- **其他**：修正 `README.md` 第十二节“未使用 GPL/AGPL/LGPL 组件”与随包 7-Zip（LGPL-2.1 + unRAR restriction）矛盾；`README.md` §十一 CI 说明更新为实际流程；`SECURITY.md` 支持版本更新为 `.28`、许可表述改为 AGPL-3.0；`SIGNING_POLICY.md` 许可段更新并记录 SignPath 条款对“商业双许可”的限制。
+
+### 工程 / 构建
+- `build-windows.ps1`：白名单加入 CLA/TRADEMARK/CODE_OF_CONDUCT/GOVERNANCE/LICENSING/ROADMAP/CLA 等文件；发布暂存目录排除内部 `docs/星流书阁交接文档.md`；新增版本一致性门禁（`server VERSION` / `index ?v=` / `sw.js` 缓存 / `ShugeShell.cs` 程序集版本）。
+- `.github/workflows/ci.yml`：语法检查改为 `compileall` 全量；新增零外联审计、`docs2help.py` 生成物新鲜度检查、冒烟检查新增 `web/help-data.js` 与关键治理文档。
+- `.github/workflows/ci-linux.yml`：语法检查改为全量；新增 `regression_v55_local_dict.py` 与 `regression_v56_enhance.py` 步骤。
+- `scripts/regression_v32.py` 断言修正；新增 `scripts/docs2help.py`。
+
+## V2.5.20270101.27（2027-01-01）· 全量深度 debug：词典弹窗交互 / 查询竞态修复 + 词典索引省内存
+
+> 版本号 `V2.5.20270101.27`（桌面壳 `2.5.0.27`、SW 缓存 `shell-23`）；数据结构仍为 v6；完全离线、零外联、不改原书与词典原文件的口径不变。
+
+### 修复
+- **词典弹窗“点击页面收起”真正生效**（`web/app.js`）：阅读区 `#r-scroll` 的点击处理补上关闭词典弹窗分支——此前只有 Esc、关闭按钮、换书/关阅读器能关，与 CHANGELOG/使用说明写的“点击页面可收起”不一致；弹窗开着时点正文只收起弹窗，不再顺手把阅读工具条显隐掉。
+- **词典查询竞态防护**（`web/app.js`）：`openDictLookup` 增加自增序号，连续点词/改词时迟到的旧响应会被丢弃，不再覆盖新查询结果；`closeDictLookup` 会作废在途请求；「重新扫描」的 900ms 按钮复位只作用于当前那次渲染出来的按钮节点。
+- **多词选区查词回退**（`web/app.js`）：选中整句/词组没命中时，自动按选区第一个词再查一次，并在弹窗里注明“选区是多个词，已按「xxx」查询”，不再只回一句“没有找到”。
+- **多文件夹归拢撤销的一致性**（`shuge_gather.py`）：撤销时若移除书库记录失败，会把已经移回原处的文件挪回书库原位并计入失败，不再静默出现“文件回了原处、记录仍指向书库旧路径”。
+
+### 优化
+- **本地词典索引省内存 + 二分查找**（`shuge_dict.py`）：去掉每本词典的整份 `exact` 字典和带重复字符串的 `(词头, 序号)` 元组表，改为“一份归一化小写词头 + 排序序号表”，精确查词与前缀补充都走 `bisect`。12 万词条空索引基准：常驻内存 49.6 MB → 31.0 MB（约 -37%），加载 1.01s → 0.85s；大小写不敏感、标点归一、前缀补充、中文词条、重复词条等边界结果与优化前逐项一致。4 本大词典 LRU 缓存可少占上百 MB。
+- 清理源码目录里误留的运行时残留 `data\purify\t_u1.json`（`data/` 本就在 `.gitignore`，打包门禁也会拒绝，但不应出现在交付源码里）。
+
+### 测试
+- `scripts/regression_v50_read_export.py`：「state 无公网 URL 字段」改为只拦截公网 URL（放行 `lan_urls` 里本机私网地址），本机有局域网地址时不再误报。
+- `scripts/regression_v51_formats.py`：投递箱 `/api/inbox/process` 响应是 bytes 时先用 `jget(j3)` 解析再断言，修复 `'bytes' object has no attribute 'get'` 崩溃。
+- Windows 真机复跑：`v32` 163/0、`v55` 16/0、`v33` 72/0、`v38` 137/0、`v50` 61/0、`v51` 33/0、`gather_context` 12/0、`authors_org` 16/0、`curate_pipeline_archives` 9/0、`gather_folder_title` 14/0；`shelf3d` 32/1、`v34` 55/4、`v35` 129/1 的失败项与基线一致，均为本机卡巴斯基往 Edge 注入 `me.kis.v2.scr.kaspersky-labs.com` 导致的“无外联”误报；`audit_no_outbound.py` 0 失败，77 个 py 编译与全部前端 js `node --check` 通过。
+- Windows 真机 Edge（Playwright）词典交互探针：划词「apple banana」→ 词典 → 回退命中 apple 并注明；点击正文 → 弹窗关闭；人为延迟制造乱序响应 → 最终显示新词 banana；Esc → 关闭；全程无 JS 报错。
+
+## V2.5.20261231.26（2026-12-31）· 本地 StarDict 词典：阅读划词离线查词
+
+> 版本号 `V2.5.20261231.26`（桌面壳 `2.5.0.26`、SW 缓存 `shell-22`）；完全离线、零外联、不改原书与词典原文件的口径不变。
+
+### 新增
+- **本地 StarDict 词典划词查询**（`shuge_dict.py` + 阅读器划词工具条）：选中文字/词句后点「词典」，在本机 `data/dicts/` 中查找；支持一本或多本 StarDict 词典、精确优先 + 前缀补充、英文大小写不敏感、查询自带标点归一、HTML/XDXF 类释义清洗为纯文本；单次最多返回 12 条词条，释义限长，不把大释义铺满界面。
+- 支持标准 `.ifo + .idx/.idx.gz + .dict/.dict.dz`；`.dict.dz` 解压到 `data/cache/dicts/` 可重建缓存（不进备份），词典源文件只读不改。索引按文件修改时间做进程内 LRU 缓存（最多 4 本），不因查词反复解析。
+- 词典弹窗显示词条、词典名与释义；未安装词典时给出中文指引与本地词典目录，可一键在本机打开词典文件夹（仅本机管理员），放入词典后点「重新扫描」即可。完全离线：无在线词典、无翻译服务、无外部请求。
+- 沿用本地优先边界：只读取本地词典文件，不执行词典内任何内容；`Esc`/关闭按钮/点击页面均可收起弹窗，词典按钮只出现在阅读选中文字工具条，不占主界面。
+
+### 测试
+- 新增 `scripts/regression_v55_local_dict.py`（列表、精确/前缀、标点归一、HTML 清洗、压缩词典缓存、无词典指引、源文件哈希不变、前端弹窗冒烟，14+ 项全部通过）；`scripts/audit_no_outbound.py` 0 失败；`v32` 等旧回归复跑通过。
+
+## V2.5.20261231.25（2026-12-31）· 作者水密舱：按作者归档到 书库\作者\<作者名>\
+
+> 版本号 `V2.5.20261231.25`（桌面壳 `2.5.0.25`、SW 缓存 `shell-21`）；其它口径不变。
+
+### 新增
+- **按作者归档（作者水密舱）**（`shuge_authors.py` + 整理中心 → 入库整理）：先预览书库电子书将移动到 `作者/<作者名>/` 的计划，确认后应用内移动并更新 `books.relpath`，保留书籍 ID、阅读进度、书签、批注、标签和系列关系；同页可撤销（移回原路径并还原 `relpath`）。
+- 作者文件夹名自动做 Windows 安全规范化：非法字符替换、保留设备名（CON/NUL/COM1 等）加前缀、去掉首尾点/空格、超长截断加短哈希；空白/未知作者归入 `未知作者/`；同名不覆盖自动追加 ` (2)`；已在正确作者目录的书跳过，重复执行不会反复搬动；压缩包、回收站与内部临时文件不参与。
+- 预览显示作者舱数量、将移动/已归档/重名改名统计、作者分组与前 200 项移动明细；支持最近归档任务列表与一键撤销。
+- 书籍 ID 保持不变，书库数据库和全文索引仍为单库；作者目录作为扫描、批量处理、备份/恢复的小隔离分区，不拆库。
+
+### 测试
+- 新增 `regression_authors_org.py`（预览/应用/撤销、未知作者、同名避让、ID 与进度保留、界面预览，16/0）；`regression_gather_context.py` 12/0、`regression_gather_folder_title.py` 13/0、`regression_curate_pipeline_archives.py` 9/0、`regression_shelf3d.py` 33/0；`v32` 163/0、`v33` 72/0、`v38` 142/0；零外联审计 0 失败。
+
+## V2.5.20261231.24（2026-12-31）· 多文件夹归拢：缺书名时用所在文件夹名补全
+
+> 版本号 `V2.5.20261231.24`（桌面壳 `2.5.0.24`、SW 缓存 `shell-20`）；其它口径不变。
+
+### 修复 / 优化
+- 多文件夹归拢在移动前识别“第一集 / 第二集 / 第三本 / 第四本 / 上册 / 1 / Vol.2 / 序章 / 番外”等缺书名的分集文件：默认用其所在文件夹名作为书名，重命名为 `书名 - 原文件名`（如 `斗破苍穹 - 第一集.txt`），避免散落移动到书库根目录后无法按书名查找。
+- 文件夹名会跳过“下载 / 小说 / 电子书 / 合集 / 新建文件夹”等通用目录；若文件在子文件夹（如 `书名/第一卷/1.txt`）中，会向上找到最近的非通用文件夹作为书名；文件本身已包含书名（如 `斗破苍穹 番外.txt`）不重复加前缀；直接放在下载根目录的 `第一集.txt` 不会硬补成“下载 - 第一集”。
+- 归拢面板新增「缺书名时用所在文件夹名补全」开关（默认开启），预览显示「补书名」标记、原文件名 → 新文件名和补全数量；关闭开关则保留原文件名。
+- 预览/应用/撤销继续遵循不覆盖、可撤销：撤销会把文件恢复到原文件夹与原文件名。
+
+### 测试
+- 新增 `regression_gather_folder_title.py`（第一集/第二集/第三本/第四本/嵌套分卷/已含书名/通用根目录/开关关闭/应用/撤销，13/0）；`regression_gather_context.py` 12/0；`regression_curate_pipeline_archives.py` 9/0；`regression_shelf3d.py` 33/0；`v32` 163/0、`v33` 72/0、`v38` 142/0；零外联审计 0 失败。
+
+## V2.5.20261231.23（2026-12-31）· 多文件夹归拢 / 自定义右键菜单 / 立体书架分屏与交互优化
+
+> 版本号 `V2.5.20261231.23`（桌面壳 `2.5.0.23`、SW 缓存 `shell-19`）；数据结构仍为 v6；保持本地优先、零外联、原书不改写。
+
+### 新增
+- **多文件夹归拢**（`shuge_gather.py` + 整理中心 → 入库整理）：可添加多个本机来源文件夹（每行一个路径），递归扫描受支持的电子书（可选包含压缩包），先预览清单/改名/跳过项，再统一移动到书库根目录；同名不同内容自动 ` (2)`，同内容跳过；只移走电子书文件，源文件夹其他文件保留；显示扫描/移动状态与结果清单；同页可撤销（把文件移回原路径并移除书库记录），跨盘先复制校验再删源，不跟随符号链接、不扫描书库自身。
+- **全局自定义右键菜单**：书架封面墙/列表/立体书架/压缩包页右键打开星流书阁菜单，替代浏览器默认菜单（输入框/路径框/文本框保留原生复制粘贴）；右键书籍可直接「选中此书」进入批量模式，支持「选中同作者全部」、打开阅读、查看详情、收藏/已读/在读、复制书名、在文件夹中显示、移入回收站；压缩包右键可查看内容/解压/复制文件名/移入回收站；空白处右键刷新/重新整理/切换视图；支持方向键、Enter、Esc、点击外部关闭。
+- **立体书架性能与动效**：按屏固定渲染（行 × 列），底部上一屏/下一屏与页码/本屏数量，2000+ 本按屏翻页，切到立体书架时加载完整书单，切回网格/列表恢复分页；Ctrl+滚轮 1–4 行缩放保持当前书所在屏；悬停同作者书脊整组斜出、其余淡化、当前书弹出封面、邻近书脊让位平滑过渡、翻屏滑入/缩放过渡与减少动效支持；勾选/右键重渲染后保持当前屏。
+- **便携版升级接管旧数据**：`upgrade_portable.py --takeover`，升级脚本默认使用：把旧版 `config.json` 与 `data`（跳过 `fulltext.db`、缓存、日志、runtime）复制到新版本目录，旧目录不改动，桌面快捷方式自动指向新版本，确认后可删除旧目录；保留原原地升级模式兼容。
+- **交互链路修复**：压缩包页加载真实归档列表并与侧栏数量一致；提供直接「上传压缩包」入口与「读取中…」状态；入库整理选择书库目录时前端直接拦截并显示具体人话原因，预览按钮「正在预览…」防重复点击；后端错误保留具体提示不再被通用校验文案覆盖；搜索框占位文案随「全文」开关同步。
+
+### 测试
+- 新增 `regression_gather_context.py`（归拢预览/移动/入库/撤销、右键选中/菜单/Esc、页面无报错，12/0）、`regression_curate_pipeline_archives.py`（归档列表/入库错误提示，9/0）、`regression_shelf3d.py` 扩充 2000 本分屏检查（33/0）；`v32` 163/0、`v33` 72/0、`v38` 142/0；零外联审计 0 项失败。
+
+## V2.5.20261231.22（2026-12-31）· 修复升级脚本误报旧版仍在运行
+
+> 版本号 `V2.5.20261231.22`（桌面壳 `2.5.0.22`、SW 缓存 `shell-17`）；数据结构和其它口径不变。
+
+### 修复
+- `upgrade_portable.py` 的 `_pid_alive`：旧实现用 `OpenProcess` 失败且 `GetLastError()==5` 判断旧版仍在运行，但在 Windows 上进程已退出、`data/runtime.json` 仍保留旧 PID 时可能误报“旧版本仍在运行（PID xxx）”，导致明明关掉了程序升级脚本仍拒绝继续。
+- 改为使用 `GetExitCodeProcess == STILL_ACTIVE(259)` 判断 PID 是否真实存活；`OpenProcess` 的 argtypes/restype 显式声明，已退出/不存在的 PID 返回 False。
+- 其它用户数据保护逻辑不变：升级前备份关键文件、只复制程序文件、保留 `data/` 与 `config.json`、关键数据前后校验。
+
+### 测试
+- `regression_portable_upgrade.py` 复跑 0 失败。
+
+## V2.5.20261231.21（2026-12-31）· 单本/批量「移入回收站」入口
+
+> 版本号 `V2.5.20261231.21`（桌面壳 `2.5.0.21`、SW 缓存 `shell-16`）；数据结构和其它口径不变。
+
+### 修复 / 新增入口
+- 书籍详情弹窗新增「移入回收站」按钮：把上传错/不想要的书移到书库 `_书阁回收站`，从书架移除但不永久删除，可在「整理中心 → 回收站」恢复或彻底清理。
+- 批量模式新增「移入回收站」按钮：勾选多本后一次移入回收站，同样可恢复。
+- 操作前均为中文二次确认，说明不会直接永久删除；访客不显示该入口。
+- 后端复用既有 `/api/ops/quarantine` 与回收站机制，不修改原书内容以外的任何数据。
+
+### 测试
+- `regression_v38.py` 新增详情/批量移入回收站静态断言并复跑通过；`v32` 等既有回归按新版本号同步。
+
+## V2.5.20261231.20（2026-12-31）· 修复首次使用/更换书库「浏览…」文件夹弹窗不出现
+
+> 版本号 `V2.5.20261231.20`（桌面壳 `2.5.0.20`、SW 缓存 `shell-15`）；数据结构和其它口径不变。
+
+### 修复
+- `server.py` 的 `api_pick_folder`：此前用位于 `(-3000, -3000)` 的屏幕外 TopMost owner 窗体强制前台，但 Windows `FolderBrowserDialog.ShowDialog(owner)` 会相对 owner 居中，导致对话框也被带到屏幕外，表现为点击「浏览…」后按钮一直停在“请在弹窗里选择…”、弹窗不出现。
+- 改为将 owner 放到主屏工作区中央（1×1 不可见小窗体），FolderBrowserDialog 仍相对其居中但位于可见屏幕内，同时保持 TopMost 抢前台；子进程增加 `CREATE_NO_WINDOW`，避免 PowerShell 控制台闪窗。
+- 保留防重入锁、600 秒超时、失败/取消中文提示与手动输入路径兜底。
+- `regression_v38.py` 静态断言改为检查主屏居中 owner，并禁止再出现 `-3000` 屏幕外定位。
+
+### 测试
+- `regression_v38.py`：141 通过 / 0 失败。
+- Python 编译、JS 语法、零外联审计通过。
+
+## V2.5.20261231.19（2026-12-31）· 统一净化引擎 v0.3（误伤防护）/ 本地疫苗 MVP / 工具箱收尾
+
+> 版本号 `V2.5.20261231.19`（桌面壳 `2.5.0.19`、SW 缓存 `shell-14`），数据结构仍为 v6；本地优先、零外联、原书只读、不改原文坐标、默认关闭、不破解 DRM 的口径不变。
+
+### 统一净化引擎（`shuge_purify.py` + `server.py` / `shuge_overview.py` / `shuge_exports.py` / `shuge_formats.py`）
+- **默认保守**：净化总开关默认关闭；字面量/整词优先；包含匹配、防绕过（忽略标点/压缩重复/leetspeak）、正则均需显式选择/开启；不做 fuzzy；正则与单字/超短词未试算确认自动禁用并强警告（`short_tokens` / `short_confirmed`）；包含匹配与防绕过命中会给出范围较宽警告。
+- **误伤防护**：白名单按区间重叠最终优先（白名单比命中更长也能保护）；单本暂停；整行删除保留图片/表格/分节符/分隔线，整行与行内删除在原文字符坐标一次结算不错位；保留周围标点/空格/省略号/破折号；只做保守标点折叠与必要空行归并；HTML 跨内联标签同块匹配、空壳剪除、保留 img/table/a href。
+- **全链路预览与审计**：`POST /api/purify/test` 返回 `spans`、`diff`、`hit_count`、`hits[].examples`、`stats`（字数/行数/删除比例/整行删除占比）、`warnings`（整行删除占比阈值、删除正文比例偏高、短词/包含/防绕过提醒）、耗时、`confirm_tokens`、`short_tokens`；新增 `GET /api/purify/hitlog`（最近 200 条命中摘要，不含正文全文）、`GET /api/purify/history`（最近 20 次配置快照）、`POST /api/purify/rollback`、`POST /api/purify/rule/toggle`；命中日志与历史回滚不影响个人词表/白名单；保存个人规则/回滚后自动重新物化本地疫苗规则；引擎异常回退原文。
+- **既有能力保留**：AC 最长匹配、Unicode 安全 span 映射、防绕过三开关、delete/replace/remove_line/detection_only、target=body/title/toc/all、Legado 规则包预览导入（`@js:` 不支持、正则需预览且默认禁用）、候选扫描只建议、mojibake 仅手动预览、编码诊断仅警告、零宽脚本感知清理（保留 emoji ZWJ/ZWNJ）、净化版 EPUB 另存并结构校验（失败回滚不产出、原书 sha256 不变）、`filter=raw|purified`（默认 purified，原文通道可回退）。
+
+### 本地疫苗 MVP（纯本地，无任何联网/订阅/外部 URL，`shuge_vaccine.py` + `seed/seed_vaccine_v1.json`）
+- **单条疫苗卡**：`GET /api/vaccine/card?format=xlc|json` 导出/复制；`POST /api/vaccine/card/import {content, apply}` 先预览后确认（`.xlc` 与 `.json` 同义）。
+- **`.xlv` 疫苗包**：ZIP 内含 `manifest.json / rules.json / allowlist.json / sha256.json`（许可文件可选）；`GET /api/vaccine/pack/export`、`POST /api/vaccine/pack/validate`、`POST /api/vaccine/pack/import {confirm}` 先预览新增/冲突/废弃再安装；逐文件 sha256 + 整包 total_sha256 防篡改。
+- **严格校验**：ZIP/文件大小上限、schema、重复规则、超短危险词/单字拒绝、正则 ReDoS/语法预检、拒绝 `@js:`/脚本/网络字段/未知动作；不修改原书。
+- **疫苗库与分层**：已安装包默认禁用；规则物化为 `vac:` 前缀并排在本地规则之后（本地规则优先，白名单最高，不改个人规则/白名单，不擅自开净化总开关）；支持包启停、分类开关、规则本地覆盖/临时停用、历史快照回滚（最近 20 条）与 `POST /api/vaccine/resync`；状态按 uid 存 `DATA_DIR/vaccine/`。
+- **疫苗箱（本地文件夹）**：默认关闭（`DATA_DIR/疫苗箱`），拒绝系统盘根目录与书库目录；扫描 `.xlv/.xlc/.json` 只校验并列出待预览，**不自动导入/启用**、不改源文件。
+- **内置种子疫苗包**：`seed/seed_vaccine_v1.json` 仅含 10 条通用广告/站点水印/章节排版字面句式（不含敏感词），默认关闭，需用户手动安装并启用；仅用高置信字面匹配。
+- **工具箱界面**：书阁工具箱第 10 个「本地疫苗」面板（种子包、已安装包启停/分类/暂停/覆盖/导出、疫苗卡预览-复制-导出、.xlv 校验-预览-确认、疫苗箱扫描只预览、历史回滚）；净化面板新增删除比例/命中示例/警告展示、短词试算确认、命中日志、历史回滚、规则启停。
+
+### 工具箱补齐（`web/toolbox.js`）
+- 新增第 11 个「数据安全」面板：版本族（列表、设主版本、手动建组、移出成员，不物理删除）、统一撤销中心（分类筛选、二次确认撤销）、备份校验/恢复增强（校验项详情、二次确认恢复、快照与可重建缓存提示）。
+- 修复旧前端测试按钮计数口径（8→9→10/11），保留既有离线直连、投递、维护、导出、多设备、净化入口。
+
+### 测试与版本
+- 新增 `scripts/regression_v52_purify.py`（85/0）、`scripts/regression_v53_vaccine.py`（60/0）、`scripts/regression_v54_purify_quality.py`（76/0，误伤专项黄金语料：角色名/常见词/同音形近/class/assassin 短英文/重叠词/标点分节符/HTML 图片表格链接与空壳/mojibake/ZWJ/零宽/单字短词/Legado/历史回滚/命中日志/原书 sha256 不变），全部接入 `.github/workflows/ci-linux.yml`。
+- 版本统一：`server.py VERSION=V2.5.20261231.19`、`desktop/ShugeShell.cs`（2.5.0.19 / V2.5.20261231.19）、`web/sw.js shell-14`、`web/*.html` 脚本版本、`README.md` / `README_EN.md` / `scripts/package_release.py`；`REQUIRED_FILES` 补齐所有新增 `shuge_*.py`、`seed/seed_vaccine_v1.json` 与 web 文件，`scripts/build-windows.ps1` 自动收集 `shuge_*.py` 并复制 `seed/`；不夹带 `data/` 个人数据。
+- 回归汇总：v32/v35/v36/v38/v39/v40/v41/v42/v43/v44/v45/v46/v47/v48/v49/v50/v51 全绿，`audit_no_outbound.py` 0 失败。
+
+## V2.5.20261231.18（2026-12-31）· 阅读与多设备：跨卷阅读队列 / 书摘导出增强 / 局域网多设备
+
+> 数据结构仍为 v6；本地优先、零外联、仅私网、默认关闭、访客只读的口径不变。
+
+### 跨卷阅读队列（`shuge_readq.py` + `web/overview.js`）
+- 逻辑合集新增阅读队列（数据仍在 `DATA_DIR/collections.json` 的 `reading_queue` 字段，旧合集无字段时按 items 顺序推断，不强制回写、不改阅读进度）：`GET /api/virtual/<id>/queue`、`POST /api/virtual/<id>/queue`（调整顺序/状态 unread/reading/read/当前卷）、`POST /api/virtual/<id>/queue/next`（读完一卷接下一卷，skips 已读，末尾 finished）。
+- 书库总览 → 逻辑合集详情新增「阅读队列」区块：上移/下移、状态下拉、设为当前、进度统计、下一卷；连续阅读优先按队列顺序与状态（接口缺失时回退原 `/next`）。
+
+### 书摘/批注导出增强（`shuge_exports.py` + `web/toolbox.js`）
+- `GET /api/export/notes?format=md|html&book_id=&series=&tag=`（多条件 AND）与 `GET /api/export/notes/preview`：按书分组，包含书名/作者/系列、章节位置与进度（第 N 章 章节名 · xx%）、摘录、想法、颜色、时间；HTML 纯内联样式、无外链/无脚本、用户文本全转义；附件下载 UTF-8 文件名；空结果返回「暂无批注」；`raw=1`/`filter=raw|purified` 为后续净化预留。
+- 书阁工具箱新增「书摘导出」面板：按全部/书/系列/标签，先预览条数与示例再下载 Markdown/HTML。
+
+### 局域网多设备（`shuge_multidevice.py` + `web/toolbox.js`）
+- 复用现有共享开关、访客账号、一次性配对令牌与投递箱（不新建令牌、不开放公网、不提供远程改库）：`GET /api/lan/multidevice/state` 展示共享/候选地址/策略/访客/配对/投递箱状态；`POST /api/lan/multidevice/guest/ensure`（管理员且本机）按需创建或复用 guest 只读账号（密码仅返回一次且不写日志）；`GET /api/lan/multidevice/access` 返回最近 30 条设备访问记录，token/password/cookie/secret/key 一律脱敏为 `***`。
+- 书阁工具箱新增「局域网多设备」面板；回归：新增 `scripts/regression_v50_read_export.py`（61 项）；v43 79/0、v48 46/0 复跑通过。
+
+## V2.5.20261231.17（2026-12-31）· 数据安全：版本族 / 统一撤销中心 / 备份恢复增强
+
+> 数据结构仍为 v6；本地优先、零外联、不物理删除用户数据/原书的口径不变。
+
+### 版本族（`shuge_versions.py`）
+- 同一作品的多格式/多副本按规范化书名+作者自动归族（仅展示成员 ≥2 的族），支持手动建组、移出成员、选择主版本（持久化 `DATA_DIR/version_families.json`）；副本全部保留、不物理删除、不改 books 表与文件。接口 `GET /api/versions/families`、`POST /api/versions/set_primary|group|detach`。
+
+### 统一撤销中心（`shuge_undo.py`）
+- 汇总 maint（导入配置/系列）/ meta（批量元数据）/ calibre / merge / pipeline / quarantine（回收站移入）/ collections（删除合集快照）七类最近操作：`GET /api/undo/list`（最多 50 条，按时间倒序，含 can_undo）；`POST /api/undo/apply {source,id}`（管理员）复用既有撤销逻辑一键还原并写 oplog。
+- 删除合集时先在 `DATA_DIR/collections_undo.json` 保存定义快照（`shuge_books.py` 仅此极小改动），撤销中心可还原。
+
+### 备份恢复增强（`shuge_backupx.py`）
+- 拦截增强 `/api/backup/validate` 与 `/api/backup/restore`（复用现有备份/快照底层）：校验 zip 完整性、manifest/schema 兼容（更新版本应用创建的备份拒绝、旧版本给迁移 warning）、临时解出 SQLite `integrity_check`、必需表存在、config.json 合法、书籍数量；
+- 恢复前先校验（失败不触碰当前书库）→ 自动创建恢复前快照 → 注入故障回滚；成功后清理可重建缓存并明确返回 `rebuildable:["fts","overview","engines","books_cache"]`；失败回滚到快照并中文提示。
+- 回归：新增 `scripts/regression_v49_safety.py`（77 项）；v35 279/0、v38 141/0、v48 46/0 复跑通过；v36 159/4 为基线既有（与本波无关，已做基线对比）。
+
+## V2.5.20261231.16（2026-12-31）· 格式扩展：MHT/WebArchive/JAR/WPS/iBooks/FB2.ZIP/日韩编码/归档单本
+
+> 版本号 `V2.5.20261231.16`，数据结构仍为 v6；离线本地优先、零外联、不执行归档内代码、不破解 DRM、原文件不改。
+
+- **网页存档**：MHT / MHTML（multipart/related，支持 quoted-printable/base64、按声明 charset 解码）、WebArchive（XML/bplist plist，主资源为 HTML 时提取正文）；仅提取正文文字，外链图片与脚本不加载。
+- **旧手机小说**：JAD 描述清单（KEY: VALUE 解析，同目录配对同名 JAR 一并读取；无配对 JAR 时给清单并提示）；JAR（ZIP 内 .txt/.html/.fb2 按 文本→网页→FB2 自然序合并，不读取/执行任何 .class/.dex 代码）。
+- **旧版文档**：WPS（OOXML 包复用 DOCX 解析；OLE 复合文档尽力扫描可读文本并标注可能乱码）。
+- **复合容器**：FB2.ZIP（包内单个 FB2 入包直读）；EPUB 容器变体 `.ibooks` / `.oebzip` 复用现有 EPUB 目录、封面、内链、离线包与转换链路。
+- **编码识别**：TXT 自动识别补充 Shift_JIS / CP932 / EUC-JP / EUC-KR / CP949；日文假名、韩文谚文评分与占比门槛，优先保护中文 GBK/GB18030 不被误判为日韩；手动覆盖编码白名单同步补充新编码。
+- **归档单本**：ZIP/TAR/RAR/7Z 清单探测，包内仅一本受支持电子书时标记 `inner_book`，投递箱「入库」直接取内层书入书库，不整包展开；多本归档不命中。
+- **CBA / ACE**：随包 7-Zip 引擎可解时复用 CBR/7Z 漫画阅读路径；不支持 ACE 解码插件时给出明确中文原因，不新增外部程序。
+- 回归脚本 `scripts/regression_v51_formats.py`（端口 18831）：覆盖 MHT/MHTML/WebArchive/JAD/JAR/WPS/FB2.ZIP/iBooks/OEBZip、三类编码、归档单本探测与 CBA 魔数拦截。
+
+## V2.5.20261231.15（2026-12-31）· 书库体检 / 批量修复 / 导入配置 / 整理任务中心
+
+> 版本号 `V2.5.20261231.15`，数据结构仍为 v6；本地优先、零外联、访客只读、原书不改的口径不变。
+
+### 书库维护后端（`shuge_maint.py`，经 `shuge_extapi` 注册）
+- **书库体检**：统一清单分类 `broken`（损坏/残缺）、`drm`（加密/DRM，仅识别不破解）、`empty`（空正文）、`no_cover`（缺封面）、`dup_chapters`（重复章节）、`unsupported`（不支持格式）、`convert_failed`（转换失败）；增量缓存按书籍签名失效，大库走后台任务 `health_scan`。接口 `GET /api/maint/health`、`POST /api/maint/health/scan`。
+- **整理任务中心**：单 daemon 工作线程串行队列（持久化 `DATA_DIR/maint_tasks.json`，最多 40 条），统一任务类型：`health_scan / reparse / reextract / cover / to_epub / series / overview_refresh / merge / fts_rebuild / importcfg_apply`；支持查看进度与明细、排队/条目间取消、失败项重试（仅失败条目新建任务）、清理已结束记录。接口 `GET /api/maint/tasks`、`GET /api/maint/tasks/detail`、`POST /api/maint/tasks/cancel|retry|clear|create`、`POST /api/maint/repair`。
+- **批量修复**：重新解析、重提取正文、补封面（优先提取文件封面，缺则生成占位，不写原书）、转 EPUB（复用现有转换，产物不覆盖，失败记录到 `maint_convert_fail.json` 供体检展示）、重识别系列（更新前值快照可撤销）。全部只改缓存/数据库元数据或新建产物，不覆盖原书。
+- **导入配置**：按文件名规则批量识别书名/卷号/作者/系列（4 条内置常用中文规则可启停，支持自定义正则与命名组，含 `title` 命名组校验）；必须先预览后套用，空字段不覆盖，写 `maint_undo.json` 最近 30 批可撤销。接口 `GET /api/maint/importcfg`、`POST /api/maint/importcfg/rules|preview|apply`、`GET /api/maint/undo/list`、`POST /api/maint/undo/apply`。
+- 权限：GET 已登录可读；所有写操作要求非访客且管理员（沿用现有范式，访客 403）；错误为中文 + 已有 `SH-*` 错误码。
+
+### 书阁工具箱（`web/toolbox.js`）
+- 设置弹窗「书阁工具」区块新增 4 个面板：书库体检（分类计数 + 问题清单 + 单条修复按钮）、批量修复（动作 + 范围）、导入配置（规则编辑 + 预览表格 + 二次确认套用）、整理任务中心（进度/明细/取消/重试/清理 + 快速新建重算总览、重建索引、健康体检）。保持第1波离线直连与 USB/文件夹投递入口不变。
+- 回归：新增 `scripts/regression_v48_maint.py`（46 项）；v41 59/0、v43 79/0、v44 30/0、v46 16/0、v47 44/0 复跑通过；零外联审计 0 失败。
+
+## V2.5.20261231.14（2026-12-31）· 离线直连向导 / USB 与文件夹投递 / 书阁工具箱
+
+> 版本号 `V2.5.20261231.14`，数据结构仍为 v6；完全离线、零外联、仅私网、默认关闭、不覆盖原书的口径不变。Service Worker 缓存 `shuge-v25-20261231-shell-13`。
+
+### 书阁工具箱入口（`web/toolbox.js`）
+- 不新增侧栏入口：在「设置」弹窗底部注入「书阁工具」区块（`.sc-legacy` 风格，搜索设置时始终可见），后续各波扩展统一收在这里。
+- 新增「离线直连向导」：展示 `/api/lan/info` 的电脑移动热点（优先）/ 手机热点 / Wi-Fi / 有线候选地址，推荐地址高亮与一键复制、刷新地址、生成扫码二维码（复用现有配对弹窗，含访客只读身份提示），给出三种连接方式、Windows 防火墙专用网络放行与热点下「无 Internet 时保持连接」提示。
+- 新增「USB / 文件夹投递」：手机数据线连接电脑选「传输文件」后把书复制到指定文件夹即进入投递箱待处理队列，零网络依赖；支持开启/关闭文件夹监听、修改收件目录（可浏览本机目录）、复制路径、立即扫描一次并显示最近新增/被拒结果。
+
+### USB 投递文件夹与文件夹监听（`shuge_inbox.py`）
+- 新增 `DATA_DIR/inbox/watch.json` 配置（默认关闭），默认收件目录 `DATA_DIR/投递箱收件目录`，可自定义本机目录；拒绝位于书库目录内部或系统盘根的路径，避免重复入库。
+- 后台守护线程轮询收件目录顶层新增的受支持电子书/归档文件：连续两次大小与 mtime 不变才接手（避免复制中途被抢）；sha256 去重、魔数校验，非法/重复记入投递箱拒绝诊断且不动源文件；合法文件移入 `DATA_DIR/inbox/files/` 并进入待处理队列，绝不覆盖原书；关闭开关立即停线程。
+- 新增接口：`GET /api/inbox/folder/state`、`POST /api/inbox/folder/config`、`POST /api/inbox/folder/scan`（改配置要求管理员且本机；立即扫描在关闭监听时也可用）。
+- 回归：新增 `scripts/regression_v47_inbox_folder.py`（44 项）。
+
+## V2.5.20261231.13（2026-12-31）· 局域网投递箱 / 文字版书库总览 / 逻辑整本合集 / EPUB·TXT 物理合并 / 手机遥控第二屏（最小只读）
+
+> 版本号 `V2.5.20261231.13`，数据结构仍为 v6；完全离线、零外联、绿色便携、不覆盖原书与用户数据、不破解 DRM 的口径不变。Service Worker 缓存升到 `shuge-v25-20261231-shell-12`。
+
+### 发布包修复（2026-12-31）
+- `scripts/build-windows.ps1` 改为自动纳入根目录全部 `shuge_*.py` 模块，修复 Windows 暂存包漏带 `shuge_archive.py` / `shuge_engines.py` / `shuge_extapi.py` / 扩展模块的问题；`package_release.py` 的必需文件清单同步覆盖全部模块。
+- 桌面壳 `AssemblyInformationalVersion` 修正为 `V2.5.20261231.13`，与文件版本 `2.5.0.13`、产品版本一致；Windows CI 编译清单同步全部模块。
+
+### 离线直连 / 热点适配（2026-12-31 补充）
+- 新增 `AUTH.lan_candidates()`：Windows 下通过本机网卡枚举（含 Wi-Fi Direct / 移动热点虚拟网卡）识别私网 IPv4，按「电脑移动热点 → 手机热点/常见热点网段 → Wi-Fi/局域网 → 有线」排序；不发起任何网络请求。
+- `/api/lan/info` 返回带标签的 `lan_candidates`；投递箱、手机遥控、扫码接入会优先使用电脑移动热点地址，也支持请求传入 `base_url` 选择其他本机私网地址。
+- 局域网设置页显示地址类型标签，并补充“没有路由器时：电脑移动热点优先 / 手机热点备选 / 防火墙专用网络”的操作提示。
+
+### 新增模块与扩展分发
+- `shuge_extapi.py`：扩展模块统一注册与分发（`core_init / handle / handle_public`），`server.py` 只在 GET/POST/DELETE 与公开路径处接入一个分发钩子，模块缺失不影响主程序启动。
+- 所有新功能数据都落在 `DATA_DIR` 或 `LIB_DIR` 内的独立文件/目录，带容量上限、可重建、不写死路径；所有错误为中文人话 + `SH-*` 错误码。
+- 新增「书阁实验室」（`shuge_lab.py` + `web/lab.js`）：侧栏底部「实验室」入口，放置默认关闭的实验性扩展（独立开关、默认不占主界面）；当前仅登记「手机遥控第二屏」。
+
+### P0 局域网投递箱（`shuge_inbox.py` + `web/inbox.js` / `web/inbox.html`）
+- 电脑端侧栏「投递箱」：管理员在本机手动打开（默认关闭，不常驻），生成一次性短时令牌（默认 10 分钟，可设 1–120 分钟）与局域网地址/离线二维码；新开使旧令牌失效，关闭即失效，重启失效。
+- 手机同 Wi-Fi 扫码进入 `/inbox` 页面：多选文件/拍照、逐个上传带进度与失败重试、3 秒轮询查看任务状态与处理结果（手机端只读状态，不能改书库）。
+- 待处理队列（`DATA_DIR/inbox/`，保留最近 300 条）：电脑端逐项或批量处理——**入库为书 / 解压整理 / 转 EPUB / 忽略 / 丢弃**；入库到 `_上传`、解压到 `_已解压/<书名>`、转 EPUB 到 `_已转换/`，重名自动 ` (2)` 绝不覆盖原书；成功后写 oplog，失败保留源文件并给中文原因。
+- 诊断：手机上传被拒（未知格式/魔数不符/超大/限流等）记录最近 20 条 `rejected` 诊断，在电脑投递箱队列下方与手机端条目内明确显示原因；不单独立项。
+- 手机公开接口四重校验：仅私网来源 + 同源 Origin + 一次性令牌（constant-time）+ 限流（单令牌 200 文件、每分钟 30 次上传）。
+
+### P1 文字版书库总览（`shuge_overview.py` + `web/overview.js`）
+- 侧栏「书库总览」单入口，内置「文字总览 / 逻辑合集 / 合并成书」三个页签（不再单独占用多个侧栏入口）：KPI（总数/可提取/空正文/失败/待统计/总字数/总章节）、状态与格式筛选、搜索、排序、分页表格（书名/作者/格式/提取状态/章节/字数）。
+- 书目详情：元数据、提取状态与中文备注、章节目录、正文预览（分段加载）、书内搜索高亮片段。
+- 「重算本页」只重算当前页最多 30 本；列表首次只对关键词与格式命中的候选书做即时统计（默认最多 30 本），搜索/筛选不再把整库未缓存的书解析一遍；前端不再重复请求 `/summary`，首屏直接复用列表返回的汇总。接口不传 ids 时仍保留全量重算语义。
+- 缓存 `DATA_DIR/overview_cache.json` 按 `mtime:size` 自动失效、可整库重建（`POST /api/overview/refresh`），单本读取上限 32MB、单请求最多即时统计 60 本，其余标待统计；缓存最多保留最近 500 本、章节明细最多 2000 条，避免大书库缓存文件无限膨胀。
+- 问题书籍不再单独立项：书库筛选条新增「无法解析/损坏」状态筛选（`status=broken`，`meta.broken` 口径）。
+
+### P2 逻辑整本 / 虚拟合集（`shuge_books.py` + `web/overview.js`）
+- 书库总览 →「逻辑合集」页签：按系列或规范化基础书名自动给出分卷分组建议（覆盖 第X卷/册/部/集、卷X、Vol.N、Part N、（N）、上中下 等），卷序号 → 自然序 → 入库时间排序；作者不同不合并。
+- 合集定义存 `DATA_DIR/collections.json`（不移动/改写原书，不改 books 表）：建合集、重命名、添加/移除成员、上移/下移排序、删除（只删合集定义）。
+- 连续阅读：从当前进度/第一本开始，读完一本（末章下一章或关闭阅读器）按 `/api/virtual/<id>/next` 自动打开下一本；不破坏原阅读器流程。
+
+### P3 物理合并（仅 EPUB / TXT，`shuge_merge.py` + `web/merge.js`）
+- 书库总览 →「合并成书」页签：选可文本合并的书 → 有序列表 → 输出 EPUB 或 TXT → 预览（文件名、卷列表、字数/章节、样章、警告）→ 执行 → 写入 `LIB_DIR/_已转换/合集/` 并入库 → 最近合并记录可撤销。
+- 安全：EPUB 正文剥脚本并转义后重建（含完整 nav/ncx），目录清晰；重名自动 ` (2)` 不覆盖；批次存 `DATA_DIR/merge_batches.json`（保留 30 批）；撤销校验产物 `sha256` 未变才删本次产物。
+- **漫画整本物理合并按审计意见停止**：`ENABLE_COMIC_MERGE = False`，接口对 `cbz` 或漫画源书返回 400 中文提示，界面不再提供；原实现代码保留但默认关闭，不做進一步投入。
+
+### 手机遥控第二屏（最小只读版，`shuge_remote.py` + `web/remote.js` / `web/remote.html`）
+- 默认关闭：需管理员在本机「实验室」手动打开开关后，侧栏才出现「手机遥控」；管理员再手动生成一次性短时令牌（1–60 分钟，默认 15 分钟）与局域网二维码。
+- 手机扫码进入 `/remote`：只读查看当前书名、当前章、进度、朗读状态、目录（当前章高亮、点击跳章）、书签、批注；底部遥控条仅支持 上一章 / 下一章 / 朗读 / 暂停 与跳章（白名单命令）。
+- 电脑端阅读器 1.8s 轮询上报状态并消费命令，复用现有翻章与朗读能力；无 WebSocket/EventSource、无外域资源。
+- 手机端强校验（私网 + 同源 + 一次性令牌 + 60 次/分钟限流），无任何改书库/删书/执行工具接口。
+
+### ISBN 本地查重（`shuge_isbn.py` + `web/isbn.js`）
+- 搜索框输入 ISBN-10 / ISBN-13（可带连字符）时在本地书库比对：书名/作者/系列/简介/文件名/元数据与 EPUB `dc:identifier`（按书缓存、可重建），命中可直接打开书籍详情；校验位错误与未收录给中文提示。完全离线，不做在线查询、不做愿望清单。
+
+### 回归与测试
+- 新增 `scripts/regression_v41_inbox.py`（59 项）、`v42_overview.py`（45 项）、`v43_virtual.py`（79 项）、`v44_merge.py`（30 项）、`v45_remote.py`（54 项）、`v46_lab_isbn.py`（16 项），覆盖正常流程、权限/非法输入、不覆盖已有文件、令牌失效、命令白名单、撤销校验与零外联静态约束；全部接入 Linux CI。
+- 未实现/不建议实现（按审计意见停止）：投递驿站包裹动画、流水线配方卡/节点编辑、卡片目录抽屉、书库星图、文字 X 光、版本树、装订工坊视觉化、卷轴模式、星流日报、藏书票、书库电台、书架天气/四季、古书修复室拟物化、投递盲盒/独立鉴定台、漫画整本物理合并。
+
+## V2.5.20261230.12（2026-12-30）· 冷门旧格式引擎随包接入（Eruditio + ebook-rs，一站式离线阅读）
+
+> 版本号 `V2.5.20261230.12`，桌面壳程序集版本 `2.5.0.12`；数据结构仍为 v6；离线边界、零外联、绿色便携与旧数据兼容口径不变。Service Worker 缓存升到 `shuge-v25-20261230-shell-11`（并缓存 3D 书架模块 `shelf3d.js`）。
+
+- **两个随包 Rust 引擎**：
+  - `eruditio`（Apache-2.0，`vendor/eruditio/`）：负责 LRF / SNB / PML / PMLZ / CHM / DjVu 文字层 / PDB 子格式 / TXTZ / HTMLZ / OEB / FBZ 等。
+  - `ebook-rs`（MIT，`vendor/ebook-rs/`）：负责 LIT / RB / KFX，以及 AZW4 内嵌 PDF 的文字提取。
+  - 两个引擎都只在本机临时目录运行，输出 UTF-8 纯文本，不联网、不写书库、不要求用户安装 Calibre/LibreOffice；绿色包 Linux/Windows 均自带二进制，白板机离线可用。
+- **合规裁剪**：已移除 Eruditio 对 LIT DRM Level 1/3 密钥推导与解密调用；带 DRM 的 LIT 不破解，返回“正文为空：可能是 DRM 加密或特殊变体；星流书阁不破解商业 DRM”的中文提示。`ebook-rs` 未启用其 server/MCP，也未改解析逻辑。
+- **格式适配**：`shuge_formats.py` 新增 LIT / LRF / TCR / SNB / PML / PMLZ / RB / CHM / DjVu / TXTZ / HTMLZ / OEB / FBZ / KFX / AZW4 / XPS / OXPS；TCR 由内置 Python 解码器直接处理，XPS/OXPS 从 FixedPage 的 `Glyphs@UnicodeString` 提取文字，AZW4 切出内嵌 PDF 后交给 ebook-rs；LIT 同时尝试两个引擎并取正文更完整的结果。
+- **前端与错误提示**：新格式进入格式筛选、图标、颜色、格式列表与上传 `accept`；非 EPUB/TXT/漫画的新支持格式会显示“转 EPUB”按钮；格式解析失败统一映射为 `SH-BOOK-002`，给出中文原因且不暴露堆栈。
+- **打包与升级**：`package_release.py`、`build-windows.ps1`、CI 工作流与绿色升级脚本全部校验并携带新引擎；随包许可写入 `THIRD_PARTY_NOTICES.md`。
+- **新增回归**：`scripts/regression_v40.py`（随包引擎、11 种冷门格式现场生成与提取、XPS、损坏/Drm LIT、HTTP 入库/正文/LRF→EPUB 联调），并接入 Linux CI。
+- **说明**：本版同时包含 V2.5.20261230.11 的可选 3D 立体书架与本地壁纸（`web/shelf3d.js`、`scripts/regression_shelf3d.py`）。
+- **已知边界**：DjVu 扫描图片版无文字层会明确报错，不做 OCR；XPS/OXPS 仅提取文字，保留版式/图片与 CBC 嵌套漫画容器、iSilo/TomeRaider 等更冷门格式后续再评估。
+
+## V2.5.20261230.10（2026-12-30）· 全部工具随包自带（内置 7-Zip 26.07 + 纯内置解析器，白板机离线可跑）
+
+> 版本号 `V2.5.20261230.10`，桌面壳程序集版本 `2.5.0.10`；数据结构仍为 v6；离线边界、零外联与旧数据兼容口径不变。Service Worker 缓存升到 `shuge-v25-20261230-shell-9`。
+
+- **随包 7-Zip 引擎**：新增 `shuge_archive.py` 与 `vendor/7zip/`（Windows x64/x86 的 `7z.exe` + `7z.dll`、Linux x64 的 `7zz`，附官方 `License.txt`；来源 7-Zip 26.07 官方发布，未修改二进制）。RAR / RAR5 / 7Z / 加密 ZIP / CBR / CB7 全部由绿色包内置引擎处理，不再查找或调用本机 WinRAR / UnRAR / 7-Zip。
+- **安全守卫**：统一限制压缩包条目数（4000）、解压总大小（512MB）、拒绝路径穿越/绝对路径/盘符相对路径/符号链接；实际写出后再核对文件数与体积。
+- **格式转换全部内置**：移除对 `ebook-convert`（Calibre）与 `soffice`（LibreOffice）的所有调用；`convert_file_to_epub` 只使用内置解析器与 EPUB 生成器，结果仍另存 `_已转换/`、不动原文件。LIT/LRF/TCR/SNB/PML 等冷门旧格式明确提示内置暂不支持，不再冒充可自动外部转换，前端不显示其“转 EPUB / 章节体检”按钮。
+- **错误提示修正**：冷门格式转 EPUB 返回 `SH-BOOK-002`（格式不支持），不再被误归类为“请求体不是合法 JSON”。
+- **打包与升级**：Windows 构建脚本、发布打包门禁 `package_release.py`、CI 工作流都校验并携带 `vendor/7zip/`；绿色升级脚本会把新引擎复制到旧版本目录；随包声明写入 `THIRD_PARTY_NOTICES.md`（7-Zip：LGPL 2.1 + unRAR restriction）。
+- **新增回归**：`scripts/regression_v39.py`（42 项）：RAR5 普通/加密、AES ZIP、头部加密 7z、CBR/CB7 逐页、路径穿越拦截、FB2→EPUB、LIT 提示、bootstrap 工具状态与归档解压 HTTP 联调；并已接入 Linux CI。
+- **文档**：README / README_EN / 使用说明 / 使用说明书 / 功能全介绍 / 用户须知 / 隐私说明 / 第三方声明同步更新“白板机离线可用全部功能”的口径。
+
 ## V2.5.20261230.9（2026-12-30）· 首次使用「浏览…」前台修复 / 列表并发瓶颈根修 / 批量元数据编辑 / 1k 性能复测
 
 > 版本号 `V2.5.20261230.9`，桌面壳程序集版本 `2.5.0.9`；数据结构仍为 v6（`books` 增加 `series_index` 列，启动时自动迁移）；离线边界、零外联与旧数据兼容口径不变。Service Worker 缓存升到 `shuge-v25-20261230-shell-8`。

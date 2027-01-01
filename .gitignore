@@ -25,6 +25,7 @@ __pycache__/
 调研-*.md
 改进方向.md
 赞助方案建议.md
+docs/星流书阁交接文档.md
 深度排障与对抗验收报告-*.md
 桌面壳与首次启动优化说明-*.md
 
@@ -33,3 +34,8 @@ __pycache__/
 .idea/
 .DS_Store
 Thumbs.db
+# 随包第三方工具（7-Zip 官方未修改二进制）
+!vendor/7zip/**/*.exe
+!vendor/7zip/**/*.dll
+!vendor/ebook-rs/win64/*.exe
+!vendor/eruditio/win64/*.exe

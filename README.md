@@ -1,4 +1,4 @@
-# 星流书阁 · 本地小说书库（V2.5.20261230.9）
+# 星流书阁 · 本地小说书库（V2.5.20270101.29）
 
 > 本地优先、开箱即用、擅长整理中文书籍、可在同一局域网内分享给家人朋友的私人书库。
 > **完全离线：不发起任何外部网络请求**、不联网上传、不注册账号、零遥测；所有数据都在你自己的文件夹里。
@@ -6,7 +6,7 @@
 
 ## Code signing policy（代码签名政策）
 
-> **当前状态（2026-12-30）：所有发布包与 `星流书阁.exe` 均为未签名（unsigned）。** 2026-12-30 SignPath Foundation 首次免费开源签名申请未获批准（项目刚开源，公开可见度/声誉信号不足，非代码质量判断）；暂不提供签名包。积累公开使用与外部反馈后可重申，或改用付费订阅；仓库内 SignPath 配置保留备用。详见 [`SIGNING_POLICY.md`](SIGNING_POLICY.md)（团队角色、构建与签名流程、验证方法）。未来若获批，仅对 GitHub Actions 从公开标签构建出的 `星流书阁/星流书阁.exe` 做 Authenticode 签名。
+> **当前状态（2026-12-30）：所有发布包与 `星流书阁.exe` 均为未签名（unsigned）。** 2026-12-30 SignPath Foundation 首次免费开源签名申请未获批准（项目刚开源，公开可见度/声誉信号不足，非代码质量判断）；暂不提供签名包。积累公开使用与外部反馈后可重申，或改用付费代码签名证书；仓库内 SignPath 配置保留备用。详见 [`SIGNING_POLICY.md`](SIGNING_POLICY.md)（团队角色、构建与签名流程、验证方法）。未来若获批，仅对 GitHub Actions 从公开标签构建出的 `星流书阁/星流书阁.exe` 做 Authenticode 签名。
 
 ## 隐私政策（Privacy policy）
 
@@ -16,13 +16,38 @@ This program will not transfer any information to other networked systems unless
 
 ## 一、它能做什么
 
+**新功能速览（V2.5.20270101.29）**
+
+> 本版（`.29`）新增可选新手教程，并全量落地 Phase 1B 视觉收口、Phase 2 阅读增强收尾、Phase 3 书库低成本项（对账 / 空间账本 / 读后记评分）、Phase 4 书库重项（TXT 排版诊所 / 作者首字分桶 / 作者别名合并 / 选书随身包），以及移除此前的伴读小窗 POC（打开书不再额外弹小窗）。以下为 V2.5 累计功能（`.28` 月夜藏书票护读增强收口版：瞬隐遮罩 / 老板键 / 快捷轮盘 / 返回栈 / 安全封面 / 无痕阅读 / 净读 / 离线说明书统一生成，并修复 D1–D15 一批隐私与桌面壳问题；同时开源许可切换为 AGPL-3.0-only）。详见下方清单与 `CHANGELOG.md`。
+- **新手教程**：5 步可选引导（放书 / 整理 / 阅读 / 护读），默认不自动弹；顶栏「护读 → 打开新手教程」或 Ctrl+K 搜索，可开启启动自动显示一次。
+- **书库增强**：书库对账与手动重连、只读空间账本 + 可撤销清空回收站、读后记与 0–5 星评分（列表按评分排序）、TXT 排版诊所（另存可撤销，不改原书）、作者首字分桶、作者别名合并（只归一展示/搜索/作者视图）、选书随身包（防 zip-slip/炸弹，可撤销）。
+- **瞬隐护读**：一键毛玻璃（`Ctrl+Alt+B`，再按或 Esc 还原）、失焦自动遮罩（默认关闭，可在「护读」设置打开）、老板键 `Ctrl+Alt+H`（桌面壳全局热键；隐藏时页面经 `/api/client/boss_state` 暂停朗读；没有阅读窗口时只提示不弹窗；热键被占用会标红提醒）、安全封面 4 档（原封面 / 毛玻璃 / 中性占位 / 自定义，书架、继续阅读、详情、搜索、编辑弹窗统一生效）。
+- **阅读增强**：快捷轮盘（阅读器内长按 `` ` `` 0.2 秒，屏幕中央八扇区，可改键）、返回栈（`Alt+←` 回到上一落点，保留最近 30 个）、沉浸全屏（阅读器顶栏新按钮 / F11）、无痕阅读（不写本地进度、不上送、不自动改状态）、净读（仅显示层过滤广告与站点行，不改原文件）。
+- **离线说明书**：`scripts/docs2help.py` 从 `使用说明书.md`、`docs/星流书阁讲解稿.md`、`docs/护读增强说明.md` 统一生成 `web/help-data.js`（当前 43 节，离线可搜）。
+- **开源门面与治理**：许可证改为 **AGPL-3.0-only**（`LICENSE` / `LICENSING.md`），新增 `CLA.md`、`TRADEMARK.md`、`CODE_OF_CONDUCT.md`、`GOVERNANCE.md`、`ROADMAP.md`、Issue/PR 模板、`docs/COMPARISON.md`、`docs/验收-16条.md`；CI 语法检查改为全量、Linux 补 v55/v56、Windows 补零外联审计与说明书生成物检查。
+- **已知边界**：系统级防屏幕捕捉仍需 WebView2 自持窗口（外部 Edge/Chrome 应用窗口无法 SetWindowDisplayAffinity，本机实测拒绝访问）；老板键全局热键固定 `Ctrl+Alt+H`（护读中心里改键只影响浏览器页内兜底）；当前发布包仍为 **unsigned（未签名）**。
+
+**上一版（V2.5.20270101.27）**：全量深度 debug 修复版（词典弹窗点击收起、查询竞态防护、多词选区回退、本地词典索引省内存约 37%、多文件夹归拢撤销回滚）。以下为 V2.5 累计功能：
+- **多文件夹归拢**：整理中心 → 入库整理里添加多个本机文件夹，先预览再把电子书统一移动到书库根目录（可选含压缩包；同名不覆盖、可撤销、只移电子书不动其他文件）。
+- **自定义右键菜单**：书架/列表/立体书架/压缩包页右键出现星流书阁菜单；右键可直接选中书籍进入批量选择、选中同作者全部、打开/详情/收藏/移入回收站等。
+- **立体书架分屏**：每屏固定渲染一屏书，上一屏/下一屏翻页；同作者悬停整组斜出、当前书弹出封面、翻屏过渡，2000+ 本仍轻量。
+- **便携升级接管**：`升级星流书阁.bat` 默认把旧版数据复制到新版本目录并自动更新快捷方式，旧目录保持原样可删。
+- **局域网投递箱**：电脑端侧栏「投递箱」手动开启（默认关闭），手机同 Wi-Fi 扫码上传到待处理队列，电脑端选择 入库 / 解压 / 转 EPUB / 忽略 / 丢弃；被拒上传在投递箱内显示诊断原因。
+- **文字版书库总览**：侧栏「书库总览」，汇总元数据、提取状态、章节/字数，支持正文预览与书内搜索；书库筛选条新增「无法解析/损坏」。
+- **逻辑整本 / 合集**：按系列或卷册自动分组建议，建虚拟合集、排序、连续阅读（不改动原书文件）。
+- **合并成书（EPUB / TXT）**：先预览再合并，另存 `_已转换/合集/`，不覆盖原书，可撤销。
+- **手机遥控第二屏（最小只读版）**：默认关闭，在「实验室」由管理员本机开启；同 Wi-Fi 扫码只读查看目录/书签/进度/批注，并可遥控电脑阅读器翻页/跳章/朗读。
+- **ISBN 本地查重**：搜索框输入 ISBN-10/13 时只在本地书库比对，不联网。
+- **本地 StarDict 词典**：阅读时选中词句 → 点「词典」，查询 `data/dicts/` 里的本地 StarDict 词典（`.ifo/.idx/.dict` 或压缩 `.idx.gz/.dict.dz`）；支持多本词典、精确/前缀查询与 HTML 释义清洗，完全离线，不访问网络、不改词典原文件。词典文件夹可在弹窗里一键打开，放入词典后点「重新扫描」即可。
+
 **书架与阅读**
-- 支持 **EPUB / PDF / 全部文本文档类**（TXT、MD、FB2、HTML、DOCX/DOCM、ODT、RTF、UMD、MOBI/PRC/PDB/AZW/AZW3、DOC 尽力、LIT/LRF/TCR/SNB/PML 可选外部转换）、**漫画**（CBZ / CBR / CB7 / CBT）以及 **ZIP / RAR / 7Z / TAR / TAR.GZ / TGZ / TAR.BZ2 / TBZ2 / TAR.XZ / TXZ / GZ / BZ2 / XZ** 压缩包
+- 支持 **EPUB / PDF / 全部内置文本文档类**（TXT、MD、FB2、HTML、DOCX/DOCM、ODT、RTF、UMD、MOBI/PRC/PDB/AZW/AZW3、DOC 尽力）、**漫画**（CBZ / CBR / CB7 / CBT / CBA，CBR/CB7 由随包 7-Zip 引擎读取）以及 **ZIP / RAR / 7Z / TAR / TAR.GZ / TGZ / TAR.BZ2 / TBZ2 / TAR.XZ / TXZ / GZ / BZ2 / XZ** 压缩包；LIT/LRF/TCR/SNB/PML/PMLZ/RB/CHM/DjVu/TXTZ/HTMLZ/OEB/FBZ/KFX/AZW4/XPS/OXPS 等冷门旧格式由随包 Eruditio / ebook-rs 引擎处理，不要求安装 Calibre/LibreOffice
+- 第5波格式扩展：网页存档 **MHT / MHTML / WebArchive**（只读正文文字，不加载外链图片/脚本）；旧手机小说 **JAD（配对 JAR）/ JAR**；旧版 **WPS**；复合包 **FB2.ZIP**；EPUB 容器变体 **iBooks（.ibooks）/ OEBZip（.oebzip）** 复用 EPUB 目录/封面/转换链路；**CBA（ACE）** 探测随包引擎是否支持，不支持时给出中文原因，不新增外部程序；归档内只含一本电子书时可单本直入
 - EPUB：目录、插图、字体、行距、版心、底色；书内搜索；双页模式；书内安全内链与脚注/尾注浮层（外链不跳转不加载，脚注可返回原位）
-- TXT：自动识别编码（UTF-8 / GBK / GB18030 / Big5 / UTF-16），也可手动切换编码并按本书保存；分章规则可自定义 + 预览
+- TXT：自动识别编码（UTF-8 / GBK / GB18030 / Big5 / UTF-16 / Shift_JIS / CP932 / EUC-JP / EUC-KR / CP949），也可手动切换编码并按本书保存；分章规则可自定义 + 预览
 - PDF：内置 pdf.js 阅读器，支持翻页、页码进度、缩放、夜间模式
 - 多格式直读：FB2/DOCX/ODT/RTF/HTML/UMD/MOBI/AZW3 等统一自动解析，直接使用同一阅读器（排版/批注/书签/朗读/书内搜索/章节体检）
-- 漫画：CBZ/CBT 内置，CBR 用本机 UnRAR（自动试密码 123/密码字典），CB7 需 7-Zip；逐页看漫画，第一页作封面；PDF / TXT / EPUB / 多格式文本都有进度记忆
+- 漫画：CBZ/CBT 内置；CBR / CB7 全部由随包 7-Zip 引擎解压读取（自动试密码 123/密码字典），**无需安装 WinRAR/UnRAR/7-Zip**；逐页看漫画，第一页作封面；PDF / TXT / EPUB / 多格式文本都有进度记忆
 - 阅读设置（字号/行距/版心/字体/底色/双页）随账号保存在服务端，换设备不丢；可对单本书单独排版覆盖，随用户数据落库并进入备份，不影响全局
 - 阅读时长防虚高：闲置 3 分钟暂停计时、后台/切出标签页不计入，单次上报时长有上限；统计只存本机
 - 多端进度冲突提示：另一台设备已更新进度时不静默覆盖，阅读器顶部提示冲突并给出当前进度，本地备份队列保留不丢；离线陈旧记录不会覆盖本机较新进度
@@ -111,7 +136,7 @@ docker compose up -d --build
 2. **上传**：点「上传书籍」或顶部「上传」，可一次选多个文件（EPUB/TXT/PDF/MOBI/AZW3/FB2/DOCX/ODT/RTF/HTML/UMD/MD/DOC/CBZ/CBR/CB7/CBT/ZIP/RAR/7Z/TAR/GZ/BZ2/XZ 等），保存到书库的 `_上传` 文件夹；会校验文件头，坏文件会被拒绝。
 3. **压缩包**：在「压缩包」页点「解压入库」——自动尝试文件名里的密码与密码字典（默认 123/yuri/123456 等），逐层展开嵌套压缩包，解到书库的 `_已解压` 文件夹并自动入库。原压缩包不删除。
    - 密码不在字典里：到「整理中心 → 编辑解压密码字典」加上（一行一个），再重新解压。
-   - 解压 RAR / 7Z 需要本机有 WinRAR / UnRAR / 7-Zip（没有时 ZIP 和未加密的包仍可正常解压，失败会给出明确提示）。
+   - RAR / 7Z / 加密 ZIP / CBR / CB7 全部由绿色包内置的 7-Zip 引擎处理，无需安装 WinRAR / UnRAR / 7-Zip；ZIP/TAR/GZ/BZ2/XZ 由标准库处理。
 
 ## 四、小说文件处理怎么用
 
@@ -168,7 +193,7 @@ docker compose up -d --build
 - **浏览器打开是空白 / 连不上？** 确认黑窗口没有关闭；确认访问的是 `http://127.0.0.1:端口/`。
 - **手机打不开局域网地址？** 确认已在设置里开启局域网共享并重启；确认手机和电脑在同一 Wi-Fi（手机别用流量）；Windows 防火墙首次弹窗要允许「专用网络」访问；确认路由器没开 AP 隔离。
 - **忘记管理员密码？** 本机编辑 `config.json` 把 `"share_mode": false` 后重启即可回到本机免登录模式（在设置里重新开启共享时可设置新管理员密码）；或删除 `data\library.db` 里的 `users`/`sessions` 表（高级操作，先备份）。
-- **解压失败？** 看压缩包页的日志；若提示已试密码不含你的密码，把它加进密码字典再试；RAR/7Z 需要安装 WinRAR / 7-Zip。
+- **解压失败？** 看压缩包页的日志；若提示已试密码不含你的密码，把它加进密码字典再试。RAR/7Z/加密 ZIP/CBR/CB7 均由随包 7-Zip 引擎内置处理，不需要额外安装软件。
 - **残缺 EPUB 能修吗？** 文件缺少 ZIP 结束标记（下载没下完），多数无正文可救；整理中心「残缺 EPUB 取证」会告诉你每个文件还能恢复什么。有救的可在详情里试「检查修复」。
 - **全文搜不到正文？** 确认搜索框右侧「全文」已点亮；「整理中心 → 全文搜索索引」查看是否已建索引，可点「继续索引 / 全部重建」。
 - **为什么“打开/在文件夹中显示”在局域网共享模式下不能用？** 它会在服务端本机启动程序，局域网共享模式已禁用，只剩本机单机模式可用。
@@ -199,7 +224,9 @@ docker compose up -d --build
 ├─ Dockerfile / docker-compose.yml
 ├─ 使用说明书.md / 功能全介绍.md / 用户须知.md / 使用说明.md / 隐私说明.md / CHANGELOG.md / LICENSE
 ├─ SIGNING_POLICY.md / THIRD_PARTY_NOTICES.md / CONTRIBUTING.md / SECURITY.md
-├─ .github/workflows/（CI 与发布流程） / signpath/（SignPath Artifact Configuration，备用）
+├─ CLA.md / TRADEMARK.md / CODE_OF_CONDUCT.md / GOVERNANCE.md / LICENSING.md / ROADMAP.md
+├─ docs/（护读增强说明.md / COMPARISON.md / 验收-16条.md / 讲解稿 / 大书库基准 / 截图；内部交接文档不随发布包）
+├─ .github/workflows/（CI 与发布流程） / ISSUE_TEMPLATE / PULL_REQUEST_TEMPLATE / signpath/（SignPath Artifact Configuration，备用）
 └─ 规则包示例.json
 ```
 
@@ -221,10 +248,10 @@ docker compose up -d --build
 导入后：分章规则会出现在「TXT 整理」的预设下拉里；密码自动进入解压密码候选。
 
 
-## 十、V2.5.20261230.9 更新与 V2.5 新功能速览
+## 十、V2.5.20270101.29 更新与 V2.5 新功能速览
 
-> 版本号规则：`大版本.小版本.年月日.小小版本`，当前为 `V2.5.20261230.9`。
-> **开源与签名现状**：本项目已在 GitHub 开源（MIT）。**当前发布包与 `星流书阁.exe` 均为未签名（unsigned）**：2026-12-30 SignPath Foundation 首次免费开源签名申请未获批准（项目刚开源、公开可见度/声誉信号不足，非代码质量判断）；暂不提供签名包，积累公开使用与外部反馈后可重申，或改用付费订阅，仓库内 SignPath 政策/配置/工作流保留备用。未来若获批，由 GitHub Actions 从标签构建，Release 中的签名包仅对 `星流书阁/星流书阁.exe` 做 Authenticode 签名，证书发布者为 **SignPath Foundation**。应用运行时仍然完全离线，签名构建只在 GitHub 托管 CI 中完成。
+> 版本号规则：`大版本.小版本.年月日.小小版本`，当前为 `V2.5.20270101.29`（桌面壳 `2.5.0.29`、SW 缓存 `shell-25`）。
+> **开源与签名现状**：本项目已在 GitHub 开源，自 V2.5.20270101.28 起采用 **AGPL-3.0-only**（见 `LICENSE`、`LICENSING.md`；早期版本曾为 MIT，不追溯）。**当前发布包与 `星流书阁.exe` 均为未签名（unsigned）**：2026-12-30 SignPath Foundation 首次免费开源签名申请未获批准（项目刚开源、公开可见度/声誉信号不足，非代码质量判断）；暂不提供签名包。注意 SignPath Foundation 条款要求开源许可且不得有商业双许可，因此项目当前不提供商业双许可（CLA 仅保留未来再许可权，见 `SIGNING_POLICY.md`、`LICENSING.md`）。未来若获批或改用付费证书，由 GitHub Actions 从标签构建并只对 `星流书阁/星流书阁.exe` 做 Authenticode 签名；应用运行时仍然完全离线。
 > **第一次用？** 直接看根目录 `首次使用说明.txt`：解压整个文件夹 → 双击 `星流书阁.exe` → 如遇 Windows「已保护你的电脑」点「更多信息 → 仍要运行」→ 首次页面点「浏览…」选书库文件夹 → 「开始整理我的书架」。不想看提示也可直接运行 `启动星流书阁.bat`。
 
 ### 界面截图（独立临时实例 + 合成样本书，1440px）
@@ -237,7 +264,57 @@ docker compose up -d --build
 |---|---|
 | ![阅读设置与编码](docs/screenshots/03-reader-settings-encoding.png) | ![EPUB 脚注浮层](docs/screenshots/04-epub-footnote.png) |
 
-### V2.5.20261230.9（当前版本）亮点
+### V2.5.20270101.29（当前版本）亮点
+
+- **新手教程与视觉**：5 步可选新手教程；书架筛选折叠、卡片去外框、继续阅读横卡与实心继续按钮、空态下一步；章节标题细双线 + 星点、浮层 / 焦点 / 令牌统一。
+- **阅读增强收尾**：7 个面板「这里怎么用」锚点；返回栈补脚注浮层、PDF 页码与顶栏返回按钮；沉浸全屏压测；Document PiP 只读伴读小窗 POC 已移除，打开书不再额外弹出小窗。
+- **书库低成本项**：书库对账报告 + 手动重连 / 移除（可撤销）；空间账本只读 + 可撤销空回收站；读后记与评分（详情编辑 / 按评分排序 / 随身包与备份携带）。
+- **书库重项**：TXT 排版诊所（预览、另存新书、原书 sha256 不变、可撤销）；作者首字分桶；作者别名合并（不改 books.author / 目录）；选书随身包（导出试读包、导入安全校验与合并、可撤销）。
+- **工程 / 验证**：SCHEMA v7；新增 `shuge_iteration.py` 与 `scripts/regression_v57_iteration.py`；CI 补 v26–v31 与 Windows Playwright 回归；示例书库 / 2000 本基准 / 截图 / 对比度 / 5 秒验证文档 / WebView2 spike / 独立决策文档。
+
+### V2.5.20270101.28（上一版本）亮点
+
+- **瞬隐护读**：一键毛玻璃、失焦自动遮罩（默认关闭）、桌面壳老板键（修复无窗口反向弹窗 / 已有 Edge 进程找不到窗口 / 热键占用无提示 / 隐藏不暂停朗读）、安全封面补全编辑弹窗、遮罩无 `backdrop-filter` 兜底。
+- **阅读增强**：快捷轮盘（居中、轮盘中遮罩热键不再被吞）、阅读位置返回栈、沉浸全屏顶栏按钮、无痕阅读彻底阻断本地进度与自动状态变更、净读、离线说明书改单一事实源生成（40 节）。
+- **开源与治理**：AGPL-3.0-only、CLA、TRADEMARK、CODE_OF_CONDUCT、GOVERNANCE、LICENSING、ROADMAP、Issue/PR 模板、`docs/COMPARISON.md`、`docs/验收-16条.md`；README/README_EN/SECURITY/SIGNING_POLICY/THIRD_PARTY_NOTICES 全面同步。
+- **工程**：新增 `scripts/regression_v56_enhance.py`；CI 全量语法检查、Linux 补 v55/v56、Windows 补零外联审计与说明书生成物新鲜度；构建脚本加版本一致性门禁并排除内部《交接文档》。
+
+### V2.5.20270101.27 亮点（上一版本）
+
+- **本轮修复**：词典弹窗点击阅读页收起（与文档口径一致）、词典查询竞态防护（旧响应不再覆盖新词）、多词选区回退首个词查询并注明、多文件夹归拢撤销在书库记录移除失败时回滚文件。
+- **本轮优化**：本地词典索引去掉整份 `exact` 字典与重复词头元组表，精确/前缀改走二分——12 万词条索引常驻内存 49.6 MB → 31.0 MB，加载 1.01s → 0.85s，查词结果逐项一致。
+- **本轮测试**：修复 `regression_v50`（LAN 私网 URL 误报）与 `regression_v51`（bytes 未解析）两个脚本自身问题；Windows 真机复跑 v32 163/0、v55 16/0、v50 61/0、v51 33/0、v33 72/0、v38 137/0 等，零外联审计 0 失败；新增真机 Edge 词典交互探针（点击收起/多词回退/乱序竞态/Esc）。
+
+### V2.5.20261231.26 亮点（上一版本）
+
+- **本轮新增**：多文件夹归拢（预览/移动/撤销）、全局自定义右键菜单与右键选中、立体书架按屏渲染/翻屏/同作者悬停动效、便携版升级“新版接管旧数据”、压缩包页列表修复与入库整理具体错误提示、压缩包直接上传入口等交互优化。
+- **第 1 波 · 离线直连与投递**：设置 → 书阁工具里的「离线直连向导」（局域网地址、热点/Wi-Fi/有线候选、刷新地址与防火墙提示）与「USB / 文件夹投递」（`DATA_DIR/投递箱收件目录`，默认关闭，两轮稳定性判定、sha256 去重、魔数校验、绝不覆盖原文件）。
+- **第 2 波 · 书库维护**：书库体检、整理任务中心（后台队列/进度/取消/重试/清理）、批量修复（重解析、重提取、封面、转 EPUB、重识别系列、重建索引/总览，不改原书）、导入配置（先预览再套用，前值快照可撤销）。
+- **第 3 波 · 数据安全**：版本族（同作品多格式副本归组、选主版本/手动组，保留全部副本）、统一撤销中心（汇总 7 类操作，管理员一键还原）、备份校验/恢复增强（zip/schema/SQLite integrity_check/必需表/config 校验，恢复前自动快照与失败回滚）。
+- **第 4 波 · 阅读与多设备**：跨卷阅读队列（不改阅读进度）、书摘/批注按书/系列/标签导出 Markdown/HTML（纯内联样式、无脚本外链）、局域网多设备状态与脱敏访问记录、按需创建只读访客账号。
+- **第 5 波 · 格式扩展**：MHT/MHTML、WebArchive、JAD/JAR、WPS、FB2.ZIP、iBooks/OEBZip、CBA 探测；TXT 编码补充 Shift_JIS/CP932/EUC-JP/EUC-KR/CP949；单本归档探测 `inner_book` 直接入库；不执行归档内代码、不破解 DRM。
+- **第 6 波 · 统一净化引擎（v0.3 收敛版）与误伤防护**：默认关闭；字面量/整词优先，包含匹配/防绕过（标点间隔/压缩重复/leetspeak）/正则显式开启，正则需试算确认后启用；单字/超短词未试算确认自动禁用并强警告；白名单区间最终优先、单本临时关闭、整行删除密度与删除比例警告、命中示例/spans/耗时/统计全链路预览；命中日志、配置历史回滚、单条启停；保守标点清理，保留省略号/破折号/分节符/图片/表格/链接，净化异常回退原文；净化版 EPUB 另存并做结构校验（失败不产出、原书 sha256 不变）；Legado 规则包预览导入（`@js:` 不支持、正则默认禁用）；mojibake 只手动预览；零宽/emoji ZWJ 脚本感知清理；全链路 `filter=raw|purified`（默认 purified，原书只读）。
+- **本地疫苗（纯本地，无联网/订阅）**：单条疫苗卡（.xlc/.json/复制）、.xlv 疫苗包（manifest/rules/allowlist/LICENSE/sha256，导入导出）、本地 `疫苗箱/` 文件夹（默认关闭，仅扫描提示预览、不自动导入/启用）、疫苗库（包名/版本/规则数/分类启停/本地覆盖/临时停用/回滚，包规则低于本地规则、白名单最高）、随包种子疫苗包（通用广告/水印/排版句式，默认关闭，不预置敏感词）；严格校验 schema/重复/超短/ReDoS/大小上限/哈希。
+- **测试**：新增 v47–v54（投递箱/维护/数据安全/阅读导出/格式/净化/疫苗/净化质量误伤专项）并接入 CI；新版全量回归 + 零外联审计 0 失败。
+
+### V2.5.20261231.13 亮点（历史版本）
+
+- **局域网投递箱（P0）**：侧栏「投递箱」默认关闭，管理员在本机手动开启后生成一次性短时令牌与离线二维码；手机同 Wi-Fi 扫码上传到待处理队列，电脑端选择 入库 / 解压 / 转 EPUB / 忽略 / 丢弃；重名不覆盖原书，被拒上传在投递箱显示诊断。
+- **书库总览 / 逻辑合集 / 合并成书（P1–P3）**：三者在同一个「书库总览」入口内用「文字总览 / 逻辑合集 / 合并成书」页签切换；文字总览支持提取状态、章节/字数、正文预览与书内搜索；合集只做逻辑归组、不动原书；物理合并仅 EPUB/TXT，另存 `_已转换/合集/` 且可撤销。
+- **手机遥控第二屏（最小只读版）**：默认关闭，在「实验室」由管理员本机开启；手机同 Wi-Fi 扫码只读查看目录/书签/进度/批注，并遥控电脑阅读器翻页/跳章/朗读，不能改书库。
+- **ISBN 本地查重**：搜索框输入 ISBN-10/13 时只在本地书库比对，不联网、不做愿望清单。
+- **性能与收敛**：引擎解析结果可重建缓存（`data/cache/engines`，不进备份）；总览缓存最多 500 本；首屏只对关键词/格式命中的候选书即时统计，最多 30 本；侧栏不再为总览/合集/合并各占一个入口；访客看不到管理员扩展入口。
+- **回归**：v41–v46（投递箱/总览/合集/合并/遥控/实验室与 ISBN）全部通过，v32 163/0、v39 42/0、v40 35/0；零外联审计 0 失败；版本 `V2.5.20261231.13`、桌面壳 `2.5.0.13`、SW 缓存 `shell-12`。
+
+### V2.5.20261230.12 亮点（历史版本）
+
+- **全部工具随包自带**：绿色包内置 7-Zip 26.07 官方未修改二进制（`vendor/7zip/win64`、`win32`、`linux-x64`）与统一封装 `shuge_archive.py`；RAR / RAR5 / 7Z / 加密 ZIP / CBR / CB7 不再依赖本机 WinRAR / UnRAR / 7-Zip。白板机离线解压即可使用全部功能。
+- **格式转换纯内置**：彻底移除 Calibre `ebook-convert` 与 LibreOffice `soffice` 调用；非 EPUB 转 EPUB 完全使用内置解析器与随包引擎（结果另存 `_已转换/`）；LIT/LRF/TCR/SNB/PML 等新支持格式均可转 EPUB，损坏或 DRM 文件给出中文原因。
+- **安全与兼容**：统一限制条目数 4000、总大小 512MB，拒绝路径穿越/符号链接/绝对路径；绿色升级会把新引擎一并复制到旧目录；发布包门禁与 Windows 构建校验 `vendor/7zip/`。
+- **冷门格式随包引擎**：新增 `vendor/eruditio`（Apache-2.0）与 `vendor/ebook-rs`（MIT），覆盖 LIT/LRF/SNB/PML/PMLZ/RB/CHM/DjVu/TXTZ/HTMLZ/OEB/FBZ/KFX/AZW4/XPS/OXPS；带 DRM 的 LIT 不破解。`shuge_engines.py` 封装本地临时调用。
+- **回归**：新增 `regression_v40.py`（随包引擎、11 种冷门格式、XPS、损坏/DRM LIT、HTTP 入库与 LRF→EPUB 联调）；v39 `42/0`、v37 `105/0`、便携升级与打包门禁 0 失败、零外联审计通过；版本 `V2.5.20261230.12`、桌面壳 `2.5.0.12`、SW 缓存 `shell-11`。
+
+### V2.5.20261230.9 亮点（历史版本）
 
 - **首次使用「浏览…」修复**：Windows 文件夹选择框改为由屏幕外 TopMost owner 窗体承载弹出，抢到前台、可在任务栏看到，不再被浏览器挡在后台；重复点击会提示已打开，失败/取消在设置页显示人话提示。
 - **列表并发瓶颈根修**：1k 书库单请求列表 p95 15.49 → **1.40 ms**；10 并发 p95 1423.44 → **44.80 ms**、RPS **10.67 → 312.16**（热实例 p95 45.06ms / RPS 308.86）。根因是每次列表请求重复全表扫描 + 逐行构造对象，在 CPython 多线程 GIL 下形成队头阻塞；修复为基于 `PRAGMA data_version` + 文件 inode/size/mtime 失效的只读响应缓存（按 uid+查询串隔离，写入/恢复后自动失效），不限制并发、不改查询语义与安全校验。
@@ -269,27 +346,35 @@ docker compose up -d --build
 - **阅读统计**：侧栏「阅读统计」查看连续阅读天数（当前/最长）、周/月阅读柱状图、每日目标、平均速度与每本书预计剩余阅读时间；书架首页新增「继续阅读」横排卡片。
 - **搜索进阶**：空格 = AND，`-词` = 排除；搜索页可按作者 / 标签 / 格式 / 状态筛选，保留搜索历史（不做中文近义词）。
 - **批注导出模板**：规则与密码 → 批注导出模板，可自定义 Markdown 页眉、HTML 页眉/副标题/页脚、字段与颜色显示名；随规则包 JSON 导入导出。
-- **入库整理流水线**：整理中心 → 入库整理：选来源文件夹（只读）→ 自动解压 → 净化 TXT → 转 EPUB（优先本机 Calibre，未安装用内置）→ 规范重命名 → 查重报告；先预览，应用后入库到 `_入库整理`，随时可撤销到回收站。
+- **入库整理流水线**：整理中心 → 入库整理：选来源文件夹（只读）→ 自动解压（随包 7-Zip）→ 净化 TXT → 转 EPUB（完全内置）→ 规范重命名 → 查重报告；先预览，应用后入库到 `_入库整理`，随时可撤销到回收站。
 - **书架与标签**：多条件自定义书架（AND/OR）、列表视图进度条、按格式/作者自动打标签（只增不删）。
 - **桌面壳**：双击 `星流书阁.exe` 启动本地服务并打开浏览器，程序驻留右下角托盘；托盘/文件关联/拖拽拖入 exe 可导入文件；首次运行如遇 Windows「已保护你的电脑」，点「更多信息 → 仍要运行」即可（也可直接双击 `启动星流书阁.bat`）。`安装文件关联.bat` 可把 .epub/.txt/.pdf 等双击关联到星流书阁（只写当前用户注册表）。项目采用系统自带 .NET WinForms 编译成约 54 KB 的绿色小壳，不引入 Electron/Tauri 运行时依赖（源码见 `desktop/ShugeShell.cs`，图标/清单见 `desktop/shuge.ico`、`desktop/app.manifest`）。**当前 `星流书阁.exe` 未签名（unsigned）**；未来若通过 SignPath 申请或改用付费证书，发布包中的 exe 才会带签名。未签名 exe 可能被个别杀软启发式误报，可自行审阅或用系统 `csc.exe` 编译。
 - **英文界面与无障碍**：侧栏底部「English / 中文」一键切换；新增跳到主内容、键盘导航（Enter/空格打开卡片与侧栏、Alt+1~9 切页、`?` 快捷键帮助、弹窗 Tab 焦点循环、Esc 关闭）、ARIA 语义与高对比度校色。
-- **PDF 批注与文本重排**：PDF 可直接选字高亮/写想法（按页面归一化矩形保存）、页面叠加高亮与批注条；点「文本重排」按页抽取文本重排阅读。CBR 依赖本机 WinRAR 自带 UnRAR（已实测通过）；MOBI/AZW3 等可在详情页转 EPUB（优先本机 Calibre，未安装走内置，不捆绑 Calibre）。
+- **PDF 批注与文本重排**：PDF 可直接选字高亮/写想法（按页面归一化矩形保存）、页面叠加高亮与批注条；点「文本重排」按页抽取文本重排阅读。CBR/CB7 由随包 7-Zip 引擎处理；MOBI/AZW3 等可在详情页转 EPUB（完全内置，不调用也不要求 Calibre）。
 
 详细更新见 `CHANGELOG.md`，使用步骤见 `使用说明书.md`。
 
 ## 十一、本地回归与 CI
 
-- **零外联审计**：`python3 scripts/audit_no_outbound.py`（Linux CI 作业必跑，退出码 0 = 无新增出站客户端）。
-- **语法检查**：`python3 -m py_compile server.py shuge_auth.py shuge_ext.py shuge_formats.py shuge_fts.py shuge_offline.py shuge_ops.py shuge_qr.py shuge_errors.py shuge_safety.py scripts/package_release.py`。
+- **零外联审计**：`python scripts/audit_no_outbound.py`（Linux/Windows CI 均必跑，退出码 0 = 无新增出站客户端）。
+- **语法检查**：CI 使用 `python -m compileall -q server.py shuge_*.py upgrade_portable.py scripts` 覆盖全部现役模块与脚本（不再手写容易漏项的清单）；前端改动另跑 `node --check`（`web/*.js`）。
 - **自包含核心回归**（脚本自建临时库与独立端口，不碰 `audit/`、`audit2/` 与在用实例）：
-  - `python3 scripts/regression_v33.py`：R3 根修 + 短期功能后端契约（纯后端）。
-  - `python3 scripts/regression_v32.py`：边界 / prefs / 畸形文件（需 Playwright + Chromium）。
-  - `python3 scripts/regression_v34.py`：EPUB 内链脚注 / TXT 编码覆盖 / 本书排版落库 / 备份快照（需 Playwright + Chromium）。
-  - `python3 scripts/regression_v35.py`：多账号隔离 / 加密样本拒绝 / 旧 schema 迁移回滚 / 故障注入 / PDF.js 无外域核对（需 Playwright + Chromium）。
-- **v26–v31 回归**：依赖本机 audit 原始数据，不在 CI 自动运行；本地具备完整审计库时按序运行 `scripts/regression_v26.py` ～ `regression_v31.py`。
-- CI：Windows 打包与发布见 `.github/workflows/ci.yml`、`release.yml`；Linux 核心回归见 `.github/workflows/ci-linux.yml`（Ubuntu + Python 3.12，跑零外联审计、语法检查与 v32/v33/v34/v35，支持 `workflow_dispatch` 手动触发）。
+  - Linux CI（`.github/workflows/ci-linux.yml`，Ubuntu + Python 3.12 + Playwright Chromium）运行：零外联审计、语法检查、`regression_portable_upgrade.py`、`regression_v32.py` ～ `regression_v55_local_dict.py` 中的核心浏览器/后端脚本（含 v33 后端契约、v34 EPUB 链接/脚注、v35 账号隔离/迁移回滚/故障注入、v36 恢复中断/磁盘满/限流、v37 Calibre 导入、v38 批量元数据、v39/v40 随包引擎、v41 投递箱、v42 总览、v43 虚拟合集、v44 合并、v45 手机遥控、v46 实验室/ISBN、v47 文件夹投递、v48 维护、v49 撤销/备份校验、v50 阅读队列/导出、v51 格式扩展、v52–v54 净化与疫苗、v55 本地词典、v56 护读增强）。
+  - **新增 v56（护读增强）**：`python scripts/regression_v56_enhance.py`（需 Playwright）——覆盖 `XL.version`、Ctrl+Alt+B 开/关、Esc、失焦自动遮罩（`__testAuto`、关闭不触发）、轮盘长按/Esc/点击扇区、返回栈、安全封面 4 档 class 与 `.ecover`、无痕不写 `localStorage`/不发 `/progress`、沉浸全屏 class、快捷键录制限制与输入框隔离、净读隐藏/恢复、说明书 `SHUGE_HELP` 与 `/api/health.boss_hidden`。
+- **Windows CI（`.github/workflows/ci.yml`）**：全量 `compileall` → 零外联审计 → 检查 `web/help-data.js` 是否与文档同步（`docs2help.py` 重跑无 diff）→ `build-windows.ps1` 构建暂存目录（含版本一致性门禁）→ 冒烟检查（exe / runtime / web / 7z / eruditio / ebook-rs / 关键文档）→ 打包 unsigned zip + SHA256。
+- **发布（`.github/workflows/release.yml`）**：标签触发，复用同一构建脚本；配置 SignPath 凭据且资格符合时走签名，否则产出 `unsigned` 包并如实标注。
+- **本地 Windows 适配回归**：v26–v31 依赖历史 audit 原始数据，不在 CI 运行；其余脚本可在 Windows 适配副本中手动执行（参考 `CHANGELOG.md` 里每轮的真机复跑记录）。
 
 ## 十二、License
 
-星流书阁项目代码采用 MIT License（见 `LICENSE`）。第三方组件：内置 `web/pdfjs/` 为 Mozilla pdf.js（Apache-2.0，见 `web/pdfjs/LICENSE`），其附带的 Liberation Sans 字体（OFL 1.1）、Foxit 字体（BSD 类）与 Adobe CMap 字符映射表（BSD 类）许可声明均保留在对应目录；Windows 绿色包中的 Python 3.12 embeddable 运行时由构建脚本从 python.org 原样下载（PSF-2.0）。完整清单见 `THIRD_PARTY_NOTICES.md`。本项目不含闭源专有组件，未使用 GPL/AGPL/LGPL 等 copyleft 组件；代码签名政策见 `SIGNING_POLICY.md`。
+星流书阁项目自身的源代码、文档与自绘资源自 V2.5.20270101.28 起采用 **GNU AGPL-3.0-only**（见 `LICENSE`；SPDX：`AGPL-3.0-only`）。外部贡献请先阅读 `CLA.md`（贡献者保留著作权、授予维护者可再许可权）与 `CONTRIBUTING.md`；品牌与官方发布渠道见 `TRADEMARK.md`，治理规则见 `GOVERNANCE.md`。
+
+### 收费计划与商业化边界
+
+- **当前没有收费计划**：没有会员、激活码、付费墙、广告，也不做数据变现；基础功能保持免费且完整可用。
+- 当前重点仍是依靠开源和社区反馈，把产品稳定性与体验做好；商业化不是当前路线。
+- 关于商业化，目前只保留以下非主线可能：接受不影响产品独立性和离线承诺的自愿赞助或捐赠；商业支持或定制可单独联系维护者（不要求闭源授权）。
+- 当前不提供商业双许可（完整说明见 [`LICENSING.md`](LICENSING.md)）。未来如开展商业双许可或付费支持，会另行公告，仅适用于之后的新版本和新授权方式，不追溯改变旧版本的开源许可；后续如有变化会提前公开说明。
+
+第三方组件：内置 `web/pdfjs/` 为 Mozilla pdf.js（Apache-2.0，见 `web/pdfjs/LICENSE`），其附带的 Liberation Sans 字体（OFL 1.1）、Foxit 字体（BSD 类）与 Adobe CMap 字符映射表（BSD 类）许可声明均保留在对应目录；Windows 绿色包中的 Python 3.12 embeddable 运行时由构建脚本从 python.org 原样下载（PSF-2.0）；随包 7-Zip 26.07 为 LGPL-2.1（部分代码带 unRAR license restriction、BSD 类）原样未修改；Eruditio 为 Apache-2.0（裁剪 LIT DRM 密钥派生并已声明修改）；ebook-rs 为 MIT。本项目不含闭源专有组件；完整的第三方许可清单与修改声明见 `THIRD_PARTY_NOTICES.md`。代码签名政策见 `SIGNING_POLICY.md`。
 

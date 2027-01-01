@@ -81,6 +81,10 @@ def copy_program(dst, with_exe=False):
             if os.path.isfile(src):
                 shutil.copy2(src, os.path.join(dst, name))
     shutil.copytree(os.path.join(REPO, "web"), os.path.join(dst, "web"), dirs_exist_ok=True)
+    shutil.copytree(os.path.join(REPO, "vendor"), os.path.join(dst, "vendor"), dirs_exist_ok=True)
+    seed_src = os.path.join(REPO, "seed")
+    if os.path.isdir(seed_src):
+        shutil.copytree(seed_src, os.path.join(dst, "seed"), dirs_exist_ok=True)
     if with_exe:
         with open(os.path.join(dst, "星流书阁.exe"), "wb") as f:
             f.write(b"dummy-exe-for-packaging-test")
@@ -253,6 +257,7 @@ def main():
         ok("安全升级脚本执行成功", r.returncode == 0 and "升级完成" in out, out[-200:])
         ok("旧程序文件已被新版替换", sha_file(os.path.join(old, "server.py")) == new_server_hash)
         ok("升级脚本自身也随包进入旧目录", os.path.isfile(os.path.join(old, "升级星流书阁.bat")) and os.path.isfile(os.path.join(old, "upgrade_portable.py")))
+        ok("升级后随包引擎进入旧目录", os.path.isfile(os.path.join(old, "vendor", "7zip", "win64", "7z.exe")) and os.path.isfile(os.path.join(old, "shuge_archive.py")) and os.path.isfile(os.path.join(old, "shuge_engines.py")))
         ok("新版目录的诱饵 data/ 未被复制", not os.path.exists(os.path.join(old, "data", "decoy.txt")))
         ok("新版目录的诱饵 config.json 未覆盖旧配置", sha_file(os.path.join(old, "config.json")) == cfg_before)
         ok("新版目录的诱饵 .db 用户文件未被复制", not os.path.exists(os.path.join(old, "decoy_personal.db")))
@@ -295,6 +300,39 @@ def main():
         ok("升级后再次保存设置不影响旧偏好", st4 == 200 and prefs2.get("reading", {}).get("fontSize") == 26 and prefs2.get("shelf", {}).get("density") == "loose" and prefs2.get("library", {}).get("backupKeep") == 9, prefs2)
         stop_server(proc, log)
         proc, log = None, None
+
+        # ---------- A2. 新版接管旧数据（旧目录保留，可删除） ----------
+        old2 = os.path.join(tmp, "接管旧版", "星流书阁")
+        new2 = os.path.join(tmp, "接管新版", "星流书阁")
+        copy_program(old2); copy_program(new2)
+        os.makedirs(os.path.join(old2, "data", "covers"))
+        os.makedirs(os.path.join(old2, "data", "cache", "engines"))
+        with open(os.path.join(old2, "data", "library.db"), "wb") as f:
+            f.write(b"SQLITE-FAKE-DB")
+        with open(os.path.join(old2, "data", "fulltext.db"), "wb") as f:
+            f.write(b"BIG-FTS-CACHE")
+        with open(os.path.join(old2, "data", "overview_cache.json"), "w", encoding="utf-8") as f:
+            f.write("{}")
+        with open(os.path.join(old2, "data", "covers", "c.jpg"), "wb") as f:
+            f.write(b"cover")
+        with open(os.path.join(old2, "data", "cache", "engines", "x"), "wb") as f:
+            f.write(b"cache")
+        with open(os.path.join(old2, "config.json"), "w", encoding="utf-8") as f:
+            json.dump({"library_dir": os.path.join(old2, "books"), "port": 8765}, f, ensure_ascii=False)
+        with open(os.path.join(old2, "server.py"), "a", encoding="utf-8") as f:
+            f.write("\n# OLD-ONLY\n")
+        old2_server_before = sha_file(os.path.join(old2, "server.py"))
+        old2_data_before = tree_hashes(os.path.join(old2, "data"))
+        r_take = subprocess.run([sys.executable, UPGRADE, "--new", new2, "--old", old2, "--yes", "--takeover"],
+                                capture_output=True, text=True, encoding="utf-8", errors="replace")
+        tout = r_take.stdout + r_take.stderr
+        ok("新版接管旧数据执行成功", r_take.returncode == 0 and "接管完成" in tout, tout[-200:])
+        ok("接管模式不改动旧目录", sha_file(os.path.join(old2, "server.py")) == old2_server_before and tree_hashes(os.path.join(old2, "data")) == old2_data_before)
+        ok("接管后新目录有 data/config", os.path.isfile(os.path.join(new2, "data", "library.db")) and os.path.isfile(os.path.join(new2, "config.json")) and os.path.isfile(os.path.join(new2, "data", "covers", "c.jpg")))
+        ok("接管模式跳过可重建全文索引/缓存", not os.path.exists(os.path.join(new2, "data", "fulltext.db")) and not os.path.exists(os.path.join(new2, "data", "cache")) and not os.path.exists(os.path.join(new2, "data", "overview_cache.json")))
+        r_take2 = subprocess.run([sys.executable, UPGRADE, "--new", new2, "--old", old2, "--yes", "--takeover"],
+                                 capture_output=True, text=True, encoding="utf-8", errors="replace")
+        ok("新目录已有 data 时接管模式拒绝覆盖", r_take2.returncode != 0, (r_take2.stdout + r_take2.stderr)[-140:])
 
         # ---------- B. 打包门禁 ----------
         stage = os.path.join(tmp, "stage", "星流书阁")

@@ -25,12 +25,10 @@ jobs:
         with:
           python-version: "3.12"
 
-      - name: Compile Python sources
+      - name: Compile Python sources (all active modules and scripts)
         run: |
-          python3 -m py_compile server.py \
-            shuge_auth.py shuge_ext.py shuge_formats.py shuge_fts.py \
-            shuge_offline.py shuge_ops.py shuge_qr.py shuge_errors.py \
-            shuge_safety.py upgrade_portable.py scripts/package_release.py scripts/regression_portable_upgrade.py
+          python3 -m compileall -q server.py upgrade_portable.py scripts
+          for f in shuge_*.py; do python3 -m py_compile "$f"; done
 
       - name: Outbound audit (no external network clients)
         run: python3 scripts/audit_no_outbound.py
@@ -43,6 +41,24 @@ jobs:
           echo "Chromium: $CHROME_PATH"
           sudo ln -sf "$CHROME_PATH" /usr/local/bin/chromium
           /usr/local/bin/chromium --version
+
+      - name: Regression v26 (shelf / search / reader core)
+        run: python3 scripts/regression_v26.py
+
+      - name: Regression v27 (reader settings / annotations / export)
+        run: python3 scripts/regression_v27.py
+
+      - name: Regression v28 (advanced search / shelves / notes)
+        run: python3 scripts/regression_v28.py
+
+      - name: Regression v29 (import / formats / maintenance basics)
+        run: python3 scripts/regression_v29.py
+
+      - name: Regression v30 (LAN / share / permission boundaries)
+        run: python3 scripts/regression_v30.py
+
+      - name: Regression v31 (UI polish / keyboard / mobile layout)
+        run: python3 scripts/regression_v31.py
 
       - name: Regression portable upgrade (green update keeps data, packaging guard)
         run: python3 scripts/regression_portable_upgrade.py
@@ -67,3 +83,60 @@ jobs:
 
       - name: Regression v38 (batch metadata editing, undo/conflicts, search reflection, permissions)
         run: python3 scripts/regression_v38.py
+
+      - name: Regression v39 (bundled archive engine and built-in converter)
+        run: python3 scripts/regression_v39.py
+
+      - name: Regression v40 (bundled Eruditio / ebook-rs legacy format engines)
+        run: python3 scripts/regression_v40.py
+
+      - name: "Regression v41 (LAN inbox: mobile upload, queue, process/import/extract/to_epub)"
+        run: python3 scripts/regression_v41_inbox.py
+
+      - name: "Regression v42 (text library overview: metadata, extraction status, preview/search)"
+        run: python3 scripts/regression_v42_overview.py
+
+      - name: "Regression v43 (logical whole / virtual collections: grouping, order, continuous reading)"
+        run: python3 scripts/regression_v43_virtual.py
+
+      - name: "Regression v44 (physical merge EPUB/TXT: preview, save, undo; comic merge disabled)"
+        run: python3 scripts/regression_v44_merge.py
+
+      - name: "Regression v45 (phone remote second screen: read-only state, command whitelist, default off)"
+        run: python3 scripts/regression_v45_remote.py
+
+      - name: Regression v46 (lab switches default off + offline ISBN local dedupe)
+        run: python3 scripts/regression_v46_lab_isbn.py
+
+      - name: Regression v47 (USB / folder drop inbox watch, default off, no overwrite)
+        run: python3 scripts/regression_v47_inbox_folder.py
+
+      - name: Regression v48 (library maintenance: health check, tasks, import config, undo)
+        run: python3 scripts/regression_v48_maint.py
+
+      - name: Regression v51 (format extensions: MHT, WebArchive, JAR/JAD, WPS, iBooks, FB2.ZIP, JP/KR encoding, single-book archive)
+        run: python3 scripts/regression_v51_formats.py
+
+      - name: Regression v49 (data safety: version families, unified undo center, backup validation/rollback)
+        run: python3 scripts/regression_v49_safety.py
+
+      - name: Regression v50 (reading queue, notes export by book/series/tag, LAN multi-device state and access log)
+        run: python3 scripts/regression_v50_read_export.py
+
+      - name: Regression v52 (purify: block words, mojibake preview, invisible chars, candidates, purified EPUB export rollback)
+        run: python3 scripts/regression_v52_purify.py
+
+      - name: Regression v53 (local vaccine: cards, .xlv packs, seed pack, watch folder preview, layering)
+        run: python3 scripts/regression_v53_vaccine.py
+
+      - name: Regression v54 (purify quality: false-positive corpus, short-word confirmation, remove-line density, history/rollback/hitlog)
+        run: python3 scripts/regression_v54_purify_quality.py
+
+      - name: Regression v55 (local StarDict dictionary: index, lookup, click-to-close, race guard, multi-word fallback)
+        run: python3 scripts/regression_v55_local_dict.py
+
+      - name: Regression v56 (privacy veil / auto-veil / wheel / return stack / safe cover / incognito / immersive / help data)
+        run: python3 scripts/regression_v56_enhance.py
+
+      - name: Regression v57 (tutorial / reconciliation / storage ledger / reviews / TXT clinic / author bucket & alias / portable pack)
+        run: python3 scripts/regression_v57_iteration.py

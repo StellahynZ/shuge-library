@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: 🔐 安全漏洞（私下报告）
+    url: https://github.com/StellahynZ
+    about: 请通过仓库 Security 页 → Report a vulnerability 私下报告；不要在公开 Issue 贴出可利用细节。若入口不可用，请开一个不含细节的 Issue 请求私下联系。
+  - name: 📖 使用说明书 / README
+    url: https://github.com/StellahynZ
+    about: 提问前先看仓库内 README.md、使用说明书.md 与 docs/护读增强说明.md，很多问题已有答案。

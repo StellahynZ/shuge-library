@@ -1,0 +1,106 @@
+/* ============================================================
+   星流书阁 · 界面动效层（v2.5.20270101.29）
+   四套方案全部落地：
+   A 月夜流光 / B 纸页呼吸 / C 墨滴反馈 / D 极简零打扰
+   统一约束：只动 transform/opacity/color；120–260ms；无无限闲置动画；
+   不缩放正文字号；支持 prefers-reduced-motion 与“减少动效”设置。
+   ============================================================ */
+:root{
+  --motion-fast:120ms;
+  --motion-mid:180ms;
+  --motion-slow:260ms;
+  --motion-ease:cubic-bezier(.22,1,.36,1);
+}
+
+@keyframes mMoonFade{from{opacity:0}to{opacity:1}}
+@keyframes mMoonLift{from{opacity:0;transform:translateY(4px)}to{opacity:1;transform:none}}
+@keyframes mSheenSweep{
+  0%{transform:translateX(-160%) skewX(-18deg);opacity:0}
+  15%{opacity:1}
+  100%{transform:translateX(360%) skewX(-18deg);opacity:0}
+}
+@keyframes mChapterIn{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
+@keyframes mItemIn{from{opacity:0;transform:translateY(5px)}to{opacity:1;transform:none}}
+@keyframes mInkRipple{from{transform:scale(0);opacity:.2}to{transform:scale(1);opacity:0}}
+
+/* ---------- A 月夜流光 ---------- */
+.card{animation-fill-mode:backwards;transition:transform var(--motion-mid) var(--motion-ease)}
+.card:hover{transform:translateY(-2px)}
+.card:hover .cover{
+  transform:translateY(-3px);
+  box-shadow:0 16px 32px rgba(3,2,10,.5),0 0 0 1px rgba(199,181,255,.24),0 0 26px rgba(199,181,255,.12);
+}
+[data-theme="light"] .card:hover .cover{
+  box-shadow:0 16px 28px rgba(33,29,43,.18),0 0 0 1px rgba(108,86,179,.20),0 0 22px rgba(108,86,179,.10);
+}
+.cover{transition:transform var(--motion-mid) var(--motion-ease),box-shadow var(--motion-mid) var(--motion-ease)}
+
+/* 继续阅读卡：hover 单次扫光（约 650ms，不循环） */
+.continue-card{position:relative;overflow:hidden;isolation:isolate}
+.continue-card::after{
+  content:"";position:absolute;top:-30%;bottom:-30%;left:0;width:46%;pointer-events:none;z-index:2;
+  background:linear-gradient(100deg,transparent,rgba(255,255,255,.11),transparent);
+  transform:translateX(-160%) skewX(-18deg);opacity:0;
+}
+[data-theme="light"] .continue-card::after{background:linear-gradient(100deg,transparent,rgba(108,86,179,.10),transparent)}
+.continue-card:hover::after{animation:mSheenSweep .65s var(--motion-ease) 1}
+
+/* 弹窗：背景淡入 140ms + 卡片轻抬 4px */
+#modal.on{animation:mMoonFade .14s var(--motion-ease)}
+#modal.on .mcard,#modal.on .v2-card{animation:mMoonLift .2s var(--motion-ease) backwards}
+.xl-mask.on{animation:mMoonFade .14s var(--motion-ease)}
+.xl-mask.on .xl-modal{animation:mMoonLift .2s var(--motion-ease) backwards}
+
+/* 侧栏 / 目录面板：160ms 滑入 */
+#r-panel{transition:transform .16s var(--motion-ease),box-shadow .16s var(--motion-ease)}
+#side{transition:transform .18s var(--motion-ease)}
+
+/* 命令面板：沿用 cmdkIn，换成统一缓动 */
+.cmdk-box{animation:cmdkIn .18s var(--motion-ease) backwards}
+
+/* ---------- B 纸页呼吸 ---------- */
+#r-content.motion-chapter-in{animation:mChapterIn var(--motion-mid) var(--motion-ease) backwards}
+
+/* 阅读设置面板：180ms 轻展开 */
+#r-set.open{animation:mMoonLift .18s var(--motion-ease) backwards}
+
+/* 书签 / 批注列表：20ms/项错峰淡入（最多前 8 项） */
+#r-panel .bm-item,#r-panel .ann-item{animation:mItemIn var(--motion-mid) var(--motion-ease) backwards}
+#r-panel .bm-item:nth-child(2),#r-panel .ann-item:nth-child(2){animation-delay:20ms}
+#r-panel .bm-item:nth-child(3),#r-panel .ann-item:nth-child(3){animation-delay:40ms}
+#r-panel .bm-item:nth-child(4),#r-panel .ann-item:nth-child(4){animation-delay:60ms}
+#r-panel .bm-item:nth-child(5),#r-panel .ann-item:nth-child(5){animation-delay:80ms}
+#r-panel .bm-item:nth-child(6),#r-panel .ann-item:nth-child(6){animation-delay:100ms}
+#r-panel .bm-item:nth-child(7),#r-panel .ann-item:nth-child(7){animation-delay:120ms}
+#r-panel .bm-item:nth-child(8),#r-panel .ann-item:nth-child(8){animation-delay:140ms}
+#r-panel .bm-item:nth-child(n+9),#r-panel .ann-item:nth-child(n+9){animation-delay:160ms}
+
+/* ---------- C 墨滴反馈 ---------- */
+.btn.gold,.btn.primary,.xl-btn.primary,.setup-btn.primary{position:relative;overflow:hidden;isolation:isolate}
+.m-ripple{
+  position:absolute;z-index:-1;border-radius:50%;background:currentColor;pointer-events:none;
+  transform:scale(0);opacity:.2;animation:mInkRipple .48s var(--motion-ease) forwards;
+}
+button.btn:active,button.xl-btn:active,button.setup-btn:active,button.top-btn:active,button.chip:active{
+  transform:scale(.98);transition-duration:90ms;
+}
+/* 右键菜单：6px 展开淡入 140ms */
+.ctx-menu{animation:ctxIn .14s var(--motion-ease) backwards}
+/* Toast：底部上移 10px 淡入 180ms */
+#toast{transform:translate(-50%,10px);transition:opacity var(--motion-mid) var(--motion-ease),transform var(--motion-mid) var(--motion-ease)}
+
+/* ---------- D 极简零打扰 ---------- */
+body.reduce-motion *,
+body.reduce-motion *::before,
+body.reduce-motion *::after{
+  animation:none !important;
+  transition:none !important;
+  scroll-behavior:auto !important;
+}
+@media (prefers-reduced-motion: reduce){
+  *,*::before,*::after{
+    animation:none !important;
+    transition:none !important;
+    scroll-behavior:auto !important;
+  }
+}

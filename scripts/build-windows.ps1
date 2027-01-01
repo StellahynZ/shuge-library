@@ -49,6 +49,20 @@ if (-not $Version) {
     $Version = $line.Matches[0].Groups[1].Value
 }
 
+# 版本一致性门禁：server VERSION / index.html ?v= / sw.js 缓存名 / 桌面壳程序集版本必须同一版本
+$verBody = $Version.TrimStart("V")
+$verParts = $verBody -split "\."
+if ($verParts.Count -lt 4) { throw "VERSION 格式不符：$Version（应为 V大版本.小版本.年月日.小小版本）" }
+$verPatch = $verParts[-1]
+$idxText = Get-Content -LiteralPath (Join-Path $RepoRoot "web\index.html") -Raw -Encoding UTF8
+if ($idxText -notmatch [regex]::Escape("?v=$verBody")) { throw "版本一致性失败：web/index.html 没有引用 ?v=$verBody" }
+$swText = Get-Content -LiteralPath (Join-Path $RepoRoot "web\sw.js") -Raw -Encoding UTF8
+if ($swText -notmatch ("shuge-v" + [regex]::Escape($verPatch) + "-")) { throw "版本一致性失败：web/sw.js 缓存名未包含 shuge-v$verPatch-" }
+$shellText = Get-Content -LiteralPath (Join-Path $RepoRoot "desktop\ShugeShell.cs") -Raw -Encoding UTF8
+if ($shellText -notmatch [regex]::Escape('AssemblyVersion("2.5.0.' + $verPatch + '")')) { throw "版本一致性失败：desktop/ShugeShell.cs 的 AssemblyVersion 不是 2.5.0.$verPatch" }
+if ($shellText -notmatch [regex]::Escape('AssemblyInformationalVersion("' + $Version + '")')) { throw "版本一致性失败：desktop/ShugeShell.cs 的 AssemblyInformationalVersion 不是 $Version" }
+Write-Host ("      版本一致性检查通过：$Version（patch=$verPatch）")
+
 $OutputDirectory = Resolve-RepoPath $OutputDirectory
 $AppDir = Join-Path $OutputDirectory "星流书阁"
 if (Test-Path -LiteralPath $AppDir) { Remove-Item -LiteralPath $AppDir -Recurse -Force }
@@ -116,20 +130,51 @@ $rootFiles = @(
     "THIRD_PARTY_NOTICES.md",
     "CONTRIBUTING.md",
     "SECURITY.md",
+    "CLA.md",
+    "TRADEMARK.md",
+    "CODE_OF_CONDUCT.md",
+    "GOVERNANCE.md",
+    "LICENSING.md",
+    "ROADMAP.md",
     "规则包示例.json",
     "config.example.json",
     "Dockerfile",
     "docker-compose.yml"
 )
+# 自动纳入所有 shuge_*.py 模块，避免新增模块（archive/engines/扩展）在 Windows 包中漏带。
+$rootFiles += (Get-ChildItem -LiteralPath $RepoRoot -Filter "shuge_*.py" -File | ForEach-Object { $_.Name })
+$rootFiles = $rootFiles | Select-Object -Unique
 foreach ($rel in $rootFiles) {
     $src = Join-Path $RepoRoot $rel
     if (-not (Test-Path -LiteralPath $src)) { throw "缺少文件：$rel" }
     Copy-Item -LiteralPath $src -Destination (Join-Path $AppDir $rel)
 }
-foreach ($dir in @("web", "desktop", "deploy", "docs")) {
+foreach ($dir in @("web", "desktop", "deploy", "docs", "vendor", "seed")) {
     $src = Join-Path $RepoRoot $dir
     if (-not (Test-Path -LiteralPath $src)) { throw "缺少目录：$dir" }
     Copy-Item -LiteralPath $src -Destination (Join-Path $AppDir $dir) -Recurse
+}
+# 内部交接文档不进公开发布包（开发仓库保留）
+$handoverDoc = Join-Path $AppDir "docs\星流书阁交接文档.md"
+if (Test-Path -LiteralPath $handoverDoc) { Remove-Item -LiteralPath $handoverDoc -Force }
+# 发布包必须带齐治理/许可文件与离线说明书数据
+foreach ($must in @("LICENSE", "CLA.md", "TRADEMARK.md", "GOVERNANCE.md", "LICENSING.md", "ROADMAP.md", "web\help-data.js")) {
+    if (-not (Test-Path -LiteralPath (Join-Path $AppDir $must))) { throw "发布包缺少必要文件：$must" }
+}
+if (Test-Path -LiteralPath (Join-Path $AppDir "docs\星流书阁交接文档.md")) { throw "内部交接文档不应进入发布包" }
+$requiredVendor = @(
+    "vendor\7zip\win64\7z.exe",
+    "vendor\7zip\win64\7z.dll",
+    "vendor\7zip\win32\7z.exe",
+    "vendor\7zip\win32\7z.dll",
+    "vendor\eruditio\win64\eruditio-convert.exe",
+    "vendor\eruditio\LICENSE",
+    "vendor\ebook-rs\win64\ebook-rs.exe",
+    "vendor\ebook-rs\LICENSE"
+)
+foreach ($rel in $requiredVendor) {
+    $vp = Join-Path $AppDir $rel
+    if (-not (Test-Path -LiteralPath $vp)) { throw "缺少随包解压引擎文件：$rel" }
 }
 if (Test-Path -LiteralPath (Join-Path $AppDir "__pycache__")) {
     Remove-Item -LiteralPath (Join-Path $AppDir "__pycache__") -Recurse -Force

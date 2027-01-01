@@ -100,7 +100,7 @@ for f in py_files:
 chk("XML 解析统一走 shuge_safety（禁 DOCTYPE/ENTITY，防 XXE）", not raw_xml, raw_xml[:6])
 
 # 前端
-fe = ["web/app.js", "web/index.html", "web/i18n.js"]
+fe = ["web/app.js", "web/index.html", "web/i18n.js", "web/shelf3d.js"]
 bad_fe = []
 for f in fe:
     if not os.path.exists(f): continue

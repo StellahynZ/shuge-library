@@ -1,6 +1,6 @@
 /* 星流书阁 Service Worker：只缓存应用外壳，不缓存 API 与书库内容 */
-const CACHE = 'shuge-v25-20261230-shell-8';
-const SHELL = ['/', '/app.js', '/i18n.js', '/manifest.webmanifest', '/icons/icon-192.png', '/icons/icon-512.png'];
+const CACHE = 'shuge-v29-20270101-shell-26';
+const SHELL = ['/', '/app.js', '/enhance.js', '/motion.css', '/motion.js', '/help-data.js', '/i18n.js', '/shelf3d.js', '/inbox.js', '/overview.js', '/merge.js', '/lab.js', '/isbn.js', '/remote.js', '/toolbox.js', '/manifest.webmanifest', '/icons/icon-192.png', '/icons/icon-512.png'];
 
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(CACHE).then(c => c.addAll(SHELL)).then(() => self.skipWaiting()).catch(() => {}));
@@ -18,7 +18,7 @@ self.addEventListener('fetch', e => {
     e.respondWith(fetch(req).catch(() => caches.match('/')));
     return;
   }
-  if (url.pathname === '/app.js' || url.pathname === '/i18n.js' || url.pathname === '/') {
+  if (['/', '/app.js', '/enhance.js', '/motion.css', '/motion.js', '/help-data.js', '/i18n.js', '/shelf3d.js', '/inbox.js', '/overview.js', '/merge.js', '/lab.js', '/isbn.js', '/remote.js', '/toolbox.js'].indexOf(url.pathname) >= 0) {
     e.respondWith(fetch(req).then(r => { const cl = r.clone(); caches.open(CACHE).then(c => c.put(req, cl)); return r; }).catch(() => caches.match(req)));
   }
 });

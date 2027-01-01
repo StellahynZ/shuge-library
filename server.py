@@ -48,10 +48,15 @@ import shuge_auth as AUTH
 import shuge_fts as FTS
 import shuge_ext as EXT
 import shuge_formats as FORMATS
+import shuge_engines as ENGINES
 import shuge_qr as QR
 import shuge_offline as OFF
 import shuge_errors as ERR
 import shuge_safety as SAFE
+import shuge_archive as ARCHIVE
+import shuge_extapi as EXTAPI
+import shuge_iteration as ITERATION
+import shuge_purify as PURIFY
 
 try:
     sys.stdout.reconfigure(encoding="utf-8", errors="replace")
@@ -60,7 +65,7 @@ except Exception:
     pass
 
 APP = "shuge"
-VERSION = "V2.5.20261230.9"
+VERSION = "V2.5.20270101.29"
 BASE = os.path.dirname(os.path.abspath(__file__))
 
 
@@ -78,6 +83,7 @@ def _cli(name, default=""):
 HOST_ARG = _cli("host", os.environ.get("SHUGE_HOST", "")).strip()
 _data_arg = _cli("data-dir", os.environ.get("SHUGE_DATA_DIR", "")).strip()
 DATA_DIR = os.path.abspath(_data_arg) if _data_arg else os.path.join(BASE, "data")
+ENGINES.set_cache_dir(os.path.join(DATA_DIR, "cache", "engines"))  # 可重建的引擎解析缓存；不进备份
 COVERS_DIR = os.path.join(DATA_DIR, "covers")
 DB_PATH = os.path.join(DATA_DIR, "library.db")
 FTS_DB_PATH = os.path.join(DATA_DIR, "fulltext.db")
@@ -92,9 +98,6 @@ EXTRACTED_DIRNAME = "_已解压"
 UPLOAD_DIRNAME = "_上传"
 QUARANTINE_DIRNAME = "_书阁回收站"
 CONVERT_DIRNAME = "_已转换"
-WINRAR_GUESS = r"C:\Program Files\WinRAR\WinRAR.exe"
-UNRAR_GUESS = r"C:\Program Files\WinRAR\UnRAR.exe"
-_7Z_GUESSES = [r"C:\Program Files\7-Zip\7z.exe", r"C:\Program Files (x86)\7-Zip\7z.exe"]
 BACKUP_DIR = os.path.join(DATA_DIR, "backups")
 FULL_BACKUP_DIR = os.path.join(BACKUP_DIR, "full")
 EPUB_BACKUP_DIR = os.path.join(BACKUP_DIR, "epub")
@@ -119,12 +122,14 @@ AI_TAG_MAX = 24
 AI_TAGS_PER_BOOK = 30
 
 # 书籍格式：EPUB/PDF + 所有文本文档类（txt/md/fb2/html/docx/odt/rtf/umd/mobi/azw3/…）+ 漫画（cbz/cbr/cb7/cbt）
-BOOK_EXTS = {"epub", "pdf"} | set(FORMATS.TEXT_EXTS) | set(FORMATS.COMIC_EXTS)
+# 第5波：EPUB 容器变体（ibooks/oebzip）、复合扩展名 .fb2.zip 一并纳入书籍格式。
+BOOK_EXTS = ({"epub", "pdf"} | set(FORMATS.TEXT_EXTS) | set(FORMATS.COMIC_EXTS)
+             | set(FORMATS.EPUB_CONTAINER_EXTS) | set(FORMATS.COMPOSITE_BOOK_EXTS.values()))
 # 压缩包（含 tar/gz/bz2/xz 等标准库可直接解的类型）
 ARCHIVE_EXTS = {"zip", "rar", "7z", "tar", "tgz", "tbz", "tbz2", "txz", "gz", "bz2", "xz"}
-TEXT_READ_EXTS = {"txt"} | set(FORMATS.TEXT_EXTS)
+TEXT_READ_EXTS = {"txt"} | set(FORMATS.NATIVE_TEXT_EXTS) | set(FORMATS.COMPOSITE_BOOK_EXTS.values())
 COMIC_EXTS = set(FORMATS.COMIC_EXTS)
-FTS_EXTS = ("epub",) + tuple(sorted(FORMATS.TEXT_EXTS))
+FTS_EXTS = ("epub",) + tuple(sorted(FORMATS.NATIVE_TEXT_EXTS))
 # 目录名黑名单：扫描 / 列表时忽略（回收站 / 内部目录由专门逻辑处理）
 HIDDEN_LIB_DIRS = {EXTRACTED_DIRNAME, QUARANTINE_DIRNAME, UPLOAD_DIRNAME, CONVERT_DIRNAME, "_已合并", "_已拆分"}
 
@@ -154,6 +159,8 @@ _COVER_MAGIC = ((b"\xff\xd8\xff", "jpg"), (b"\x89PNG\r\n\x1a\n", "png"),
 
 
 CSRF_LOCAL = secrets.token_urlsafe(24)
+# 桌面壳老板键隐藏状态（仅本机 POST 设置，/api/health 只读回传，页面据此暂停/恢复朗读）
+BOSS_STATE = {"hidden": False, "ts": 0.0}
 FIRST_RUN_LOCK = threading.Lock()
 START_TIME = time.time()
 # 局域网扫码接入：一次性短时 token（仅内存；重启即失效），5 分钟有效期
@@ -168,6 +175,8 @@ AUTH.CORE = _SELF_MOD
 FTS.CORE = _SELF_MOD
 EXT.CORE = _SELF_MOD
 OFF.CORE = _SELF_MOD
+EXTAPI.CORE = _SELF_MOD
+ITERATION.core_init(_SELF_MOD)
 
 
 def _safe_int(v, default=0, lo=None, hi=None):
@@ -411,7 +420,7 @@ PREFS_SCHEMA = {
         "perBookOverride": ("bool", False),
     },
     "shelf": {
-        "layout": ("enum", ["grid", "list"], "grid"),
+        "layout": ("enum", ["grid", "list", "shelf3d"], "grid"),
         "cardSize": ("float", 0.8, 1.4, 1.0),
         "density": ("enum", ["compact", "normal", "loose"], "normal"),
         "pageSize": ("enum", [60, 100, 200], 100),
@@ -717,39 +726,9 @@ for _d in (COVERS_DIR, LOGS_DIR, BACKUP_DIR, EPUB_BACKUP_DIR, TXT_BACKUP_DIR, FU
         pass
 
 
-# 工具探测
-def _find_tool(name):
-    p = shutil.which(name)
-    if p:
-        return p
-    if name.lower() == "winrar":
-        guess = WINRAR_GUESS
-    elif name.lower() == "unrar":
-        guess = UNRAR_GUESS
-    elif name.lower() == "7z":
-        for g in _7Z_GUESSES:
-            if os.path.exists(g):
-                return g
-        return ""
-    else:
-        guess = ""
-    return guess if guess and os.path.exists(guess) else ""
-
-
-TOOLS = {"winrar": _find_tool("winrar"), "unrar": _find_tool("unrar"), "7z": _find_tool("7z"), "calibre": _find_tool("ebook-convert")}
-if not TOOLS["calibre"]:
-    for cand in (r"C:\Program Files\Calibre2\ebook-convert.exe", r"C:\Program Files (x86)\Calibre2\ebook-convert.exe"):
-        if os.path.exists(cand):
-            TOOLS["calibre"] = cand
-            break
-if not TOOLS["winrar"]:
-    for cand in (r"C:\Program Files (x86)\WinRAR\WinRAR.exe",):
-        if os.path.exists(cand):
-            TOOLS["winrar"] = cand
-if not TOOLS["unrar"]:
-    for cand in (r"C:\Program Files (x86)\WinRAR\UnRAR.exe",):
-        if os.path.exists(cand):
-            TOOLS["unrar"] = cand
+# 压缩/解压引擎：随绿色包分发 7-Zip，不依赖本机预装任何解压软件
+TOOLS = {"archive": bool(ARCHIVE.available()), "7z": bool(ARCHIVE.available()),
+         "bundled": bool(ARCHIVE.engine_info().get("bundled"))}
 
 
 # --------------------------------------------------------------------------
@@ -1066,7 +1045,7 @@ def _db_execute_retry(conn, sql, params=(), retries=4):
     raise last
 
 
-SCHEMA_VERSION = 6
+SCHEMA_VERSION = 7
 
 
 def init_db():
@@ -1250,6 +1229,22 @@ def init_db():
                 json TEXT DEFAULT '{}',
                 updated REAL DEFAULT 0
             );
+            CREATE TABLE IF NOT EXISTS book_review (
+                user_id INTEGER NOT NULL,
+                book_id TEXT NOT NULL,
+                rating INTEGER DEFAULT 0,
+                note TEXT DEFAULT '',
+                updated REAL DEFAULT 0,
+                PRIMARY KEY (user_id, book_id)
+            );
+            CREATE TABLE IF NOT EXISTS author_alias (
+                alias_norm TEXT PRIMARY KEY,
+                alias TEXT DEFAULT '',
+                main_norm TEXT DEFAULT '',
+                main TEXT DEFAULT '',
+                created REAL DEFAULT 0
+            );
+            CREATE INDEX IF NOT EXISTS idx_review_book ON book_review(book_id);
             CREATE INDEX IF NOT EXISTS idx_state_user ON user_book_state(user_id);
             CREATE INDEX IF NOT EXISTS idx_annot_book ON annotations(user_id, book_id);
             CREATE INDEX IF NOT EXISTS idx_reading_ts ON reading_log(user_id, ts);
@@ -1304,9 +1299,13 @@ def init_db():
             if ver < 6:
                 # v2.5.3：本书独立排版 book_layouts、本书编码 book_encoding（IF NOT EXISTS 已建表）
                 pass
+            if ver < 7:
+                # v2.5.20270101.29：读后记/评分 book_review、作者别名 author_alias（IF NOT EXISTS 已建表）
+                pass
             conn.execute("PRAGMA user_version=%d" % SCHEMA_VERSION)
             log("database migrated to schema v%d" % SCHEMA_VERSION)
         AUTH.ensure_default_user(conn)
+        ITERATION.ensure_tables(conn)
         EXT.ensure_kosync_tables(conn)
         # v2.5.3：旧全局 prefs 文件迁移为 uid=1 的账号默认，保证旧设置不丢
         try:
@@ -2283,16 +2282,13 @@ def decode_text(b):
             return b.decode("utf-16"), "utf-16"
         except Exception:
             pass
-    for enc in ("utf-8", "gb18030", "big5"):
-        try:
-            return b.decode(enc), enc
-        except UnicodeDecodeError:
-            continue
-    return b.decode("utf-8", "replace"), "utf-8?"
+    # 第5波：复用 formats 的评分嗅探（含 Shift_JIS/EUC-JP/EUC-KR/CP932/CP949）
+    return FORMATS.decode_bytes(b)
 
 
 # ---------- TXT 编码白名单 ----------
-TXT_ENCODINGS = ("auto", "utf-8", "gb18030", "big5", "utf-16")
+TXT_ENCODINGS = ("auto", "utf-8", "gb18030", "big5", "utf-16",
+                 "shift_jis", "cp932", "euc_jp", "euc_kr", "cp949")
 
 
 def normalize_encoding(enc):
@@ -2300,7 +2296,9 @@ def normalize_encoding(enc):
     e = str(enc or "auto").strip().lower().replace("-", "")
     alias = {"auto": "auto", "utf8": "utf-8", "gb18030": "gb18030", "gbk": "gb18030",
              "gb2312": "gb18030", "cp936": "gb18030", "big5": "big5", "utf16": "utf-16",
-             "utf16le": "utf-16", "utf16be": "utf-16"}
+             "utf16le": "utf-16", "utf16be": "utf-16",
+             "shiftjis": "shift_jis", "sjis": "shift_jis", "cp932": "cp932",
+             "eucjp": "euc_jp", "eucjp": "euc_jp", "euckr": "euc_kr", "cp949": "cp949"}
     out = alias.get(e)
     if out is None:
         raise ValueError("不支持的文本编码：%s" % enc)
@@ -2505,7 +2503,7 @@ def book_text_get(bid, path, pattern=None, ext=None, enc="auto"):
 
 def txt_get(bid, path, pattern=None, enc="auto"):
     """兼容旧调用：TXT 走原逻辑，其余文本文档类格式自动走统一解析。"""
-    return book_text_get(bid, path, pattern=pattern, ext=file_ext(path), enc=enc)
+    return book_text_get(bid, path, pattern=pattern, ext=book_ext(path), enc=enc)
 
 
 # --------------------------------------------------------------------------
@@ -2526,8 +2524,18 @@ def file_ext(name):
     return os.path.splitext(name)[1].lower().lstrip(".")
 
 
+def book_ext(name):
+    """识别书籍扩展名：先匹配复合扩展名（.fb2.zip），再取最后一段扩展名。"""
+    comp = FORMATS.composite_book_ext(name)
+    if comp:
+        return comp
+    return file_ext(name)
+
+
 def archive_ext(name):
     """识别归档类型，兼容 .tar.gz/.tar.bz2/.tar.xz 等复合扩展名；不是归档返回空串。"""
+    if FORMATS.composite_book_ext(name):
+        return ""  # .fb2.zip 等复合书籍包不当普通归档
     low = str(name or "").lower()
     if low.endswith((".tar.gz", ".tar.bz2", ".tar.xz")):
         return low[low.rfind(".tar") + 1:]
@@ -2549,7 +2557,7 @@ def is_archive_name(name):
 
 def expected_kind(name):
     """文件在当前版本下应归入的类别（用于升级后自动把新支持格式重新归类）。"""
-    ext = file_ext(name)
+    ext = book_ext(name)
     if ext in BOOK_EXTS:
         return "book"
     if is_archive_name(name):
@@ -2557,6 +2565,33 @@ def expected_kind(name):
     if ext == "apk":
         return "apk"
     return "other"
+
+
+def magic_check(ext, first, path=""):
+    """新增格式魔数/结构校验；通过返回 None，否则返回中文拒绝原因。"""
+    ext = (ext or "").lower()
+    if ext in ("epub", "zip", "docx", "docm", "odt", "cbz", "ibooks", "oebzip", "jar", "fb2.zip"):
+        if not first.startswith(b"PK"):
+            return "不是有效的 %s 文件（缺少 ZIP 包文件头）" % ext.upper()
+    elif ext == "wps":
+        if not (first.startswith(b"PK") or first[:8] == b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1"):
+            return "不是有效的 WPS 文件（缺少 ZIP/OLE 文件头）"
+    elif ext == "webarchive":
+        head = first[:200]
+        if not (head.startswith(b"bplist") or b"<plist" in head):
+            return "不是有效的 WebArchive 文件（缺少 plist 头）"
+    elif ext in ("mht", "mhtml"):
+        head = first[:300].decode("latin-1", "ignore")
+        if not ("MIME" in head or "Content-" in head or "From:" in head):
+            return "不是有效的 MHT/MHTML 网页存档"
+    elif ext == "jad":
+        head = first[:300].decode("latin-1", "ignore")
+        if ":" not in head:
+            return "不是有效的 JAD 描述清单（缺少 KEY: VALUE）"
+    elif ext == "cba":
+        if not first.startswith(b"**ACE**"):
+            return "不是有效的 CBA 漫画包（缺少 ACE 文件头）"
+    return None
 
 
 def strip_archive_suffix(name):
@@ -2588,62 +2623,36 @@ def _img_mime(name):
             "tif": "image/tiff", "tiff": "image/tiff"}.get(e, "image/jpeg")
 
 
-def _cbr_list(path):
-    """列出 CBR 漫画内图片，自动尝试常见密码；返回 (names, pwd, err)。"""
-    if not TOOLS["unrar"]:
-        return [], "", "未找到 UnRAR（安装 WinRAR 即自带 UnRAR），无法读取 CBR 漫画"
-    pwds = [""] + password_candidates(path)
-    seen = []
-    for pw in pwds:
-        if pw and pw in seen:
-            continue
-        if pw:
-            seen.append(pw)
-        arg = "-p-" if not pw else "-p" + pw
-        try:
-            r = subprocess.run([TOOLS["unrar"], "lb", arg, path], capture_output=True, timeout=30)
-        except Exception as e:
-            return [], "", str(e)
-        if r.returncode != 0:
-            continue
-        names = []
-        raw = r.stdout
-        for enc in ("utf-8", "gbk", "cp936", "latin-1"):
-            try:
-                names = raw.decode(enc).splitlines()
-                break
-            except Exception:
-                continue
-        names = [n.strip() for n in names if n.strip() and not n.strip().endswith("/")]
-        imgs = sorted([n for n in names if file_ext(n) in _IMG_EXTS], key=_natural_key)
-        if imgs:
-            return imgs, pw, ""
-        # 能列出但没图片（路径编码或目录问题）
-        return [], pw, "压缩包内没有图片（%s 不是漫画 CBR）" % os.path.basename(path)[:40]
-    return [], "", "无法列出 CBR 内容：压缩包可能损坏或密码不在密码字典里"
-
-
-def _cb7_extract_to_cache(path):
-    """CB7 需 7-Zip；解压到 data/comic_cache/<key>/ 后按图片页读取。返回 (cache_dir, err)。"""
-    if not TOOLS["7z"]:
-        return "", "CB7 漫画需要先安装 7-Zip（免费软件）；或把它转成 CBZ/CBR 再放入书库"
+def _comic_archive_to_cache(path, ext):
+    """CBR / CB7 用随包 7-Zip 解压到 data/comic_cache/<key>/ 后按图片页读取。返回 (cache_dir, err)。"""
+    if not TOOLS["archive"]:
+        return "", "内置解压引擎缺失，请重新下载完整绿色包"
     try:
         st = os.stat(path)
-        key = hashlib.md5(("%s|%s|%s" % (os.path.abspath(path), st.st_mtime, st.st_size)).encode("utf-8", "ignore")).hexdigest()[:16]
+        key = hashlib.md5(("%s|%s|%s|%s" % (os.path.abspath(path), st.st_mtime, st.st_size, ext)).encode("utf-8", "ignore")).hexdigest()[:16]
     except OSError as e:
         return "", str(e)
     dest = os.path.join(COMIC_CACHE_DIR, key)
     if os.path.isdir(dest) and os.listdir(dest):
         return dest, ""
     os.makedirs(dest, exist_ok=True)
-    ok, msg = _try_7z(path, dest, password_candidates(path), [])
+    ok = False
+    tried = set()
+    for pw in [""] + password_candidates(path):
+        if pw in tried:
+            continue
+        tried.add(pw)
+        ok, _msg = ARCHIVE.extract(path, dest, password=pw, timeout=600)
+        if ok:
+            break
+        _clear_dir(dest)
     if not ok:
         _clear_dir(dest)
         try:
             os.rmdir(dest)
         except OSError:
             pass
-        return "", "CB7 解压失败（密码不对或文件损坏）"
+        return "", "%s 解压失败（密码不对或文件损坏）" % ext.upper()
     # 只保留最近 4 个缓存
     try:
         dirs = sorted((os.path.join(COMIC_CACHE_DIR, d) for d in os.listdir(COMIC_CACHE_DIR)
@@ -2679,13 +2688,14 @@ def _comic_list(path, ext=None):
                 pages = sorted([m.name for m in tf.getmembers() if m.isfile() and file_ext(m.name) in _IMG_EXTS], key=_natural_key)
         except Exception as e:
             raise RuntimeError("CBT 漫画打不开：%s" % str(e)[:80])
-    elif ext == "cbr":
-        pages, pwd, err = _cbr_list(path)
-        if err and not pages:
-            raise RuntimeError(err)
-        info["pwd"] = pwd
-    elif ext == "cb7":
-        dest, err = _cb7_extract_to_cache(path)
+    elif ext in ("cbr", "cb7", "cba"):
+        if ext == "cba":
+            # ACE 能否解压取决于随包 7-Zip 是否附带 ACE 解码插件；先列条目探测，
+            # 不支持时给出明确中文原因，不引入任何外部程序。
+            _entries, ace_err = ARCHIVE.list_entries(path, "")
+            if ace_err:
+                raise RuntimeError("ACE 压缩包：随包 7-Zip 引擎未附带 ACE 解码插件，暂不支持 .cba（未引入外部程序）")
+        dest, err = _comic_archive_to_cache(path, ext)
         if err:
             raise RuntimeError(err)
         pages = []
@@ -2722,16 +2732,7 @@ def _comic_page(path, ext, idx):
             if f is None:
                 raise RuntimeError("页面不存在")
             data = f.read()
-    elif ext == "cbr":
-        if not TOOLS["unrar"]:
-            raise RuntimeError("未找到 UnRAR")
-        pw = info.get("pwd") or ""
-        arg = "-p-" if not pw else "-p" + pw
-        r = subprocess.run([TOOLS["unrar"], "p", "-inul", arg, path, name], capture_output=True, timeout=120)
-        if r.returncode != 0 or not r.stdout:
-            raise RuntimeError("UnRAR 读取页面失败（退出码 %s）" % r.returncode)
-        data = r.stdout
-    elif ext == "cb7":
+    elif ext in ("cbr", "cb7", "cba"):
         fp = os.path.join(info["cache_dir"], *name.split("/"))
         with open(fp, "rb") as f:
             data = f.read()
@@ -2779,7 +2780,7 @@ def parse_filename_meta(stem):
 
 def parse_book_item(bid, path, relpath, size, mtime):
     name = os.path.basename(path)
-    ext = file_ext(name)
+    ext = book_ext(name)
     info = {
         "id": bid, "relpath": relpath, "name": name, "ext": ext, "size": size, "mtime": mtime,
         "kind": expected_kind(name),
@@ -2788,7 +2789,7 @@ def parse_book_item(bid, path, relpath, size, mtime):
         "description": "", "publisher": "", "language": "",
     }
     try:
-        if ext == "epub":
+        if FORMATS.is_epub_container(ext):
             try:
                 eb = EpubBook(path)
                 try:
@@ -2941,6 +2942,8 @@ def scan_library(force=False, started=False):
                     fp_map.setdefault(r["fp"], []).append(r["id"])
             pending = []
             seen = set()
+            reconnected_log = []
+            ambiguous_log = []
             for rel, p, size, mtime in files:
                 seen.add(rel)
                 ex = existing.get(rel)
@@ -3000,24 +3003,32 @@ def scan_library(force=False, started=False):
                     # 仅当原记录的书已不在当前文件集合中（被移动/改名/暂时不见）时才继承，避免两份相同内容并存时互相覆盖
                     cand_id = None
                     if r.get("fp") and fp_map.get(r["fp"]):
+                        avail = []
                         for cid in fp_map[r["fp"]]:
                             if cid != r["id"]:
-                                oldr = conn.execute("SELECT relpath FROM books WHERE id=?", (cid,)).fetchone()
+                                oldr = conn.execute("SELECT relpath, title, name FROM books WHERE id=?", (cid,)).fetchone()
                                 if oldr and oldr["relpath"] not in seen:
-                                    cand_id = cid
-                                    break
-                    if cand_id and not conn.execute("SELECT 1 FROM books WHERE relpath=?", (r["relpath"],)).fetchone():
-                        conn.execute(
-                            """UPDATE books SET relpath=?, name=?, ext=?, kind=?, size=?, mtime=?, title=?, author=?,
-                               series=?, chapters=?, wc=?, has_cover=?, meta=?, missing=0, fp=?, description=?, publisher=?,
-                               language=? WHERE id=?""",
-                            (r["relpath"], r["name"], r["ext"], r["kind"], r["size"], r["mtime"], r["title"],
-                             r["author"], r["series"], r["chapters"], r["wc"], r["has_cover"], r["meta"], r["fp"],
-                             r["description"], r["publisher"], r["language"], cand_id),
-                        )
-                        fts_changed.append(cand_id)
-                        SCAN["added"] += 1
-                        continue
+                                    avail.append((cid, oldr["relpath"], oldr["title"] or oldr["name"] or ""))
+                        if avail:
+                            cand_id, old_rel, old_title = avail[0]
+                            if len(avail) > 1:
+                                ambiguous_log.append({
+                                    "id": cand_id, "title": old_title, "old": old_rel, "new": r["relpath"],
+                                    "candidates": [{"id": a[0], "relpath": a[1], "title": a[2]} for a in avail[:5]],
+                                    "reason": "同内容指纹有多个候选，已按第一条自动重连，请核对",
+                                })
+                            conn.execute(
+                                """UPDATE books SET relpath=?, name=?, ext=?, kind=?, size=?, mtime=?, title=?, author=?,
+                                   series=?, chapters=?, wc=?, has_cover=?, meta=?, missing=0, fp=?, description=?, publisher=?,
+                                   language=? WHERE id=?""",
+                                (r["relpath"], r["name"], r["ext"], r["kind"], r["size"], r["mtime"], r["title"],
+                                 r["author"], r["series"], r["chapters"], r["wc"], r["has_cover"], r["meta"], r["fp"],
+                                 r["description"], r["publisher"], r["language"], cand_id),
+                            )
+                            reconnected_log.append({"id": cand_id, "title": r["title"], "from": old_rel, "to": r["relpath"]})
+                            fts_changed.append(cand_id)
+                            SCAN["added"] += 1
+                            continue
                     try:
                         conn.execute(
                             """INSERT INTO books (id, relpath, name, ext, kind, size, mtime, title, author, series,
@@ -3040,6 +3051,7 @@ def scan_library(force=False, started=False):
             apply_auto_tag_rules_all(1)
         except Exception:
             pass
+        ITERATION.record_scan_reconcile(reconnected_log, ambiguous_log, SCAN.get("removed") or 0)
         SCAN["phase"] = "完成"
         if CFG.get("fulltext", True):
             try:
@@ -3573,26 +3585,28 @@ def archive_list(path):
                 out["tree"] = tree
         except Exception as e:
             out["note"] = str(e)
-    elif ext == "rar":
-        if TOOLS["unrar"]:
-            try:
-                r = subprocess.run([TOOLS["unrar"], "lb", "-p-", path], capture_output=True, timeout=20)
-                names = []
-                for enc in ("utf-8", "gbk"):
-                    try:
-                        names = r.stdout.decode(enc).splitlines()
-                        break
-                    except Exception:
-                        continue
-                out["entries"] = [{"name": n, "size": 0, "dir": n.endswith("\\") or n.endswith("/")} for n in names if n.strip()]
-                out["count"] = len(out["entries"])
-                out["encrypted"] = True  # 保守判断
-                out["tree"] = [{"name": e["name"], "size": 0, "depth": 0, "nested": is_archive_name(e["name"])}
-                               for e in out["entries"][:250]]
-            except Exception as e:
-                out["note"] = str(e)
+    elif ext in ("rar", "7z"):
+        # RAR / 7Z 统一由随包 7-Zip 引擎读取（支持加密、固实、RAR5 等）
+        if not TOOLS["archive"]:
+            out["note"] = "内置解压引擎缺失，请重新下载完整绿色包"
         else:
-            out["note"] = "未找到 UnRAR，无法预览"
+            entries = []
+            err = ""
+            for pw in [""] + password_candidates(path):
+                entries, err = ARCHIVE.list_entries(path, pw)
+                if not err:
+                    break
+                entries = []
+            if err:
+                out["note"] = err
+            else:
+                out["entries"] = [{"name": e["name"], "size": e["size"], "dir": bool(e["dir"])}
+                                  for e in entries[:2000]]
+                out["count"] = len(entries)
+                out["encrypted"] = any(bool(e.get("encrypted")) for e in entries)
+                out["tree"] = [{"name": e["name"], "size": e["size"], "depth": 0,
+                                "nested": (not e["dir"]) and is_archive_name(e["name"])}
+                               for e in entries[:250] if not e["dir"]]
     elif ext in ("tar", "tar.gz", "tar.bz2", "tar.xz", "gz", "bz2", "xz"):
         # 标准库可直接读取 tar / tar.gz / tar.bz2 / tar.xz；单文件 gz/bz2/xz 显示为一条记录
         try:
@@ -3612,60 +3626,19 @@ def archive_list(path):
                 out["count"] = 1
                 out["tree"] = [{"name": name, "size": 0, "depth": 0, "nested": is_archive_name(name)}]
     else:
-        out["note"] = "7z 归档（暂不支持预览目录，可直接解压入库）"
+        out["note"] = "不支持的压缩包类型"
     return out
 
 
-def _winrar_extract(archive, dest, pwd="123"):
-    if not TOOLS["winrar"]:
-        return False, "未找到 WinRAR"
-    os.makedirs(dest, exist_ok=True)
-    # -inul 关闭一切弹窗/提示（密码错误时直接返回退出码，不会弹框卡住）
-    args = [TOOLS["winrar"], "x", "-y", "-ibck", "-inul", "-o+", "-p" + pwd, archive, dest + os.sep]
-    try:
-        r = subprocess.run(args, timeout=600)
-        if r.returncode != 0:
-            return False, "WinRAR 退出码 %s" % r.returncode
-        if not _dir_limits_ok(dest):
-            _clear_dir(dest)
-            return False, "超过解压安全上限（文件过多或过大）"
-        return True, "WinRAR 退出码 0"
-    except Exception as e:
-        return False, str(e)
-
-
-def _unrar_extract(archive, dest, pwd="123"):
-    if not TOOLS["unrar"]:
-        return False, "未找到 UnRAR"
-    os.makedirs(dest, exist_ok=True)
-    try:
-        r = subprocess.run([TOOLS["unrar"], "x", "-o+", "-y", "-inul", "-p" + pwd, archive, dest + os.sep],
-                           capture_output=True, timeout=600)
-        if r.returncode != 0:
-            return False, "UnRAR 退出码 %s" % r.returncode
-        if not _dir_limits_ok(dest):
-            _clear_dir(dest)
-            return False, "超过解压安全上限（文件过多或过大）"
-        return True, "UnRAR 退出码 0"
-    except Exception as e:
-        return False, str(e)
-
-
-def _7z_extract(archive, dest, pwd=""):
-    if not TOOLS["7z"]:
-        return False, "未找到 7-Zip"
-    os.makedirs(dest, exist_ok=True)
-    try:
-        args = [TOOLS["7z"], "x", "-y", "-bd", "-bso0", "-bsp0", "-o" + dest, ("-p" + pwd) if pwd else "-p", archive]
-        r = subprocess.run(args, capture_output=True, timeout=600)
-        if r.returncode != 0:
-            return False, "7-Zip 退出码 %s" % r.returncode
-        if not _dir_limits_ok(dest):
-            _clear_dir(dest)
-            return False, "超过解压安全上限（文件过多或过大）"
-        return True, "7-Zip 退出码 0"
-    except Exception as e:
-        return False, str(e)
+def _bundle_extract(archive, dest, pwd=""):
+    """调用随包 7-Zip 解压，并做解压后目录上限检查。"""
+    ok, msg = ARCHIVE.extract(archive, dest, password=pwd, timeout=600)
+    if not ok:
+        return False, msg
+    if not _dir_limits_ok(dest):
+        _clear_dir(dest)
+        return False, "超过解压安全上限（文件过多或过大）"
+    return True, msg
 
 
 def _zip_extract_py(archive, dest, pwd="123"):
@@ -3951,48 +3924,29 @@ def _rule_matches_book(rule, book):
     return False
 
 
-def convert_file_to_epub(src, outpath, ext, title, author="", pattern=None, prefer_calibre=True):
-    """将 MOBI/AZW3/TXT 等转换为标准 EPUB3。
-    优先调用用户自己安装的 Calibre（ebook-convert，不捆绑、不下载）；未安装或失败时用内置解析器尽力转换。
-    返回 (converted_by, warnings)。"""
+def convert_file_to_epub(src, outpath, ext, title, author="", pattern=None, prefer_calibre=None):
+    """将 MOBI/AZW3/TXT 等内置可解析格式转换为标准 EPUB3。
+
+    完全使用星流书阁内置解析器与 EPUB 生成器，不调用 Calibre / LibreOffice，
+    白板机离线也能完成转换。返回 (converted_by, warnings)。"""
     ext = str(ext or "").lower()
     warnings = []
-    calibre_exts = ("mobi", "azw", "azw3", "prc", "pdb", "lit", "lrf", "tcr", "snb", "pml", "doc",
-                    "docx", "odt", "rtf", "fb2", "html", "htm", "umd", "md")
-    if prefer_calibre and TOOLS.get("calibre") and ext in calibre_exts:
-        try:
-            if os.path.exists(outpath):
-                os.remove(outpath)
-            env = dict(os.environ)
-            # 隔离 Calibre 配置目录，避免读写用户全局配置/弹窗；不改变网络栈（Calibre 本地转换不需联网）
-            env.setdefault("CALIBRE_CONFIG_DIRECTORY", os.path.join(DATA_DIR, "calibre_config"))
-            proc = subprocess.run([TOOLS["calibre"], src, outpath], stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                                  timeout=300, env=env)
-            if proc.returncode == 0 and os.path.isfile(outpath) and os.path.getsize(outpath) > 500:
-                return "calibre", warnings
-        except Exception as e:
-            warnings.append("本机 Calibre 转换未成功（%s），改用内置转换" % str(e)[:80])
-        try:
-            if os.path.exists(outpath) and os.path.getsize(outpath) <= 500:
-                os.remove(outpath)
-        except OSError:
-            pass
     if ext == "txt":
         text, chapters, enc = txt_analyze(src, pattern=pattern or None)
     elif ext in TEXT_READ_EXTS:
-        res = FORMATS.extract_book_text(src, ext)
+        try:
+            res = FORMATS.extract_book_text(src, ext)
+        except FORMATS.FormatError as e:
+            raise ValueError(str(e))
         text = res.get("text") or ""
         warnings.extend(res.get("warnings") or [])
         if not text.strip():
             raise ValueError("没有提取到可转换的正文")
-        try:
-            title = title or (res.get("title") or "")
-        except Exception:
-            pass
+        title = title or (res.get("title") or "")
         if res.get("author") and not author:
             author = res.get("author") or ""
     else:
-        raise ValueError("该格式不支持直接转 EPUB（可安装本机 Calibre 后重试）")
+        raise ValueError("星流书阁内置转换器不支持 .%s 格式（无需安装外部软件；可先另存为 EPUB/TXT）" % ext.upper())
     if not str(text or "").strip():
         raise ValueError("正文为空，无法转换")
     OPS.txt_to_epub(text, outpath, title or "未命名", author or "", pattern=pattern or None)
@@ -4219,31 +4173,6 @@ def _clear_dir(dest):
                 pass
 
 
-def _try_winrar(archive, dest, pwds, log):
-    for pw in pwds:
-        ok, msg = _winrar_extract(archive, dest, pwd=pw)
-        if ok:
-            log.append("WinRAR 解压成功（密码：%s）" % pw)
-            return True
-        _clear_dir(dest)
-    return False
-
-
-def _try_unrar(archive, dest, pwds, log):
-    for pw in pwds:
-        ok, msg = _unrar_extract(archive, dest, pwd=pw)
-        if ok:
-            log.append("UnRAR 解压成功（密码：%s）" % pw)
-            return True
-        _clear_dir(dest)
-    ok, msg = _unrar_extract(archive, dest, pwd="-")
-    if ok:
-        log.append("UnRAR 解压成功（无密码）")
-        return True
-    _clear_dir(dest)
-    return False
-
-
 def _try_zip_py(archive, dest, pwds, log):
     try:
         _zip_extract_py(archive, dest, pwd="")
@@ -4261,13 +4190,17 @@ def _try_zip_py(archive, dest, pwds, log):
     return False
 
 
-def _try_7z(archive, dest, pwds, log):
-    if not TOOLS["7z"]:
+def _try_bundle(archive, dest, pwds, log):
+    if not TOOLS["archive"]:
         return False
+    seen = set()
     for pw in [""] + list(pwds):
-        ok, msg = _7z_extract(archive, dest, pwd=pw)
+        if pw in seen:
+            continue
+        seen.add(pw)
+        ok, msg = _bundle_extract(archive, dest, pwd=pw)
         if ok:
-            log.append("7-Zip 解压成功" + ("（密码：%s）" % pw if pw else "（无密码）"))
+            log.append("内置 7-Zip 解压成功" + ("（密码：%s）" % pw if pw else "（无密码）"))
             return True
         _clear_dir(dest)
     return False
@@ -4290,10 +4223,8 @@ def extract_archive_file(archive, dest, nested=True, log=None, depth=0, extra_pw
         except Exception as e:
             log.append("tar 解压失败：%s" % str(e)[:120])
             _clear_dir(dest)
-        if not ok and TOOLS["7z"]:
-            ok = _try_7z(archive, dest, pwds, log)
-        if not ok and TOOLS["winrar"]:
-            ok = _try_winrar(archive, dest, pwds, log)
+        if not ok:
+            ok = _try_bundle(archive, dest, pwds, log)
     elif ext in ("gz", "bz2", "xz"):
         # 可能是 tar.gz 之类被改了扩展名：先按 tar 尝试，再按单文件解压
         try:
@@ -4309,8 +4240,8 @@ def extract_archive_file(archive, dest, nested=True, log=None, depth=0, extra_pw
             log.append("%s 解压失败：%s" % (ext, str(e)[:120]))
             _clear_dir(dest)
             ok = False
-        if not ok and TOOLS["7z"]:
-            ok = _try_7z(archive, dest, pwds, log)
+        if not ok:
+            ok = _try_bundle(archive, dest, pwds, log)
     elif ext == "zip":
         is_enc = False
         try:
@@ -4322,32 +4253,20 @@ def extract_archive_file(archive, dest, nested=True, log=None, depth=0, extra_pw
                 is_enc = any(i.flag_bits & 0x1 for i in zz.infolist())
         except Exception:
             pass
-        if is_enc and TOOLS["winrar"]:
-            # 加密 zip 优先用 WinRAR（比 Python 纯解密快很多）
-            ok = _try_winrar(archive, dest, pwds, log)
-        if not ok:
-            ok = _try_zip_py(archive, dest, pwds, log)
-        if not ok and not is_enc and TOOLS["winrar"]:
-            ok = _try_winrar(archive, dest, pwds, log)
-        if not ok and TOOLS["7z"]:
-            ok = _try_7z(archive, dest, pwds, log)
-    elif ext == "rar":
-        if TOOLS["unrar"]:
-            ok = _try_unrar(archive, dest, pwds, log)
-        elif TOOLS["winrar"]:
-            ok = _try_winrar(archive, dest, pwds, log)
-        if not ok and TOOLS["7z"]:
-            ok = _try_7z(archive, dest, pwds, log)
-    elif ext == "7z":
-        if TOOLS["7z"]:
-            ok = _try_7z(archive, dest, pwds, log)
-        elif TOOLS["winrar"]:
-            ok = _try_winrar(archive, dest, pwds, log)
+        # 加密 ZIP（含 AES）优先用随包 7-Zip；普通 ZIP 先用标准库（快、纯 Python），失败再回退 7-Zip
+        if is_enc:
+            ok = _try_bundle(archive, dest, pwds, log)
+            if not ok:
+                ok = _try_zip_py(archive, dest, pwds, log)
         else:
-            log.append("未安装 7-Zip / WinRAR，无法解压 7z：%s" % name[:60])
+            ok = _try_zip_py(archive, dest, pwds, log)
+            if not ok:
+                ok = _try_bundle(archive, dest, pwds, log)
+    elif ext in ("rar", "7z"):
+        ok = _try_bundle(archive, dest, pwds, log)
     if not ok:
-        if not (TOOLS["winrar"] or TOOLS["unrar"] or TOOLS["7z"]):
-            log.append("解压失败：%s（未检测到 WinRAR / UnRAR / 7-Zip，RAR 与加密压缩包需要先安装其中之一）" % name[:70])
+        if not TOOLS["archive"]:
+            log.append("解压失败：%s（内置解压引擎缺失，请重新下载完整绿色包）" % name[:70])
         else:
             log.append("解压失败：%s（已试密码：%s）" % (name[:70], " / ".join(pwds[:6])))
         return []
@@ -5043,7 +4962,8 @@ class Handler(BaseHTTPRequestHandler):
         if isinstance(obj, dict) and (code >= 400 or "code" in obj and str(obj.get("code", "")).startswith("SH-")):
             try:
                 dev_msg = str(obj.get("error") or obj.get("message") or "")
-                ec = obj.get("code") if str(obj.get("code", "")).startswith("SH-") else ERR.classify(code, dev_msg, self.path)
+                orig_code = str(obj.get("code", ""))
+                ec = orig_code if orig_code.startswith("SH-") else ERR.classify(code, dev_msg, self.path)
                 ent = ERR.lookup(ec) or ERR.lookup("SH-SYSTEM-001")
                 if ent is None:
                     ent = {"code": "SH-SYSTEM-001", "message": "星流书阁遇到了一点小问题，已经记录下来", "dev": "", "http": 500, "log": True}
@@ -5053,7 +4973,7 @@ class Handler(BaseHTTPRequestHandler):
                 obj = dict(obj)
                 obj.pop("code", None)
                 # 只有调用方明确给了 code 且附带了自定义 message 才保留（仍需人话）；否则一律用目录里的用户文案
-                if dev_msg and obj.get("message") and not ERR.looks_technical(obj.get("message")) and str(obj.get("code", "")).startswith("SH-"):
+                if dev_msg and obj.get("message") and not ERR.looks_technical(obj.get("message")) and orig_code.startswith("SH-"):
                     user_msg = str(obj.get("message"))[:160]
                 obj["error"] = user_msg
                 obj["message"] = user_msg
@@ -5949,8 +5869,10 @@ class Handler(BaseHTTPRequestHandler):
                 return self._serve_web_static("manifest.webmanifest", "application/manifest+json; charset=utf-8")
             if path == "/sw.js":
                 return self._serve_web_static("sw.js", "application/javascript; charset=utf-8", cache="no-cache")
-            if path in ("/app.js", "/share.js", "/i18n.js"):
+            if path in ("/app.js", "/share.js", "/i18n.js", "/shelf3d.js", "/overview.js", "/merge.js", "/lab.js", "/isbn.js", "/toolbox.js", "/enhance.js", "/motion.js", "/help-data.js"):
                 return self._serve_web_static(path.lstrip("/"), "application/javascript; charset=utf-8", cache="no-cache")
+            if path == "/motion.css":
+                return self._serve_web_static("motion.css", "text/css; charset=utf-8", cache="no-cache")
             if path.startswith("/icons/") or path.startswith("/pdfjs/"):
                 return self._serve_web_static(path.lstrip("/"), None, cache="max-age=86400")
             if path.startswith("/share/"):
@@ -5968,7 +5890,10 @@ class Handler(BaseHTTPRequestHandler):
                     "ok": True, "app": APP, "version": VERSION, "uptime": round(time.time() - START_TIME, 1),
                     "lib_ready": lib_ready(), "scan_running": bool(SCAN.get("running")),
                     "fts_running": bool(FTS.FTS.get("running")), "share_mode": share_mode(),
+                    "boss_hidden": bool(BOSS_STATE.get("hidden")),
                 })
+            if EXTAPI.dispatch_public(self, "GET", path, qs, None):
+                return
             if path == "/api/auth/state":
                 a = dict(self._auth)
                 a.pop("csrf", None)
@@ -5985,6 +5910,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self.api_share_public(m.group(1), m.group(2), m.group(3), qs)
             if path.startswith("/api/"):
                 if not self._need_auth():
+                    return
+                if EXTAPI.dispatch(self, "GET", path, qs, None):
                     return
                 if path == "/api/books":
                     return self.api_books_list(qs)
@@ -6102,7 +6029,7 @@ class Handler(BaseHTTPRequestHandler):
                     return self.api_book_cbz_page(m.group(1), int(m.group(2)))
                 m = re.match(r"^/api/book/([0-9a-f]{6,16})/annotations$", path)
                 if m:
-                    return self.api_annotations_list(m.group(1))
+                    return self.api_annotations_list(m.group(1), qs)
                 m = re.match(r"^/api/book/([0-9a-f]{6,16})/annotations/export$", path)
                 if m:
                     return self.api_annotations_export(m.group(1), qs)
@@ -6164,6 +6091,8 @@ class Handler(BaseHTTPRequestHandler):
             return
         self._init_auth()
         try:
+            if EXTAPI.dispatch_public(self, "POST", path, qs, None):
+                return
             if path.startswith("/kosync/"):
                 body = self.read_json()
                 if self._check_body_error():
@@ -6194,6 +6123,13 @@ class Handler(BaseHTTPRequestHandler):
                 if not self._check_write_request("binary"):
                     return
                 return self.api_upload()
+            if path == "/api/iteration/portable/import":
+                if self.role == "guest":
+                    return self.send_json({"error": "访客账号只能阅读，不能修改"}, 403)
+                if not self._check_write_request("binary"):
+                    return
+                self.close_connection = True
+                return ITERATION.handle_portable_import(self)
             if not self._check_write_request("json"):
                 return
             if self.role == "guest":
@@ -6209,6 +6145,17 @@ class Handler(BaseHTTPRequestHandler):
             body = self.read_json()
             if self._check_body_error():
                 return
+            if EXTAPI.dispatch(self, "POST", path, qs, body):
+                return
+            if path == "/api/client/boss_state":
+                if not self._client_is_this_machine():
+                    return self.send_json({"error": "只有星流书阁所在的这台电脑才能设置老板键状态"}, 403)
+                hidden = body.get("hidden")
+                if not isinstance(hidden, bool):
+                    return self.send_json({"error": "请求格式不对：hidden 必须是 true 或 false"}, 400)
+                BOSS_STATE["hidden"] = hidden
+                BOSS_STATE["ts"] = time.time()
+                return self.send_json({"ok": True, "boss_hidden": BOSS_STATE["hidden"]})
             if path == "/api/pair/create":
                 if not self._need_admin(): return
                 return self.api_pair_create(body)
@@ -6454,8 +6401,8 @@ class Handler(BaseHTTPRequestHandler):
         if b.get("broken"):
             self.send_json({"error": "这个 EPUB 是残缺文件（没下载完整），无法编辑"}, 400)
             return None
-        if b["ext"] != "epub":
-            self.send_json({"error": "目前只能编辑 EPUB 文件"}, 400)
+        if not FORMATS.is_epub_container(b["ext"]):
+            self.send_json({"error": "目前只能编辑 EPUB 类文件（含 iBooks / OEB 容器）"}, 400)
             return None
         return b
 
@@ -6609,7 +6556,7 @@ class Handler(BaseHTTPRequestHandler):
             return self.send_json({"error": "这本书的文件不完整或已损坏，无法导出 TXT"}, 400)
         full = os.path.join(LIB_DIR, b["relpath"])
         try:
-            if b["ext"] == "epub":
+            if FORMATS.is_epub_container(b["ext"]):
                 text = epub_to_text(full)
             elif b["ext"] in TEXT_READ_EXTS:
                 text = txt_get(bid, full)["text"]
@@ -6706,8 +6653,10 @@ class Handler(BaseHTTPRequestHandler):
     def api_pick_folder(self):
         """弹 Windows 原生「选择文件夹」对话框，返回所选路径。
         隐藏服务进程直接 ShowDialog 不会抢前台，可能被浏览器挡在后台；这里在 PowerShell
-        里建一个屏幕外 TopMost 的小 owner 窗体先 Show()，再 $f.ShowDialog($owner)，
-        让文件夹框成为前台窗口（任务栏/Alt-Tab 可见）。同一时间只允许一个弹窗。"""
+        里建一个屏幕中央的 TopMost 小 owner 窗体先 Show()，再 $f.ShowDialog($owner)。
+        owner 必须位于可见屏幕内：FolderBrowserDialog 会相对 owner 居中，放在屏幕外
+        会把对话框也带到屏幕外（表现为点了「浏览…」后一直等待、弹窗不出现）。
+        同一时间只允许一个弹窗。"""
         global _PICK_FOLDER_BUSY
         with _PICK_FOLDER_LOCK:
             if _PICK_FOLDER_BUSY:
@@ -6716,10 +6665,11 @@ class Handler(BaseHTTPRequestHandler):
         ps = (
             "Add-Type -AssemblyName System.Windows.Forms;"
             "Add-Type -AssemblyName System.Drawing;"
+            "$wa = [System.Windows.Forms.Screen]::PrimaryScreen.WorkingArea;"
             "$owner = New-Object System.Windows.Forms.Form;"
             "$owner.ShowInTaskbar = $false;"
             "$owner.StartPosition = 'Manual';"
-            "$owner.Location = New-Object System.Drawing.Point(-3000, -3000);"
+            "$owner.Location = New-Object System.Drawing.Point([int]($wa.Left + $wa.Width / 2), [int]($wa.Top + $wa.Height / 2));"
             "$owner.Size = New-Object System.Drawing.Size(1, 1);"
             "$owner.FormBorderStyle = 'None';"
             "$owner.TopMost = $true;"
@@ -6734,7 +6684,8 @@ class Handler(BaseHTTPRequestHandler):
         )
         try:
             r = subprocess.run(["powershell", "-NoProfile", "-STA", "-Command", ps],
-                               capture_output=True, timeout=600)
+                               capture_output=True, timeout=600,
+                               creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
             out = r.stdout.decode("utf-8", "ignore").strip()
             if not out:
                 out = r.stdout.decode("gbk", "ignore").strip()
@@ -6798,7 +6749,8 @@ class Handler(BaseHTTPRequestHandler):
         a = self._auth
         base = {
             "app": APP, "version": VERSION, "setup": False, "lib_dir": "",
-            "tools": {"winrar": bool(TOOLS["winrar"]), "unrar": bool(TOOLS["unrar"]), "7z": bool(TOOLS["7z"])},
+            "tools": {"archive": bool(TOOLS["archive"]), "bundled_7zip": bool(TOOLS["bundled"]),
+                      "7z": bool(TOOLS["7z"])},
             "scan": dict(SCAN), "fts": FTS.status(),
             "auth": {"share_mode": a["share_mode"], "need_login": a["need_login"], "first_run": a["first_run"],
                      "user": a["user"], "csrf": a["csrf"], "lan_urls": a["lan_urls"],
@@ -6886,7 +6838,7 @@ class Handler(BaseHTTPRequestHandler):
             summary = ""
             note = ""
             try:
-                if ext == "epub":
+                if FORMATS.is_epub_container(ext):
                     eb = EpubBook(full)
                     try:
                         toc = [c["t"] for c in eb.chapters()][:80]
@@ -6977,11 +6929,24 @@ class Handler(BaseHTTPRequestHandler):
                 "SELECT id, chapter, pct, snippet, note, created FROM bookmarks WHERE book_id=? AND user_id=? ORDER BY created DESC",
                 (bid, self.uid))]
             ann = conn.execute("SELECT COUNT(*) AS c FROM annotations WHERE book_id=? AND user_id=?", (bid, self.uid)).fetchone()["c"]
+            rv = conn.execute("SELECT rating, note, updated FROM book_review WHERE user_id=? AND book_id=?",
+                              (self.uid, bid)).fetchone()
+            b["rating"] = int((rv["rating"] if rv else 0) or 0)
+            b["review"] = ({"rating": int(rv["rating"] or 0), "note": str(rv["note"] or ""), "updated": float(rv["updated"] or 0)}
+                           if rv else {"rating": 0, "note": "", "updated": 0})
+            try:
+                ITERATION.normalize_book_authors([b], ITERATION.alias_map(conn))
+            except Exception:
+                pass
             b["remaining_minutes"] = remaining_minutes_for(b, reading_speed_cpm(conn, self.uid))
             conn.close()
         except Exception:
             conn.close()
             raise
+        # 书名/作者显示走 target=title 净化（仅展示，不写 DB；raw 可由配置/前端另行取原文）
+        for _mf in ("title", "author", "series"):
+            if b.get(_mf):
+                b[_mf], _ = self._purify_text_safe(self.uid, bid, None, str(b[_mf]), target="title")
         return self.send_json({"book": b, "bookmarks": bms, "annotations_count": ann})
 
     def _send_cover_404(self):
@@ -7017,7 +6982,7 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send_file(fp, ct, cache="max-age=86400")
             except Exception:
                 return self._send_cover_404()
-        if not row["has_cover"] or row["ext"] != "epub":
+        if not row["has_cover"] or not FORMATS.is_epub_container(row["ext"]):
             return self._send_cover_404()
         full = os.path.join(LIB_DIR, row["relpath"])
         try:
@@ -7062,13 +7027,16 @@ class Handler(BaseHTTPRequestHandler):
             return self.send_json({"code": "SH-VALIDATION-003", "error": "不支持的文本编码（auto/utf-8/gb18030/big5/utf-16）"}, 400)
         full = os.path.join(LIB_DIR, b["relpath"])
         ext = b["ext"]
-        if ext == "epub":
+        if FORMATS.is_epub_container(ext):
             try:
                 eb = EpubBook(full)
                 try:
                     chs = eb.chapters()
                 finally:
                     eb.close()
+                for c in chs:
+                    if isinstance(c, dict) and c.get("t"):
+                        c["t"], _m = self._purify_text_safe(self.uid, bid, enc, c["t"], target="toc", qs=qs)
                 return self.send_json({"kind": "epub", "total": len(chs), "chapters": chs})
             except Exception as e:
                 log("SH-BOOK-003 toc epub failed: %s" % type(e).__name__)
@@ -7076,7 +7044,10 @@ class Handler(BaseHTTPRequestHandler):
         if ext in TEXT_READ_EXTS:
             try:
                 item = txt_get(bid, full, enc=enc)
-                chs = [{"i": i, "t": t[:60]} for i, (pos, t) in enumerate(item["chapters"])]
+                chs = []
+                for i, (pos, t) in enumerate(item["chapters"]):
+                    pt, _m = self._purify_text_safe(self.uid, bid, enc, t[:60], target="toc", qs=qs)
+                    chs.append({"i": i, "t": pt})
                 out = {"kind": "txt", "total": len(chs), "chapters": chs, "encoding": item.get("enc") or enc}
                 if item.get("warnings"):
                     out["warnings"] = item["warnings"]
@@ -7098,6 +7069,61 @@ class Handler(BaseHTTPRequestHandler):
         return self.send_json({"kind": "ext", "total": 0, "chapters": [],
                                "message": "暂不支持在星流书阁内直接阅读 .%s 格式，可用系统程序打开" % ext.upper()})
 
+    # ---------- 净化接入（第6波；异常回退原文，不空白页） ----------
+    def _purify_filter_raw(self, qs):
+        return bool(qs and (qs.get("filter", ["purified"])[0] or "purified") == "raw")
+
+    def _purify_text_safe(self, uid, bid, enc, text, target="body", qs=None):
+        meta = {"applied": False, "rules_hash": None, "warning": None, "map": [], "hits": []}
+        if text is None or self._purify_filter_raw(qs):
+            return text, meta
+        try:
+            ctx = PURIFY.build_ctx(uid, bid, enc)
+            res = PURIFY.purify_text(str(text), ctx, target=target)
+            meta.update({"applied": bool(res.get("changed")), "rules_hash": ctx.get("hash"),
+                         "map": res.get("map", []), "hits": res.get("hits", []),
+                         "warnings": res.get("warnings", [])})
+            if res.get("map"):
+                try:
+                    PURIFY.log_hits(uid, bid, target, res, source="read")
+                except Exception:
+                    pass
+            return res["text"], meta
+        except Exception as e:
+            log("purify text fallback: %s" % type(e).__name__)
+            meta["warning"] = "净化处理暂时失败，已显示原文"
+            return text, meta
+
+    def _purify_html_safe(self, uid, bid, enc, html, target="body", qs=None):
+        meta = {"applied": False, "rules_hash": None, "warning": None, "map": [], "hits": []}
+        if html is None or self._purify_filter_raw(qs):
+            return html, meta
+        try:
+            ctx = PURIFY.build_ctx(uid, bid, enc)
+            res = PURIFY.purify_html(str(html), ctx, target=target)
+            meta.update({"applied": bool(res.get("changed")), "rules_hash": ctx.get("hash"),
+                         "map": res.get("map", []), "hits": res.get("hits", []),
+                         "warnings": res.get("warnings", [])})
+            if res.get("map"):
+                try:
+                    PURIFY.log_hits(uid, bid, target, res, source="read")
+                except Exception:
+                    pass
+            return res["html"], meta
+        except Exception as e:
+            log("purify html fallback: %s" % type(e).__name__)
+            meta["warning"] = "净化处理暂时失败，已显示原文"
+            return html, meta
+
+    def _encoding_warning(self, text):
+        try:
+            diag = PURIFY.diagnose_encoding(text)
+            if diag.get("level") == "warn":
+                return diag
+        except Exception:
+            pass
+        return None
+
     def api_book_content(self, bid, idx, qs=None):
         conn = db()
         try:
@@ -7113,7 +7139,7 @@ class Handler(BaseHTTPRequestHandler):
             return self.send_json({"code": "SH-VALIDATION-003", "error": "不支持的文本编码（auto/utf-8/gb18030/big5/utf-16）"}, 400)
         full = os.path.join(LIB_DIR, b["relpath"])
         ext = b["ext"]
-        if ext == "epub":
+        if FORMATS.is_epub_container(ext):
             try:
                 eb = EpubBook(full)
                 try:
@@ -7121,7 +7147,12 @@ class Handler(BaseHTTPRequestHandler):
                     chs = None
                 finally:
                     eb.close()
-                return self.send_json({"i": idx, "html": html_out})
+                html_out, fmeta = self._purify_html_safe(self.uid, bid, enc, html_out, target="body", qs=qs)
+                resp = {"i": idx, "html": html_out, "filter": fmeta}
+                warn = self._encoding_warning(html_out)
+                if warn:
+                    resp["text_warning"] = warn
+                return self.send_json(resp)
             except Exception as e:
                 log("SH-BOOK-003 content epub failed: %s" % type(e).__name__)
                 return self.send_json({"i": idx, "error": "这本书的文件不完整或已损坏", "code": "SH-BOOK-003"}, 400)
@@ -7133,7 +7164,13 @@ class Handler(BaseHTTPRequestHandler):
                     return self.send_json({"error": "章节越界"}, 400)
                 start = chs[idx][0]
                 end = chs[idx + 1][0] if idx + 1 < len(chs) else len(item["text"])
-                return self.send_json({"i": idx, "text": item["text"][start:end], "encoding": item.get("enc") or enc})
+                raw_seg = item["text"][start:end]
+                seg, fmeta = self._purify_text_safe(self.uid, bid, enc, raw_seg, target="body", qs=qs)
+                resp = {"i": idx, "text": seg, "encoding": item.get("enc") or enc, "filter": fmeta}
+                warn = self._encoding_warning(raw_seg)
+                if warn:
+                    resp["text_warning"] = warn
+                return self.send_json(resp)
             except Exception as e:
                 log("SH-BOOK-003 content txt failed: %s" % type(e).__name__)
                 return self.send_json({"i": idx, "error": "这本书的文件不完整或已损坏", "code": "SH-BOOK-003"}, 400)
@@ -7285,7 +7322,7 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send_404("书籍不存在")
             href = (qs.get("href", [""])[0] if qs else "") or ""
             frm = (qs.get("from", ["0"])[0] if qs else "0") or "0"
-            if b["ext"] != "epub":
+            if not FORMATS.is_epub_container(b["ext"]):
                 return self.send_json({"kind": "missing"})
             full = os.path.join(LIB_DIR, b["relpath"])
             try:
@@ -7312,10 +7349,10 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send_json({
                     "book_id": bid, "title": b.get("title") or b.get("name") or "",
                     "html_bytes": OFF.estimate_bytes(b, "html"), "epub_bytes": OFF.estimate_bytes(b, "epub"),
-                    "epub_original": (b.get("ext") or "").lower() == "epub",
+                    "epub_original": FORMATS.is_epub_container(b.get("ext")),
                 })
             ext = (b.get("ext") or "").lower()
-            if ext != "epub" and ext not in TEXT_READ_EXTS:
+            if not FORMATS.is_epub_container(ext) and ext not in TEXT_READ_EXTS:
                 return self.send_json({"code": "SH-OFFLINE-001", "error": "这种格式暂时不能缓存到手机（支持 TXT、EPUB 等文字书）"}, 400)
             if b.get("broken"):
                 return self.send_json({"code": "SH-OFFLINE-004", "error": "这本书的文件不完整或已损坏，无法缓存"}, 400)
@@ -7327,7 +7364,7 @@ class Handler(BaseHTTPRequestHandler):
         except Exception as e:
             log("offline package error: %s" % str(e)[:300])
             return self.send_json({"code": "SH-OFFLINE-004", "error": "生成离线包失败"}, 500)
-        if not chapters and not (fmt == "epub" and (b.get("ext") or "").lower() == "epub"):
+        if not chapters and not (fmt == "epub" and FORMATS.is_epub_container(b.get("ext"))):
             return self.send_json({"code": "SH-OFFLINE-002", "error": "这本书没有可缓存的正文"}, 400)
         title = b.get("title") or os.path.splitext(b.get("name") or "")[0] or "未命名"
         if fmt == "html":
@@ -7336,7 +7373,7 @@ class Handler(BaseHTTPRequestHandler):
             fname = OFF.safe_download_name(title, ".html")
             headers = {"Content-Disposition": OFF.download_disposition(fname),
                        "Content-Security-Policy": OFF.PACK_CSP, "X-Content-Type-Options": "nosniff"}
-        elif (b.get("ext") or "").lower() == "epub":
+        elif FORMATS.is_epub_container(b.get("ext")):
             # 原版 EPUB：直接回源文件字节（不重写、不注入进度/令牌/IP），哈希供用户核对
             src = os.path.realpath(os.path.join(LIB_DIR, b.get("relpath") or ""))
             root = os.path.realpath(LIB_DIR)
@@ -7560,8 +7597,8 @@ class Handler(BaseHTTPRequestHandler):
             b = get_book(conn, bid, self.uid)
             if not b:
                 return self.send_404("书籍不存在")
-            if b["ext"] == "epub":
-                return self.send_json({"error": "EPUB 请用「编辑 EPUB」修改元数据（会写回文件）"}, 400)
+            if FORMATS.is_epub_container(b["ext"]):
+                return self.send_json({"error": "EPUB 类文件请用「编辑 EPUB」修改元数据（会写回文件）"}, 400)
             fields = {}
             for k in ("title", "author", "series", "description", "publisher", "language"):
                 if k in body and body[k] is not None:
@@ -7824,7 +7861,7 @@ class Handler(BaseHTTPRequestHandler):
         dest = os.path.join(LIB_DIR, EXTRACTED_DIRNAME, stem)
         info["extracted"] = os.path.isdir(dest) and bool(os.listdir(dest))
         info["dest_rel"] = dest_rel
-        info["has_tool"] = True if aext in ("zip", "tar", "tar.gz", "tar.bz2", "tar.xz", "gz", "bz2", "xz") else bool(TOOLS["winrar"] or TOOLS["unrar"] or TOOLS["7z"])
+        info["has_tool"] = True  # 所有压缩包类型都由随包 7-Zip + 标准库内置处理
         return self.send_json(info)
 
     def api_extract_start(self, bid):
@@ -7879,7 +7916,7 @@ class Handler(BaseHTTPRequestHandler):
         return out
 
     def _assemble_meta(self, conn):
-        counts = {"book": 0, "reading": 0, "fav": 0, "done": 0, "unread": 0, "arch": 0, "apk": 0, "other": 0,
+        counts = {"book": 0, "reading": 0, "fav": 0, "done": 0, "unread": 0, "broken": 0, "arch": 0, "apk": 0, "other": 0,
                   "ext": {}, "ext_status": {}, "notes": 0, "authors": 0, "series": 0, "tags_total": 0,
                   "comics": 0, "words": 0}
         rows = conn.execute(
@@ -7887,12 +7924,16 @@ class Handler(BaseHTTPRequestHandler):
             "COALESCE(s.fav,0) AS fav, COALESCE(s.pct,0) AS pct, s.tags AS tags, "
             "COALESCE(b.title,'') AS title, COALESCE(b.name,'') AS name, COALESCE(b.author,'') AS author, "
             "COALESCE(b.series,'') AS series, COALESCE(b.description,'') AS description, "
-            "COALESCE(b.has_cover,0) AS has_cover, COALESCE(b.wc,0) AS wc "
+            "COALESCE(b.has_cover,0) AS has_cover, COALESCE(b.wc,0) AS wc, COALESCE(b.meta,'{}') AS meta "
             "FROM books b LEFT JOIN user_book_state s ON s.book_id=b.id AND s.user_id=? WHERE COALESCE(b.missing,0)=0",
             (self.uid,)).fetchall()
         tm = {}
         authors, series_set = set(), set()
         book_briefs = []
+        try:
+            _amap = ITERATION.alias_map(conn)
+        except Exception:
+            _amap = {}
         for r in rows:
             k = r["kind"]
             if k == "book":
@@ -7905,13 +7946,18 @@ class Handler(BaseHTTPRequestHandler):
                 counts["ext"][ex] = counts["ext"].get(ex, 0) + 1
                 es = counts["ext_status"].setdefault(ex, {"unread": 0, "reading": 0, "done": 0})
                 es[st] += 1
+                try:
+                    if (json.loads(r["meta"] or "{}") or {}).get("broken"):
+                        counts["broken"] += 1
+                except Exception:
+                    pass
                 if ex in COMIC_EXTS:
                     counts["comics"] += 1
                 try:
                     counts["words"] += int(float(r["wc"] or 0))
                 except Exception:
                     pass
-                author = (r["author"] or "").strip()
+                author = ITERATION.resolve_author((r["author"] or "").strip(), _amap)
                 if author:
                     authors.add(author)
                 ser = (r["series"] or "").strip()
@@ -7927,7 +7973,7 @@ class Handler(BaseHTTPRequestHandler):
                     if t:
                         tm[t] = tm.get(t, 0) + 1
                 book_briefs.append({
-                    "title": r["title"] or "", "name": r["name"] or "", "author": r["author"] or "",
+                    "title": r["title"] or "", "name": r["name"] or "", "author": ITERATION.resolve_author(r["author"] or "", _amap),
                     "series": r["series"] or "", "description": r["description"] or "", "ext": ex,
                     "has_cover": bool(r["has_cover"]), "wc": r["wc"] or 0, "status": st,
                     "fav": int(r["fav"] or 0), "pct": r["pct"] or 0, "tags": tags,
@@ -8003,7 +8049,7 @@ class Handler(BaseHTTPRequestHandler):
         except Exception:
             offset = 0
         try:
-            limit = min(300, max(1, int(g("limit", "120") or 120)))
+            limit = min(5000, max(1, int(g("limit", "120") or 120)))
         except Exception:
             limit = 120
         # 列表响应缓存：仅读、按 uid + 原始查询串 + DB data_version/inode 失效；new=1 依赖当前时间不缓存
@@ -8018,6 +8064,17 @@ class Handler(BaseHTTPRequestHandler):
             rows = conn.execute(BOOK_SELECT + "WHERE COALESCE(b.missing,0)=0 AND b.kind=? ORDER BY b.added DESC",
                                 (self.uid, kind)).fetchall()
             books = [row_to_book(r) for r in rows]
+            rmap = ITERATION.reviews_map(_SELF_MOD, self.uid)
+            for _b in books:
+                _rv = rmap.get(_b["id"]) or {}
+                _b["rating"] = int(_rv.get("rating") or 0)
+            amap = ITERATION.alias_map(conn)
+            ITERATION.normalize_book_authors(books, amap)
+            _alias_by_main = {}
+            for _ar in ITERATION.alias_rows(conn):
+                if _ar.get("main_norm") and _ar.get("alias"):
+                    _alias_by_main.setdefault(_ar["main_norm"], []).append(_ar["alias"])
+            book_alias_text = {b["id"]: " ".join(_alias_by_main.get(ITERATION.author_norm(b.get("author")), [])) for b in books}
         finally:
             conn.close()
         if view == "custom":
@@ -8046,24 +8103,27 @@ class Handler(BaseHTTPRequestHandler):
         elif view == "tag":
             books = [b for b in books if tag in (b.get("tags") or [])]
         elif view == "author":
-            books = [b for b in books if (b.get("author") or "").strip() == author]
+            want_author = ITERATION.resolve_author(author, amap)
+            books = [b for b in books if (b.get("author") or "").strip() == want_author]
         elif view == "series":
             books = [b for b in books if (b.get("series") or "").strip() == series]
         # 分面计数：在当前视图范围内统计，格式 chip 受当前状态影响，状态 chip 受当前格式影响（互不污染的下钻数字）。
         facets = None
         if kind == "book":
             base_books = books
-            fmt_src = base_books if status == "all" else [b for b in base_books if (b.get("status") or "unread") == status]
+            fmt_src = base_books if status == "all" else [b for b in base_books if (bool(b.get("broken")) if status == "broken" else ((b.get("status") or "unread") == status))]
             fmt_counts = {}
             for b in fmt_src:
                 ex = (b.get("ext") or "").lower()
                 if ex:
                     fmt_counts[ex] = fmt_counts.get(ex, 0) + 1
             st_src = base_books if fmt == "all" else [b for b in base_books if (b.get("ext") or "").lower() == fmt.lower()]
-            status_counts = {"unread": 0, "reading": 0, "done": 0}
+            status_counts = {"unread": 0, "reading": 0, "done": 0, "broken": 0}
             for b in st_src:
+                if b.get("broken"):
+                    status_counts["broken"] += 1
                 st = b.get("status") or "unread"
-                if st not in status_counts:
+                if st not in status_counts or st == "broken":
                     st = "unread"
                 status_counts[st] += 1
             facets = {"fmt": fmt_counts, "fmt_all": len(fmt_src),
@@ -8071,7 +8131,9 @@ class Handler(BaseHTTPRequestHandler):
         if kind == "book":
             if fmt != "all":
                 books = [b for b in books if (b.get("ext") or "").lower() == fmt.lower()]
-            if status != "all":
+            if status == "broken":
+                books = [b for b in books if b.get("broken")]
+            elif status != "all":
                 books = [b for b in books if (b.get("status") or "unread") == status]
         if g("new") in ("1", "true"):
             _cut = time.time() - 86400
@@ -8079,13 +8141,15 @@ class Handler(BaseHTTPRequestHandler):
         if q:
             books = [b for b in books if q in ((b.get("title") or "") + " " + (b.get("author") or "") + " " +
                                                b.get("name", "") + " " + (b.get("series") or "") + " " +
-                                               " ".join(b.get("tags") or []) + " " + (b.get("description") or "")).lower()]
+                                               " ".join(b.get("tags") or []) + " " + (b.get("description") or "") + " " +
+                                               book_alias_text.get(b["id"], "")).lower()]
         sorters = {
             "recent": lambda b: (-(b.get("last_read") or 0), -(b.get("added") or 0)),
             "added": lambda b: -(b.get("added") or 0),
             "title": lambda b: (b.get("title") or b.get("name") or "").lower(),
             "size": lambda b: -(b.get("size") or 0),
             "progress": lambda b: -(b.get("pct") or 0),
+            "rating": lambda b: (-(b.get("rating") or 0), -(b.get("last_read") or 0)),
             "author": lambda b: (b.get("author") or "").lower(),
             "words": lambda b: -(b.get("wc") or 0),
         }
@@ -8142,6 +8206,21 @@ class Handler(BaseHTTPRequestHandler):
             return self.send_json({"items": []})
         conn = db()
         try:
+            if typ == "author":
+                rows = conn.execute(
+                    "SELECT id, TRIM(COALESCE(author,'')) AS v, COALESCE(has_cover,0) AS has_cover FROM books "
+                    "WHERE COALESCE(missing,0)=0 AND kind='book' AND TRIM(COALESCE(author,''))!=''").fetchall()
+                amap = ITERATION.alias_map(conn)
+                agg = {}
+                for r in rows:
+                    nm = ITERATION.resolve_author(r["v"], amap)
+                    key = ITERATION.author_norm(nm)
+                    ent = agg.setdefault(key, {"name": nm, "count": 0, "cover_id": ""})
+                    ent["count"] += 1
+                    if r["has_cover"] and not ent["cover_id"]:
+                        ent["cover_id"] = r["id"]
+                items = sorted(agg.values(), key=lambda x: (-x["count"], x["name"].lower()))
+                return self.send_json({"items": items, "type": typ})
             rows = conn.execute(
                 "SELECT MIN(CASE WHEN has_cover=1 THEN id END) AS cover_id, "
                 "TRIM(COALESCE(%s,'')) AS v, COUNT(*) AS c "
@@ -8175,6 +8254,16 @@ class Handler(BaseHTTPRequestHandler):
             rows = conn.execute(BOOK_SELECT + "WHERE COALESCE(b.missing,0)=0 AND b.kind='book' ORDER BY b.added DESC", (self.uid,)).fetchall()
             books = [row_to_book(r) for r in rows]
             speed = reading_speed_cpm(conn, self.uid)
+            rmap = ITERATION.reviews_map(_SELF_MOD, self.uid)
+            for _b in books:
+                _b["rating"] = int((rmap.get(_b["id"]) or {}).get("rating") or 0)
+            amap = ITERATION.alias_map(conn)
+            ITERATION.normalize_book_authors(books, amap)
+            _alias_by_main = {}
+            for _ar in ITERATION.alias_rows(conn):
+                if _ar.get("main_norm") and _ar.get("alias"):
+                    _alias_by_main.setdefault(_ar["main_norm"], []).append(_ar["alias"])
+            book_alias_text = {b["id"]: " ".join(_alias_by_main.get(ITERATION.author_norm(b.get("author")), [])) for b in books}
         finally:
             conn.close()
         if ffmt and ffmt != "all":
@@ -8182,7 +8271,8 @@ class Handler(BaseHTTPRequestHandler):
         if fstatus and fstatus != "all":
             books = [b for b in books if (b.get("status") or "unread") == fstatus]
         if fauthor:
-            books = [b for b in books if (b.get("author") or "").strip() == fauthor]
+            want_author = ITERATION.resolve_author(fauthor, amap)
+            books = [b for b in books if (b.get("author") or "").strip() == want_author]
         if ftag:
             books = [b for b in books if ftag in (b.get("tags") or [])]
         for b in books:
@@ -8191,7 +8281,7 @@ class Handler(BaseHTTPRequestHandler):
         def meta_text(b):
             return ((b.get("title") or "") + " " + (b.get("author") or "") + " " + (b.get("name") or "") + " " +
                     (b.get("series") or "") + " " + " ".join(b.get("tags") or []) + " " +
-                    (b.get("description") or "")).lower()
+                    (b.get("description") or "") + " " + book_alias_text.get(b["id"], "")).lower()
         if inc_terms:
             meta = [b for b in books if all(t.lower() in meta_text(b) for t in inc_terms) and
                     not any(x.lower() in meta_text(b) for x in exc_terms)]
@@ -8207,7 +8297,9 @@ class Handler(BaseHTTPRequestHandler):
                     b = bmap.get(h.get("book_id"))
                     if not b:
                         continue
-                    hits.append({"book": b, "chapter": h.get("chapter"), "ctitle": h.get("ctitle") or "", "snip": h.get("snip") or ""})
+                    snip, _m = self._purify_text_safe(self.uid, b["id"], None, h.get("snip") or "", target="body")
+                    ctitle, _m2 = self._purify_text_safe(self.uid, b["id"], None, h.get("ctitle") or "", target="toc")
+                    hits.append({"book": b, "chapter": h.get("chapter"), "ctitle": ctitle, "snip": snip})
         groups = []
         if hits:
             gmap = {}
@@ -8465,7 +8557,7 @@ class Handler(BaseHTTPRequestHandler):
             conn.close()
         book_only = [b for b in books if b["kind"] == "book"]
         broken = [b for b in book_only if b.get("broken")]
-        no_cover = [b for b in book_only if not b.get("has_cover") and b["ext"] == "epub"]
+        no_cover = [b for b in book_only if not b.get("has_cover") and FORMATS.is_epub_container(b["ext"])]
         tiny = [b for b in book_only if (b.get("size") or 0) < 2048]
         no_author = [b for b in book_only if b["ext"] in ("epub", "txt") and not (b.get("author") or "").strip()]
         health = {
@@ -8616,13 +8708,28 @@ class Handler(BaseHTTPRequestHandler):
             conn.close()
 
     # ---------- 批注 ----------
-    def api_annotations_list(self, bid):
+    def _ann_filter_raw(self, qs):
+        return bool(qs and (qs.get("filter", ["purified"])[0] or "purified") == "raw")
+
+    def _purify_ann_row(self, bid, row, qs):
+        if self._ann_filter_raw(qs):
+            return row
+        out = dict(row)
+        for f in ("quote", "note", "prefix", "suffix", "chapter_title"):
+            val = out.get(f)
+            if val:
+                pv, _m = self._purify_text_safe(self.uid, bid, None, str(val), target="body", qs=qs)
+                out[f] = pv
+        return out
+
+    def api_annotations_list(self, bid, qs=None):
         conn = db()
         try:
             rows = [dict(r) for r in conn.execute(
                 "SELECT * FROM annotations WHERE book_id=? AND user_id=? ORDER BY chapter, created", (bid, self.uid)).fetchall()]
         finally:
             conn.close()
+        rows = [self._purify_ann_row(bid, r, qs) for r in rows]
         return self.send_json({"items": rows})
 
     def api_annotations_save(self, body):
@@ -8720,6 +8827,8 @@ class Handler(BaseHTTPRequestHandler):
                 "SELECT * FROM annotations WHERE book_id=? AND user_id=? ORDER BY chapter, created", (bid, self.uid)).fetchall()]
         finally:
             conn.close()
+        if not self._ann_filter_raw(qs):
+            rows = [self._purify_ann_row(bid, r, qs) for r in rows]
         title = b.get("title") or b.get("name") or "book"
         tpl = get_active_export_template()
         colors = tpl.get("colors") or ANN_COLOR_NAMES
@@ -8825,6 +8934,13 @@ class Handler(BaseHTTPRequestHandler):
             conn.close()
         for r in rows:
             r["chapter_label"] = ann_chapter_label(r)
+            if not self._ann_filter_raw(qs):
+                bid_r = r.get("book_id") or ""
+                for f in ("quote", "note", "prefix", "suffix", "chapter_title"):
+                    val = r.get(f)
+                    if val:
+                        pv, _m = self._purify_text_safe(self.uid, bid_r, None, str(val), target="body", qs=qs)
+                        r[f] = pv
         return self.send_json({"items": rows, "total": total, "stats": stats, "limit": limit, "offset": offset})
 
     def api_annotations_export_all(self, qs):
@@ -8853,6 +8969,8 @@ class Handler(BaseHTTPRequestHandler):
                 rows = [dict(r) for r in conn.execute(
                     "SELECT * FROM annotations WHERE " + " AND ".join(where) + " ORDER BY chapter, created", tuple(args)).fetchall()]
                 if rows:
+                    if not self._ann_filter_raw(qs):
+                        rows = [self._purify_ann_row(br["id"], r, qs) for r in rows]
                     sections.append({"title": br["title"], "author": br["author"], "book_id": br["id"], "rows": rows})
         finally:
             conn.close()
@@ -8965,10 +9083,11 @@ class Handler(BaseHTTPRequestHandler):
                         break
                     a = max(0, k - 24)
                     c = min(len(seg), k + len(q) + 24)
-                    hits.append({"chapter": i, "ctitle": title, "snip": re.sub(r"\s+", " ", seg[a:c]),
+                    snip, _m = self._purify_text_safe(self.uid, bid, None, re.sub(r"\s+", " ", seg[a:c]), target="body")
+                    hits.append({"chapter": i, "ctitle": title, "snip": snip,
                                  "pct": round(((pos + k) / max(1, len(text))) * 100, 2)})
                     start = k + max(1, len(q))
-        elif b["ext"] == "epub":
+        elif FORMATS.is_epub_container(b["ext"]):
             try:
                 eb = EpubBook(full)
                 try:
@@ -8994,7 +9113,8 @@ class Handler(BaseHTTPRequestHandler):
                                 break
                             a = max(0, k - 24)
                             c = min(len(txt), k + len(q) + 24)
-                            hits.append({"chapter": i, "ctitle": tmap.get(i, ""), "snip": re.sub(r"\s+", " ", txt[a:c]),
+                            snip, _m = self._purify_text_safe(self.uid, bid, None, re.sub(r"\s+", " ", txt[a:c]), target="body")
+                            hits.append({"chapter": i, "ctitle": tmap.get(i, ""), "snip": snip,
                                          "pct": round(((i + k / max(1, len(txt))) / max(1, len(spine))) * 100, 2)})
                             start = k + max(1, len(q))
                 finally:
@@ -9016,7 +9136,7 @@ class Handler(BaseHTTPRequestHandler):
         if b.get("broken"):
             return self.send_json({"error": "这个文件是残缺的（没下载完整），无法做章节体检"}, 400)
         ext = b["ext"]
-        if ext not in TEXT_READ_EXTS and ext != "epub":
+        if ext not in TEXT_READ_EXTS and not FORMATS.is_epub_container(ext):
             return self.send_json({"error": "章节体检支持 EPUB 与各类文本文档格式（TXT/FB2/DOCX/RTF/HTML/UMD/MOBI 等）"}, 400)
         full = os.path.join(LIB_DIR, b["relpath"])
         ad_rxs = []
@@ -9285,16 +9405,18 @@ class Handler(BaseHTTPRequestHandler):
         return self.send_json({"items": out})
 
     def api_pipeline_preview(self, body):
+        def perr(msg, http=400, code="SH-VALIDATION-003"):
+            return self.send_json({"error": msg, "message": msg, "code": code}, http)
         if not self._client_is_this_machine():
-            return self.send_json({"error": "入库整理需要读取本机文件夹，只能在星流书阁所在的电脑上操作"}, 403)
+            return perr("入库整理需要读取本机文件夹，只能在星流书阁所在的电脑上操作", 403, "SH-AUTH-003")
         if not lib_ready():
-            return self.send_json({"error": "请先选择书库文件夹"}, 400)
+            return perr("请先选择书库文件夹")
         src_dir = os.path.abspath(os.path.expanduser(str(body.get("dir") or "").strip().strip('"')))
         if not os.path.isdir(src_dir):
-            return self.send_json({"error": "文件夹不存在：" + src_dir}, 400)
+            return perr("文件夹不存在：" + src_dir)
         try:
             if os.path.commonpath([src_dir, os.path.abspath(LIB_DIR)]) == os.path.abspath(LIB_DIR):
-                return self.send_json({"error": "不能选择书库文件夹本身或书库内的目录（避免把书库自己的文件再整理一遍）"}, 400)
+                return perr("不能选择当前书库文件夹本身或书库内的目录。入库整理用于处理书库外的下载文件夹；书库里已有的书请用书架/整理中心的批量工具处理。")
         except Exception:
             pass
         raw_opts = body.get("options") if isinstance(body.get("options"), dict) else {}
@@ -9330,12 +9452,12 @@ class Handler(BaseHTTPRequestHandler):
                 if len(src_files) >= 300:
                     break
         except Exception as e:
-            return self.send_json({"error": "读取文件夹失败：%s" % e}, 400)
+            return perr("读取文件夹失败：%s" % e)
         if not src_files:
-            return self.send_json({"error": "所选文件夹里没有可处理的文件"}, 400)
+            return perr("所选文件夹里没有可处理的文件")
         total_bytes = sum(os.path.getsize(p) for _, p in src_files if os.path.isfile(p))
         if total_bytes > 1500 * 1024 * 1024:
-            return self.send_json({"error": "文件夹总大小超过 1.5GB 安全上限，请分批整理"}, 400)
+            return perr("文件夹总大小超过 1.5GB 安全上限，请分批整理")
         work_books = []  # (显示来源, 路径, ext, 来源类型)
         extracted_count = 0
         skipped = 0
@@ -9424,11 +9546,11 @@ class Handler(BaseHTTPRequestHandler):
             if opts["txt2epub"] and (cur_ext == "txt" or ext in ("mobi", "prc", "pdb", "azw", "azw3", "fb2", "docx", "docm", "odt", "rtf", "html", "htm", "xhtml", "umd", "md", "markdown")):
                 target = os.path.join(work_dir, "m%03d.epub" % idx)
                 try:
-                    used, warns = convert_file_to_epub(cur_path, target, cur_ext, title, author, prefer_calibre=True)
+                    used, warns = convert_file_to_epub(cur_path, target, cur_ext, title, author)
                     if os.path.isfile(target) and os.path.getsize(target) > 0:
                         cur_path, cur_ext = target, "epub"
                         item["converted_by"] = used
-                        item["steps"].append("转 EPUB（%s）" % ("Calibre" if used == "calibre" else "内置解析"))
+                        item["steps"].append("转 EPUB（内置解析）")
                         if warns:
                             item["steps"].append("提示：" + "；".join(warns)[:120])
                         converted_n += 1
@@ -9974,8 +10096,8 @@ class Handler(BaseHTTPRequestHandler):
                 b = get_book(conn, i, self.uid)
                 if not b:
                     return self.send_404("书籍不存在")
-                if b["ext"] != "epub" or b.get("broken"):
-                    return self.send_json({"error": "只能合并完整的 EPUB：%s" % b["name"]}, 400)
+                if not FORMATS.is_epub_container(b["ext"]) or b.get("broken"):
+                    return self.send_json({"error": "只能合并完整的 EPUB 类文件：%s" % b["name"]}, 400)
                 books.append({"id": b["id"], "name": b["name"], "relpath": b["relpath"]})
         finally:
             conn.close()
@@ -10013,8 +10135,8 @@ class Handler(BaseHTTPRequestHandler):
             conn.close()
         if not b:
             return self.send_404("书籍不存在")
-        if b["ext"] != "epub" or b.get("broken"):
-            return self.send_json({"error": "只能拆分完整的 EPUB"}, 400)
+        if not FORMATS.is_epub_container(b["ext"]) or b.get("broken"):
+            return self.send_json({"error": "只能拆分完整的 EPUB 类文件"}, 400)
         full = os.path.join(LIB_DIR, *b["relpath"].split("/"))
         try:
             eb = EpubBook(full)
@@ -10212,7 +10334,7 @@ class Handler(BaseHTTPRequestHandler):
         return self.send_json({"ok": True, "book_id": nbid, "relpath": relpath, "message": "已生成 EPUB：" + relpath})
 
     def api_book_to_epub(self, bid, body):
-        """MOBI/AZW3/PRC/AZW 等内置转 EPUB（可调用用户自装 Calibre，不捆绑）。"""
+        """MOBI/AZW3/PRC/AZW 等用星流书阁内置解析器转 EPUB（不调用外部软件）。"""
         conn = db()
         try:
             b = get_book(conn, bid, self.uid)
@@ -10223,8 +10345,8 @@ class Handler(BaseHTTPRequestHandler):
         if b.get("broken"):
             return self.send_json({"error": "这本书的文件不完整或已损坏，无法转换"}, 400)
         ext = b["ext"]
-        if ext == "epub":
-            return self.send_json({"error": "这本书已经是 EPUB，无需再转换"}, 400)
+        if FORMATS.is_epub_container(ext):
+            return self.send_json({"error": "这本书已经是 EPUB 类文件，无需再转换"}, 400)
         full = os.path.join(LIB_DIR, *b["relpath"].split("/"))
         title = str(body.get("title") or b.get("title") or os.path.splitext(b["name"])[0]).strip()[:100] or "未命名"
         author = str(body.get("author") or b.get("author") or "").strip()[:80]
@@ -10240,10 +10362,14 @@ class Handler(BaseHTTPRequestHandler):
         rule = get_book_rule(bid) if ext == "txt" else {}
         pat = (rule.get("regex") or "").strip() or None
         try:
-            used, warns = convert_file_to_epub(full, outpath, ext, title, author, pattern=pat,
-                                               prefer_calibre=bool(body.get("use_calibre", True)))
+            used, warns = convert_file_to_epub(full, outpath, ext, title, author, pattern=pat)
         except ValueError as e:
-            return self.send_json({"error": "转换失败：%s" % e}, 400)
+            msg = str(e)
+            # 格式本身不支持 / 文件损坏 / DRM / 无文字层，都属于“这本书转不了”，
+            # 归到 SH-BOOK-002（不是用户把参数填错了的 SH-VALIDATION）。
+            if any(k in msg for k in ("不支持", "无法解析", "损坏", "DRM", "文字层", "引擎缺失", "空白")):
+                return self.send_json({"code": "SH-BOOK-002", "message": "转换失败：%s" % msg}, 400)
+            return self.send_json({"code": "SH-VALIDATION-003", "message": "转换失败：%s" % msg}, 400)
         except Exception as e:
             return self.send_json({"error": "转换失败：%s" % e}, 500)
         relpath = CONVERT_DIRNAME + "/" + outname
@@ -10253,16 +10379,15 @@ class Handler(BaseHTTPRequestHandler):
             return self.send_json({"error": "转换完成但入库失败：%s" % e}, 500)
         conn = db()
         try:
-            add_oplog(conn, self.uid, "to_epub", "%s 转 EPUB（%s）：《%s》→ %s" % (
-                ext.upper(), "Calibre" if used == "calibre" else "内置解析", title, relpath))
+            add_oplog(conn, self.uid, "to_epub", "%s 转 EPUB（内置解析）：《%s》→ %s" % (
+                ext.upper(), title, relpath))
             conn.commit()
         finally:
             conn.close()
         return self.send_json({"ok": True, "book_id": nbid, "relpath": relpath, "converted_by": used,
                                "warnings": warns,
-                               "message": "已生成 EPUB（%s）：%s%s" % (
-                                   "Calibre" if used == "calibre" else "内置解析", relpath,
-                                   ("；" + "；".join(warns[:2])) if warns else "")})
+                               "message": "已生成 EPUB（内置解析）：%s%s" % (
+                                   relpath, ("；" + "；".join(warns[:2])) if warns else "")})
 
     def api_clean_txt(self, bid, body):
         conn = db()
@@ -10322,7 +10447,7 @@ class Handler(BaseHTTPRequestHandler):
             return self.send_json({"code": "SH-UPLOAD-001", "error": "文件为空或超过 600MB 上限"}, 413)
         raw_name = urllib.parse.unquote(self.headers.get("X-File-Name") or "upload.bin")
         base = OPS.safe_filename_part(os.path.basename(raw_name.replace("\\", "/")), 120)
-        ext = file_ext(base)
+        ext = book_ext(base)
         if ext not in BOOK_EXTS and not is_archive_name(base):
             return self.send_json({"code": "SH-UPLOAD-003", "error": "不支持的文件类型：." + ext}, 415)
         updir = os.path.join(LIB_DIR, UPLOAD_DIRNAME)
@@ -10343,8 +10468,8 @@ class Handler(BaseHTTPRequestHandler):
                     chunk = self.rfile.read(min(1024 * 512, remain))
                     if not chunk:
                         break
-                    if len(first) < 16:
-                        first += chunk[:16 - len(first)]
+                    if len(first) < 512:
+                        first += chunk[:512 - len(first)]
                     f.write(chunk)
                     remain -= len(chunk)
         except Exception as e:
@@ -10354,9 +10479,7 @@ class Handler(BaseHTTPRequestHandler):
                 pass
             return self.send_json({"code": "SH-UPLOAD-004", "error": "上传中断：%s" % e}, 400)
         magic_err = None
-        if ext in ("epub", "zip", "docx", "docm", "odt", "cbz") and not first.startswith(b"PK"):
-            magic_err = "不是有效的 %s 文件（缺少 ZIP 包文件头）" % ext.upper()
-        elif ext in ("rar", "cbr") and not first.startswith(b"Rar!\x1a\x07"):
+        if ext in ("rar", "cbr") and not first.startswith(b"Rar!\x1a\x07"):
             magic_err = "不是有效的 %s 文件" % ext.upper()
         elif ext in ("7z", "cb7") and not first.startswith(b"7z\xbc\xaf\x27\x1c"):
             magic_err = "不是有效的 %s 文件" % ext.upper()
@@ -10371,6 +10494,8 @@ class Handler(BaseHTTPRequestHandler):
                 magic_err = "不是有效的 PDF 文件"
             elif not _pdf_looks_valid(tmp):
                 magic_err = "PDF 结构不完整（缺少 trailer/startxref/%%EOF），可能已损坏"
+        if magic_err is None:
+            magic_err = magic_check(ext, first, tmp)
         if magic_err:
             try:
                 os.remove(tmp)
@@ -10407,7 +10532,7 @@ class Handler(BaseHTTPRequestHandler):
                     errors.append({"path": src, "error": "文件不存在"})
                     continue
                 base = OPS.safe_filename_part(os.path.basename(src), 120)
-                ext = file_ext(base)
+                ext = book_ext(base)
                 if ext not in BOOK_EXTS and not is_archive_name(base):
                     errors.append({"path": src, "error": "不支持的文件类型：." + ext})
                     continue
@@ -10415,13 +10540,14 @@ class Handler(BaseHTTPRequestHandler):
                     errors.append({"path": src, "error": "文件超过 600MB 上限"})
                     continue
                 with open(src, "rb") as f:
-                    first = f.read(16)
-                if ext in ("epub", "zip", "docx", "docm", "odt", "cbz") and not first.startswith(b"PK"):
-                    errors.append({"path": src, "error": "不是有效的 %s 文件" % ext.upper()}); continue
+                    first = f.read(512)
                 if ext in ("rar", "cbr") and not first.startswith(b"Rar!"):
                     errors.append({"path": src, "error": "不是有效的 %s 文件" % ext.upper()}); continue
                 if ext == "pdf" and not first.startswith(b"%PDF"):
                     errors.append({"path": src, "error": "不是有效的 PDF 文件"}); continue
+                _me = magic_check(ext, first, src)
+                if _me:
+                    errors.append({"path": src, "error": _me}); continue
                 stem, e = os.path.splitext(base)
                 name = base; k = 2
                 while os.path.exists(os.path.join(updir, name)):
@@ -10651,17 +10777,20 @@ class Handler(BaseHTTPRequestHandler):
         except Exception:
             port = int(CFG.get("port") or 8765)
         urls = AUTH.lan_urls(port) if share_mode() else []
+        cands = AUTH.lan_candidates(port) if share_mode() else []
         bind_host = (self.server.server_address[0] if getattr(self, "server", None) else "127.0.0.1")
         return self.send_json({
             "share_mode": share_mode(), "port": port,
             "bind": bind_host,
-            "lan_urls": urls, "local_url": "http://127.0.0.1:%d/" % port,
+            "lan_urls": urls, "lan_candidates": cands,
+            "local_url": "http://127.0.0.1:%d/" % port,
             "opds_urls": [u + "opds" for u in urls], "kosync_urls": [u + "kosync" for u in urls],
             "pair_ready": bool(share_mode() and urls and str(bind_host) not in ("127.0.0.1", "::1", "localhost")),
             "pair_ttl": PAIR_TTL,
             "policy": "仅同一 Wi-Fi / 局域网私网来源可访问；公网 IP 一律 403 拒绝；不连互联网、不做端口映射",
             "notice": "首次开启/变更共享设置后需要重启星流书阁才会切换监听地址；本机访问始终免登录。" if share_mode() else "当前为本机单机模式：只监听 127.0.0.1，仅本机可访问，不连互联网。",
             "offline": True,
+            "hotspot_hint": "没有路由器时：可在 Windows「移动热点」打开电脑热点让手机连接（优先），或让手机开热点、电脑连接手机热点；都属于同一私网局域网，不经过互联网。",
         })
 
     def api_export_list(self, qs):
@@ -11640,20 +11769,26 @@ class Handler(BaseHTTPRequestHandler):
                 or mimetypes.guess_type(full)[0] or "application/octet-stream"
             return self.send_file(full, ct, download_name=(b.get("title") or b["name"]))
         if action == "toc":
-            if b["ext"] == "epub":
+            if FORMATS.is_epub_container(b["ext"]):
                 try:
                     eb = EpubBook(full)
                     try:
                         chs = eb.chapters()
                     finally:
                         eb.close()
+                    for c in chs:
+                        if isinstance(c, dict) and c.get("t"):
+                            c["t"], _m = self._purify_text_safe(sh["user_id"], b["id"], None, c["t"], target="toc")
                     return self.send_json({"kind": "epub", "total": len(chs), "chapters": chs})
                 except Exception as e:
                     return self.send_json({"kind": "error", "error": str(e), "total": 0, "chapters": []})
             if b["ext"] in TEXT_READ_EXTS:
                 try:
                     item = txt_get(b["id"], full)
-                    chs = [{"i": i, "t": t[:60]} for i, (_, t) in enumerate(item["chapters"])]
+                    chs = []
+                    for i, (_, t) in enumerate(item["chapters"]):
+                        pt, _m = self._purify_text_safe(sh["user_id"], b["id"], None, t[:60], target="toc")
+                        chs.append({"i": i, "t": pt})
                     return self.send_json({"kind": "txt", "total": len(chs), "chapters": chs})
                 except Exception as e:
                     return self.send_json({"kind": "ext", "total": 0, "chapters": [], "message": str(e)[:400]})
@@ -11669,7 +11804,7 @@ class Handler(BaseHTTPRequestHandler):
             return self.send_json({"kind": "ext", "total": 0, "chapters": [], "message": "这种格式暂不支持网页直接阅读"})
         if action.startswith("content/"):
             i = int(idx or 0)
-            if b["ext"] == "epub":
+            if FORMATS.is_epub_container(b["ext"]):
                 try:
                     eb = EpubBook(full)
                     try:
@@ -11677,7 +11812,8 @@ class Handler(BaseHTTPRequestHandler):
                     finally:
                         eb.close()
                     html_out = html_out.replace("/api/book/%s/" % b["id"], "/api/share/%s/" % token)
-                    return self.send_json({"i": i, "html": html_out})
+                    html_out, fmeta = self._purify_html_safe(sh["user_id"], b["id"], None, html_out, target="body")
+                    return self.send_json({"i": i, "html": html_out, "filter": fmeta})
                 except Exception as e:
                     return self.send_json({"i": i, "html": "<p>加载失败：%s</p>" % htmlmod.escape(str(e))})
             if b["ext"] in TEXT_READ_EXTS:
@@ -11688,7 +11824,9 @@ class Handler(BaseHTTPRequestHandler):
                         return self.send_json({"error": "章节越界"}, 400)
                     start = chs[i][0]
                     end = chs[i + 1][0] if i + 1 < len(chs) else len(item["text"])
-                    return self.send_json({"i": i, "text": item["text"][start:end]})
+                    raw_seg = item["text"][start:end]
+                    seg, fmeta = self._purify_text_safe(sh["user_id"], b["id"], None, raw_seg, target="body")
+                    return self.send_json({"i": i, "text": seg, "filter": fmeta})
                 except Exception as e:
                     return self.send_json({"i": i, "text": "加载失败：%s" % e})
             if b["ext"] in COMIC_EXTS:
@@ -11699,7 +11837,7 @@ class Handler(BaseHTTPRequestHandler):
                     return self.send_json({"error": "加载失败：%s" % str(e)[:160]}, 500)
             return self.send_404("不支持的格式")
         if action == "asset":
-            if b["ext"] != "epub":
+            if not FORMATS.is_epub_container(b["ext"]):
                 return self.send_404()
             try:
                 eb = EpubBook(full)
@@ -11847,6 +11985,8 @@ class Handler(BaseHTTPRequestHandler):
             return
         if self.role == "guest":
             return self.send_json({"error": "访客账号只能阅读，不能修改"}, 403)
+        if EXTAPI.dispatch(self, "DELETE", path, {}, None):
+            return
         m = re.match(r"^/api/book/([0-9a-f]{6,16})/layout$", path)
         if m:
             return self.api_book_layout_delete(m.group(1))
@@ -11915,7 +12055,8 @@ def _dup_ext_rank(ext):
     return {"epub": 12, "azw3": 11, "mobi": 10, "fb2": 9, "docx": 9, "odt": 8, "txt": 8, "doc": 7,
             "html": 6, "htm": 6, "xhtml": 6, "rtf": 5, "md": 4, "markdown": 4, "umd": 4,
             "cbz": 4, "cbr": 4, "cb7": 4, "cbt": 4, "pdf": 2, "prc": 3, "pdb": 3, "azw": 3,
-            "pml": 3, "lit": 2, "lrf": 2, "tcr": 2, "snb": 2}.get(ext or "", 1)
+            "pml": 3, "pmlz": 3, "rb": 3, "lrf": 2, "tcr": 2, "snb": 2, "chm": 3, "djvu": 2, "djv": 2,
+            "lit": 2, "kfx": 3, "azw4": 2, "txtz": 4, "htmlz": 5, "oeb": 5, "fbz": 6, "xps": 3, "oxps": 3}.get(ext or "", 1)
 
 
 def _dup_score(b):
@@ -11966,10 +12107,10 @@ def _dup_suggest_reason(keep, items):
         return "这本已读完，保留可保留阅读记录"
     if pct > 0:
         return "这本有阅读进度 %.0f%%" % pct
-    if keep.get("ext") == "epub" and keep.get("has_cover"):
-        return "EPUB 且带封面，阅读体验最好"
-    if keep.get("ext") == "epub":
-        return "EPUB 格式，排版/目录更完整"
+    if FORMATS.is_epub_container(keep.get("ext")) and keep.get("has_cover"):
+        return "EPUB 类且带封面，阅读体验最好"
+    if FORMATS.is_epub_container(keep.get("ext")):
+        return "EPUB 类格式，排版/目录更完整"
     biggest = max(items, key=lambda x: x.get("size") or 0)
     if keep.get("id") == biggest.get("id") and len(items) > 1:
         return "文件最大（%s），内容最可能完整" % _fmt_size_short(keep.get("size"))
@@ -12240,11 +12381,51 @@ def _port_has_shuge(port):
         return False
 
 
+def disable_reader_profile_mouse_gestures():
+    """关闭星流书阁专用 Edge 阅读配置里的鼠标右键手势，避免和站内右键菜单冲突。
+
+    仅修改 %LOCALAPPDATA%\\XingliuShuge\\ReaderProfile\\Default\\Preferences，
+    不会影响用户日常使用的 Edge 配置；失败时静默忽略，不影响服务启动。
+    """
+    if os.name != "nt":
+        return False
+    try:
+        base = os.environ.get("LOCALAPPDATA") or os.path.join(os.path.expanduser("~"), "AppData", "Local")
+        prof = os.path.join(base, "XingliuShuge", "ReaderProfile", "Default")
+        os.makedirs(prof, exist_ok=True)
+        path = os.path.join(prof, "Preferences")
+        if os.path.isfile(path):
+            try:
+                with open(path, "r", encoding="utf-8") as f:
+                    data = json.load(f)
+            except Exception:
+                return False
+            if not isinstance(data, dict):
+                return False
+        else:
+            data = {}
+        g = data.get("edge_mouse_gesture")
+        if not isinstance(g, dict):
+            g = {}
+        if g.get("engaged") is False:
+            return True
+        g["engaged"] = False
+        data["edge_mouse_gesture"] = g
+        tmp = path + ".shuge.tmp"
+        with open(tmp, "w", encoding="utf-8") as f:
+            json.dump(data, f, ensure_ascii=False, separators=(",", ":"))
+        os.replace(tmp, path)
+        return True
+    except Exception:
+        return False
+
+
 def _no_browser():
     return "--no-browser" in sys.argv or os.environ.get("SHUGE_NO_BROWSER") == "1"
 
 
 def main():
+    disable_reader_profile_mouse_gestures()
     init_db()
     # Docker / 无人值守部署：可用环境变量预置管理员账号（仅当还没有任何带密码的用户时生效）
     try:

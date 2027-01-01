@@ -2,7 +2,7 @@
 
 > 签名渠道备用：SignPath.io / SignPath Foundation（<https://signpath.org>）；当前未启用其免费签名，见下方状态说明。
 
-星流书阁（Xingliu Shuge）项目已开源（MIT），并采用本代码签名政策。本文档描述本项目若未来通过 SignPath Foundation 免费开源代码签名（或改用付费代码签名证书）时的签名范围、流程与责任边界。
+星流书阁（Xingliu Shuge）项目已开源（**GNU AGPL-3.0-only**，见 `LICENSE` 与 `LICENSING.md`），并采用本代码签名政策。本文档描述本项目若未来通过 SignPath Foundation 免费开源代码签名（或改用付费代码签名证书）时的签名范围、流程与责任边界。
 
 > **当前状态（2026-12-30）/ Current status:**
 >
@@ -81,4 +81,7 @@ SignPath 的 API Token 只保存在 GitHub 仓库 Secrets（`SIGNPATH_API_TOKEN`
 
 ## 7. 许可 / License
 
-星流书阁代码采用 MIT License（见 `LICENSE`），所有自有源代码均在本仓库公开；不含闭源专有组件，不含商业双授权。
+星流书阁项目代码采用 **GNU AGPL-3.0-only**（见 `LICENSE`），所有自有源代码均在本仓库公开；不含闭源专有组件。
+
+- **当前不提供商业双许可**：项目只按 AGPL-3.0-only 发布。SignPath Foundation 的免费开源签名条款要求项目使用 OSI 认可的开源许可证且**不得有 commercial dual-licensing**（见 <https://signpath.org/terms.html> “OSS License: The project must use an OSI-approved Open Source license without commercial dual-licensing for all components.”），因此保留单一 AGPL-3.0 许可以维持未来重申免费签名或改用付费签名证书的资格。
+- 外部贡献通过 `CLA.md` 授予维护者再许可权；若未来维护者决定启用商业双许可，将另行公告，并相应停止向 SignPath Foundation 申请免费签名（或改用允许商业许可的付费代码签名证书，如 OV 证书），且不追溯限制任何人已按 AGPL 获得的权利。详见 `LICENSING.md`。

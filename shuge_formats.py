@@ -2,13 +2,12 @@
 """星流书阁 · 多种电子书格式解析（纯标准库）
 
 为「尽可能多的适配、极大程度包容」而生的文本提取层：
-- 内置直接解析：txt / md / fb2 / html / xhtml / docx / docm / odt / rtf / umd /
+- 全部内置纯标准库解析：txt / md / fb2 / html / xhtml / docx / docm / odt / rtf / umd /
   mobi / prc / pdb / azw / azw3（KF8 尽力） / doc（UTF-16 文本片段尽力提取）
-- 可选外部转换：lit / lrf / tcr / snb / pml（以及解析失败时的任意格式），
-  若本机装有 Calibre（ebook-convert）或 LibreOffice（soffice）则自动兜底转换
-- 漫画：cbz / cbr / cb7 / cbt 由 server.py 负责逐页读取
+- 不调用 Calibre / LibreOffice 等任何外部程序；不支持的内置格式会明确说明，不要求用户另装软件
+- 漫画：cbz / cbr / cb7 / cbt 由 server.py + 随包 7-Zip 引擎负责逐页读取
 
-所有函数不联网、不写用户书库，只读原文件（外部转换结果写到临时文件后读取并删除）。
+所有函数不联网、不写用户书库、只读原文件。
 """
 import os
 import re
@@ -19,32 +18,75 @@ import gzip
 import bz2
 import lzma
 import zlib
-import shutil
 import struct
+import base64
+import quopri
 import zipfile
 import tarfile
-import tempfile
-import subprocess
+import shutil
+import email
+import plistlib
 import html as htmlmod
 import xml.etree.ElementTree as ET
 from html.parser import HTMLParser
+from email import policy as _email_policy
 from shuge_safety import xml_fromstring as _sx, xml_iterparse as _si
+import shuge_engines as ENGINES
 
 MAX_TEXT_CHARS = 15_000_000  # 解析结果字符上限，防止超大文件拖垮内存
 
 TEXT_EXTS = {
     "txt", "md", "markdown",
-    "fb2", "html", "htm", "xhtml",
+    "fb2", "fbz", "html", "htm", "xhtml", "htmlz", "txtz",
     "docx", "docm", "odt", "rtf", "doc",
-    "umd", "mobi", "prc", "pdb", "azw", "azw3",
-    "lit", "lrf", "tcr", "snb", "pml",
+    "umd", "mobi", "prc", "pdb", "azw", "azw3", "azw4", "kfx",
+    "lit", "lrf", "tcr", "snb", "pml", "pmlz", "rb", "oeb",
+    "chm", "djvu", "djv", "xps", "oxps",
+    # 第5波格式扩展：网页存档 / 旧手机小说 / WPS / 旧 JAR 小说
+    "mht", "mhtml", "webarchive", "jad", "wps", "jar",
 }
-COMIC_EXTS = {"cbz", "cbr", "cb7", "cbt"}
-NATIVE_TEXT_EXTS = {
-    "txt", "md", "markdown", "fb2", "html", "htm", "xhtml",
+COMIC_EXTS = {"cbz", "cbr", "cb7", "cbt", "cba"}
+# EPUB 容器变体：结构与 EPUB 一致（ZIP + container.xml/OPF），仅扩展名不同。
+# ibooks（Apple iBooks）、oebzip（OEB 打包）复用现有 EPUB 阅读/封面/转换链路。
+EPUB_CONTAINER_EXTS = {"ibooks", "oebzip"}
+# 复合扩展名（点号多级）：文件名以这些结尾时按书籍格式识别，不当普通归档。
+COMPOSITE_BOOK_EXTS = {"fb2.zip": "fb2.zip"}
+NATIVE_TEXT_EXTS = set(TEXT_EXTS) - {"txt"}
+# 这些旧格式过去只能提示“请先转换”；现在全部由随包引擎直接解析。
+# 保留变量名以兼容旧脚本/旧配置，不再有“只能转换不能读”的格式。
+CONVERT_ONLY_EXTS = set()
+
+# 归档单本识别时认可的电子书扩展名（不含归档自身）
+_ARCHIVE_BOOK_EXTS = {
+    "txt", "md", "markdown", "fb2", "fbz", "html", "htm", "xhtml", "htmlz", "txtz",
     "docx", "docm", "odt", "rtf", "doc", "umd", "mobi", "prc", "pdb", "azw", "azw3",
+    "azw4", "kfx", "lit", "lrf", "tcr", "snb", "pml", "pmlz", "rb", "oeb", "chm",
+    "djvu", "djv", "xps", "oxps", "mht", "mhtml", "webarchive", "jad", "wps",
+    "epub", "ibooks", "oebzip", "fb2.zip",
 }
-CONVERT_ONLY_EXTS = {"lit", "lrf", "tcr", "snb", "pml"}
+# 归档内需要忽略的说明/系统文件
+_ARCHIVE_IGNORE_NAMES = {"__MACOSX", ".DS_Store", "Thumbs.db", "desktop.ini", "ehthumbs.db"}
+# 归档解压/读取安全上限
+ARCHIVE_MAX_BYTES = 400 * 1024 * 1024
+ARCHIVE_MAX_ENTRIES = 5000
+
+
+def is_epub_container(ext):
+    """扩展名是否为 EPUB 容器变体（ibooks / oebzip / epub）。"""
+    return (ext or "").lower() in EPUB_CONTAINER_EXTS or (ext or "").lower() == "epub"
+
+
+def composite_book_ext(name):
+    """识别复合书籍扩展名（如 .fb2.zip）；返回归一化扩展名，否则空串。"""
+    low = str(name or "").lower()
+    for suf in COMPOSITE_BOOK_EXTS:
+        if low.endswith("." + suf):
+            return suf
+    return ""
+
+
+def _natural_key(s):
+    return [int(t) if t.isdigit() else t.lower() for t in re.split(r"(\d+)", str(s or ""))]
 
 
 class FormatError(Exception):
@@ -65,8 +107,19 @@ def _clean_text(text):
     if not text:
         return ""
     text = text.replace("\r\n", "\n").replace("\r", "\n")
-    text = text.replace("\x00", "").replace("\ufeff", "")
+    text = text.replace("\x00", "")
+    # 不可见字符清理收敛到 shuge_purify.clean_invisible（脚本感知：保护 emoji ZWJ、
+    # 阿拉伯/印度连接符 ZWJ/ZWNJ、emoji VS16；其余 ZWSP/BOM/bidi/PUA/孤立 VS 清理）。
+    try:
+        import shuge_purify as _PUR
+        text = _PUR.clean_invisible(text).get("text", text)
+    except Exception:
+        # 净化模块不可用时退化为保守清理，保证格式解析不中断
+        for _zw in ("\u200b", "\u200c", "\u200d", "\u2060", "\ufeff"):
+            text = text.replace(_zw, "")
     text = text.replace("\u00a0", " ")
+    # 去掉旧格式偶尔夹带的非换行/制表控制字符，避免 EPUB/前端出现方块。
+    text = re.sub(r"[\x01-\x08\x0b\x0c\x0e-\x1f\x7f]", "", text)
     text = re.sub(r"[ \t]+\n", "\n", text)
     text = re.sub(r"\n[ \t]+", "\n", text)
     text = re.sub(r"\n{3,}", "\n\n", text)
@@ -83,19 +136,63 @@ def _score_text(s):
     sample = s[:4000]
     good = 0
     bad = 0
+    kana = 0
+    hangul = 0
     for ch in sample:
         o = ord(ch)
         if ch in "\n\r\t" or 0x20 <= o <= 0x7E:
             good += 1
         elif 0x4E00 <= o <= 0x9FFF or 0x3000 <= o <= 0x303F or 0xFF00 <= o <= 0xFFEF or 0x3400 <= o <= 0x4DBF:
             good += 2
+        elif 0x3040 <= o <= 0x30FF:  # 平假名 / 片假名
+            good += 2
+            kana += 1
+        elif (0x1100 <= o <= 0x11FF or 0x3130 <= o <= 0x318F or 0xAC00 <= o <= 0xD7AF):
+            good += 2
+            hangul += 1
         elif o == 0xFFFD:
             bad += 5
         elif o < 0x20 and ch not in "\n\r\t":
             bad += 3
         else:
             good += 0.2
-    return (good - bad * 2.0) / max(1, len(sample))
+    score = (good - bad * 2.0) / max(1, len(sample))
+    # 含成片假名/谚文时，对相应编码给加成；反之避免中文 GBK 被误判成日韩编码。
+    if kana >= 3:
+        score += 0.25
+    if hangul >= 3:
+        score += 0.25
+    return score
+
+
+# 日韩编码候选（按典型顺序；解码失败会被跳过）
+_JAPAN_KOREA_ENCS = ("shift_jis", "cp932", "euc_jp", "euc_kr", "cp949")
+_JAPAN_ENCS = ("shift_jis", "cp932", "euc_jp")
+_KOREA_ENCS = ("euc_kr", "cp949")
+
+
+def _count_kana(s):
+    return sum(1 for c in s[:800] if 0x3040 <= ord(c) <= 0x30FF)
+
+
+def _count_hangul(s):
+    return sum(1 for c in s[:800] if _is_hangul(c))
+
+
+def _char_ratio(s, pred):
+    nonspace = [c for c in s[:800] if not c.isspace()]
+    if not nonspace:
+        return 0.0
+    return sum(1 for c in nonspace if pred(c)) / len(nonspace)
+
+
+def _is_kana(c):
+    return 0x3040 <= ord(c) <= 0x30FF
+
+
+def _is_hangul(c):
+    # 只统计谚文音节（排除独立 jamo，避免繁体中文误判成韩文）
+    return 0xAC00 <= ord(c) <= 0xD7AF
 
 
 def decode_bytes(raw, prefer=None):
@@ -106,19 +203,21 @@ def decode_bytes(raw, prefer=None):
         return raw[2:].decode("utf-16-le", "replace"), "utf-16-le"
     if raw.startswith(b"\xfe\xff"):
         return raw[2:].decode("utf-16-be", "replace"), "utf-16-be"
+    # UTF-8 严格解码成功即直接采用（保护中文/英文 UTF-8 文本不被 GBK 乱码压过）
+    try:
+        strict = raw.decode("utf-8")
+        if "\ufffd" not in strict[:2000]:
+            return strict, "utf-8"
+    except UnicodeDecodeError:
+        pass
     candidates = []
     if prefer:
         candidates.append(prefer)
-    for enc in ("utf-8", "gb18030", "big5", "utf-16-le", "cp1252"):
+    for enc in ("gb18030", "big5") + _JAPAN_KOREA_ENCS + ("utf-16-le", "cp1252"):
         if enc not in candidates:
             candidates.append(enc)
-    # 含大量 NUL 的 likely UTF-16
-    sample_nul = raw[:4000].count(b"\x00")
-    if sample_nul > len(raw[:4000]) * 0.25:
-        order = ["utf-16-le", "utf-16-be"]
-        candidates = order + [c for c in candidates if c not in order]
-    best = None
-    best_score = -1e9
+    scored = []
+    has_nul = raw[:4000].count(b"\x00") > max(1, len(raw[:4000])) * 0.25
     for enc in candidates:
         try:
             s = raw.decode(enc)
@@ -127,14 +226,33 @@ def decode_bytes(raw, prefer=None):
         if enc == "utf-16-le" and len(raw) % 2:
             s = raw[:-1].decode(enc, "replace")
         sc = _score_text(s)
-        if enc in ("utf-8", "gb18030", "utf-16-le", "utf-16-be") and s and "\ufffd" not in s[:2000]:
+        if enc in ("gb18030", "utf-16-le", "utf-16-be") and s and "\ufffd" not in s[:2000]:
             sc += 0.35
-        if sc > best_score:
-            best_score = sc
-            best = (s, enc)
-    if best is None:
+        if enc in ("utf-16-le", "utf-16-be") and not has_nul:
+            sc -= 1.0  # 无 NUL 信号时不允许 UTF-16 压过普通字节编码
+        if enc in _JAPAN_ENCS and not any(0x3040 <= ord(c) <= 0x30FF for c in s[:500]):
+            sc -= 0.15
+        if enc in _KOREA_ENCS and not any(0xAC00 <= ord(c) <= 0xD7AF for c in s[:500]):
+            sc -= 0.15
+        scored.append((sc, s, enc))
+    if not scored:
         return raw.decode("utf-8", "replace"), "utf-8"
-    return best
+    # 干净的繁体/UTF-16 编码优先于日韩乱码；gb18030 本身是兜底候选，不作为压制日韩的基线
+    clean = [c for c in scored if c[2] in ("big5", "utf-16-le", "utf-16-be")]
+    clean_best = max(clean, key=lambda c: c[0]) if clean else None
+    # 假名 / 谚文强信号：对应编码解出成片假名或谚文（且占比达标）时优先采用。
+    jp = [c for c in scored if c[2] in _JAPAN_ENCS and _count_kana(c[1]) >= 3
+          and _char_ratio(c[1], _is_kana) >= 0.10]
+    kr = [c for c in scored if c[2] in _KOREA_ENCS and _count_hangul(c[1]) >= 10
+          and _char_ratio(c[1], _is_hangul) >= 0.70]
+    if jp and (clean_best is None or max(jp, key=lambda c: c[0])[0] > clean_best[0] + 0.15):
+        sc, s, enc = max(jp, key=lambda c: c[0])
+        return s, enc
+    if kr and (clean_best is None or max(kr, key=lambda c: c[0])[0] > clean_best[0] + 0.15):
+        sc, s, enc = max(kr, key=lambda c: c[0])
+        return s, enc
+    sc, s, enc = max(scored, key=lambda c: c[0])
+    return s, enc
 
 
 # ---------------------------------------------------------------------------
@@ -272,9 +390,7 @@ def _html_text(path):
 # ---------------------------------------------------------------------------
 # FB2
 # ---------------------------------------------------------------------------
-def _fb2_text(path):
-    with open(path, "rb") as f:
-        raw = f.read()
+def _fb2_result(raw):
     title = ""
     author = ""
     series = ""
@@ -351,6 +467,12 @@ def _fb2_text(path):
             "language": lang, "publisher": publisher, "description": desc, "warnings": []}
 
 
+def _fb2_text(path):
+    with open(path, "rb") as f:
+        raw = f.read()
+    return _fb2_result(raw)
+
+
 # ---------------------------------------------------------------------------
 # DOCX / DOCM / ODT
 # ---------------------------------------------------------------------------
@@ -384,7 +506,7 @@ def _docx_text(path):
             pass
         try:
             with zf.open(doc_xml) as f:
-                for event, el in _si(zf, events=("end",)):
+                for event, el in _si(f, events=("end",)):
                     if _ln(el.tag) != "p":
                         continue
                     parts = []
@@ -459,7 +581,7 @@ def _odt_text(path):
             pass
         try:
             with zf.open("content.xml") as f:
-                for event, el in _si(zf, events=("end",)):
+                for event, el in _si(f, events=("end",)):
                     t = _ln(el.tag)
                     if t in ("p", "h"):
                         parts = []
@@ -912,7 +1034,7 @@ def _palmdoc_read_section(rec0, text_recs, start_idx=0):
                 break
         raw_text = b"".join(parts)
     elif compression == 17480:
-        raise FormatError("MOBI 使用 HUFF/CDIC 压缩，暂不支持内置解析（可安装 Calibre 后自动转换）")
+        raise FormatError("MOBI 使用 HUFF/CDIC 压缩，星流书阁内置解析器暂不支持；请先用其他工具转成 EPUB 后再放入书库")
     else:
         raise FormatError("不支持的文字压缩类型：%s" % compression)
     if text_len and len(raw_text) > text_len:
@@ -1053,7 +1175,7 @@ def _doc_text(path):
         if len(txt) > len(best):
             best = txt
     if len(best) < 20:
-        raise FormatError("DOC（Word 97-2003 旧格式）文本提取失败：请用 WPS/Word 另存为 DOCX，或安装 LibreOffice / Calibre 后重试")
+        raise FormatError("DOC（Word 97-2003 旧格式）文本提取失败：请用 WPS/Word 另存为 DOCX，再把 DOCX 放进书库；星流书阁不依赖外部转换软件")
     return {
         "text": _cap(best),
         "warnings": ["DOC 为旧版二进制格式，已尽量提取正文（可能夹杂少量乱码或漏字）；建议另存为 DOCX 以获得最佳体验"],
@@ -1061,90 +1183,513 @@ def _doc_text(path):
 
 
 # ---------------------------------------------------------------------------
-# 可选外部转换（Calibre / LibreOffice），完全离线本地调用
+# 随包开源引擎（eruditio / ebook-rs）与旧格式直读
 # ---------------------------------------------------------------------------
-def _find_ebook_convert():
-    env = os.environ.get("SHUGE_EBOOK_CONVERT", "").strip()
-    if env and os.path.isfile(env):
-        return env
-    w = shutil.which("ebook-convert")
-    if w:
-        return w
-    cands = [
-        r"C:\Program Files\Calibre2\ebook-convert.exe",
-        r"C:\Program Files (x86)\Calibre2\ebook-convert.exe",
-        os.path.expandvars(r"%LOCALAPPDATA%\Programs\Calibre2\ebook-convert.exe"),
-        os.path.expandvars(r"%LOCALAPPDATA%\Calibre2\ebook-convert.exe"),
-        "/Applications/calibre.app/Contents/MacOS/ebook-convert",
-        os.path.expanduser("~/Applications/calibre.app/Contents/MacOS/ebook-convert"),
-        "/usr/bin/ebook-convert",
-        "/usr/local/bin/ebook-convert",
-    ]
-    for p in cands:
-        if p and os.path.isfile(p):
-            return p
-    return ""
+def _tcr_text(path):
+    """TCR 是 256 项字典 + 8 位码流；自己解压后再走 decode_bytes，避免把俄文/中文老书解成乱码。"""
+    with open(path, "rb") as f:
+        raw = f.read(64 * 1024 * 1024)
+    if len(raw) < 10 or raw[:9] != b"!!8-Bit!!":
+        raise FormatError("TCR 文件头不正确，可能不是标准 TCR 或文件已损坏")
+    pos = 9
+    table = []
+    for _ in range(256):
+        if pos >= len(raw):
+            raise FormatError("TCR 字典不完整，文件可能已损坏")
+        n = raw[pos]
+        pos += 1
+        if pos + n > len(raw):
+            raise FormatError("TCR 字典越界，文件可能已损坏")
+        table.append(raw[pos:pos + n])
+        pos += n
+    out = bytearray()
+    limit = 64 * 1024 * 1024
+    chunk_size = 1024 * 1024
+    for off in range(pos, len(raw), chunk_size):
+        chunk = raw[off:off + chunk_size]
+        piece = b"".join(table[code] for code in chunk)
+        if len(out) + len(piece) > limit:
+            raise FormatError("TCR 解压后超过 64MB 上限，暂不处理")
+        out.extend(piece)
+    data = bytes(out)
+    if not data:
+        raise FormatError("TCR 解压后没有正文")
+    text, enc = decode_bytes(data)
+    # decode_bytes 的 cp1252 会把俄文西里尔字母显示成 "Ñåêðåòíàÿ" 这样的拉丁乱码；
+    # 若 cp1251 能解出成片西里尔字母，优先采用。
+    if enc == "cp1252":
+        try:
+            ru = data.decode("cp1251")
+            cyr = sum(1 for ch in ru if 0x0400 <= ord(ch) <= 0x04FF)
+            if cyr >= max(8, int(len(ru) * 0.18)):
+                text, enc = ru, "cp1251"
+        except Exception:
+            pass
+    return {"text": text, "warnings": [], "engine": "内置", "encoding": enc}
 
 
-def _find_soffice():
-    w = shutil.which("soffice") or shutil.which("libreoffice")
-    if w:
-        return w
-    for p in (
-        r"C:\Program Files\LibreOffice\program\soffice.exe",
-        r"C:\Program Files (x86)\LibreOffice\program\soffice.exe",
-        "/Applications/LibreOffice.app/Contents/MacOS/soffice",
-        "/usr/bin/soffice",
-    ):
-        if os.path.isfile(p):
-            return p
-    return ""
+def _strip_lit_engine_header(text):
+    """ebook-rs 的 LIT 输出会在正文前打两行通用元数据（标题 + Unknown Author）。"""
+    lines = text.splitlines()
+    if len(lines) >= 2 and lines[1].strip().lower() in ("unknown author", "unknown"):
+        lines = lines[2:]
+        while lines and not lines[0].strip():
+            lines = lines[1:]
+    text = "\n".join(lines)
+    # 少数 LIT 变体会把占位作者 "Unknown" 直接粘在正文最前面
+    if text.startswith("Unknown") and len(text) > 8 and text[7].isupper():
+        text = text[7:]
+    m = re.match(r"^(.{4,80}?)\1", text, re.S)
+    if m:
+        text = m.group(1) + text[2 * len(m.group(1)):]
+    return text
 
 
-def external_convert(path, ext, timeout=240):
-    """尝试用 Calibre / LibreOffice 离线转换并读取纯文本；都没有则返回 None。"""
-    conv = _find_ebook_convert()
-    tmpdir = tempfile.mkdtemp(prefix="shuge_conv_")
+def _lit_text_quality(text):
+    """LIT 双引擎择优：长度为主，惩罚乱码/控制字符/重复开头，避免只看字数选到残缺结果。"""
+    if not text:
+        return -1.0
+    compact = re.sub(r"\s+", "", text)
+    if not compact:
+        return -1.0
+    sample = compact[:20000]
+    bad = sample.count("\ufffd") + sum(1 for ch in sample if ord(ch) < 32)
+    dup = 0
+    m = re.match(r"^(.{2,80}?)\1", text.lstrip(), re.S)
+    if m:
+        chunk = m.group(1).strip()
+        if len(chunk) >= 2:
+            dup = len(chunk)
+    meaningful = sum(1 for ch in sample if ch.isalnum() or "\u4e00" <= ch <= "\u9fff")
+    score = len(compact) - bad * 20 - dup * 3
+    if meaningful < max(4, int(len(sample) * 0.15)):
+        score *= 0.5
+    return score
+
+
+def _text_with_engines(path, ext, engines, strip_ebook_header=False, timeout=180, pick_longest=False):
+    """按顺序尝试随包引擎；默认第一个成功即返回，pick_longest 时取质量最高的引擎结果。"""
+    available = [e for e in engines if ENGINES.engine_path(e)]
+    labels = {"eruditio": "Eruditio", "ebook-rs": "ebook-rs"}
+    if not available:
+        need = "、".join(labels.get(e, e) for e in engines)
+        raise FormatError(
+            "随包 %s 引擎缺失，暂时无法解析 .%s：请确认绿色包里的 vendor 目录完整（不要只复制 exe）"
+            % (need, ext.upper()))
+    errors = []
+    best = None
+    for eng in available:
+        try:
+            r = ENGINES.convert_to_text(eng, path, ext, timeout=timeout)
+        except ENGINES.EngineError as e:
+            errors.append(str(e))
+            continue
+        text = r.get("text") or ""
+        if strip_ebook_header and eng == "ebook-rs":
+            text = _strip_lit_engine_header(text)
+        if not text.strip():
+            if ext == "lit":
+                errors.append("LIT 正文为空：可能是 DRM 加密或特殊变体；星流书阁不破解商业 DRM，请导入无 DRM 的 LIT")
+            else:
+                errors.append("内置 %s 引擎没有提取到可读正文" % labels.get(eng, eng))
+            continue
+        warns = []
+        if r.get("truncated"):
+            warns.append("正文超过 64MB 上限，已截断；建议先拆分或转成 EPUB")
+        if pick_longest:
+            score = _lit_text_quality(text) if ext == "lit" else len(text)
+            if best is None or (score, len(text)) > (best[0], len(best[1])):
+                best = (score, text, eng, warns)
+            continue
+        return {"text": text, "warnings": warns, "engine": "内置引擎 · " + labels.get(eng, eng)}
+    if best is not None:
+        _score, text, eng, warns = best
+        return {"text": text, "warnings": warns, "engine": "内置引擎 · " + labels.get(eng, eng)}
+    # 优先展示“DRM/扫描版”等明确原因，否则展示第一条
+    for msg in errors:
+        if "DRM" in msg or "文字层" in msg:
+            raise FormatError(msg)
+    raise FormatError(errors[0] if errors else "内置引擎无法解析 .%s" % ext.upper())
+
+
+def _azw4_text(path):
+    """AZW4 是 Kindle 的 PDF 打印副本：切出内嵌 PDF，再用随包 ebook-rs（unpdf）提文字。"""
+    pdf_path, td = ENGINES.extract_azw4_pdf(path)
     try:
-        out_txt = os.path.join(tmpdir, "out.txt")
-        if conv:
-            try:
-                kw = {}
-                if os.name == "nt":
-                    kw["creationflags"] = getattr(subprocess, "CREATE_NO_WINDOW", 0)
-                r = subprocess.run([conv, path, out_txt], capture_output=True, timeout=timeout, **kw)
-                if os.path.isfile(out_txt) and os.path.getsize(out_txt) > 20:
-                    with open(out_txt, "rb") as f:
-                        s, enc = decode_bytes(f.read(MAX_TEXT_CHARS * 4))
-                    return _cap(_clean_text(s)), "Calibre（ebook-convert）"
-            except Exception:
-                pass
-        soff = _find_soffice()
-        if soff and ext in ("doc", "docx", "rtf", "odt", "html", "htm", "txt", "lit", "lrf", "pdb"):
-            try:
-                kw = {}
-                if os.name == "nt":
-                    kw["creationflags"] = getattr(subprocess, "CREATE_NO_WINDOW", 0)
-                r = subprocess.run(
-                    [soff, "--headless", "--norestore", "--convert-to", "txt:Text (encoded):UTF8",
-                     "--outdir", tmpdir, path],
-                    capture_output=True, timeout=timeout, **kw)
-                for fn in os.listdir(tmpdir):
-                    if fn.lower().endswith(".txt") and fn.lower() != "out.txt":
-                        fp = os.path.join(tmpdir, fn)
-                        if os.path.getsize(fp) > 20:
-                            with open(fp, "rb") as f:
-                                s, enc = decode_bytes(f.read(MAX_TEXT_CHARS * 4))
-                            return _cap(_clean_text(s)), "LibreOffice"
-            except Exception:
-                pass
-        return None
+        try:
+            r = ENGINES.convert_to_text("ebook-rs", pdf_path, "pdf", timeout=240, use_cache=False)
+        except ENGINES.EngineError as e:
+            raise FormatError(str(e))
+        text = r.get("text") or ""
+        if not text.strip():
+            raise FormatError("AZW4 内嵌 PDF 没有可提取的文字（可能是扫描图片版）")
+        return {"text": text, "warnings": ["AZW4 已按内嵌 PDF 提取文字；复杂版式可能丢失，建议保留原书"], "engine": "内置引擎 · ebook-rs"}
     finally:
-        shutil.rmtree(tmpdir, ignore_errors=True)
+        shutil.rmtree(td, ignore_errors=True)
+
+
+def _xps_text(path):
+    """XPS/OXPS 是 OPC ZIP 包：从 FixedPage 的 Glyphs@UnicodeString 里按页提取文字。"""
+    try:
+        z = zipfile.ZipFile(path)
+    except Exception as e:
+        raise FormatError("XPS/OXPS 打不开：%s" % str(e)[:80])
+    with z:
+        pages = sorted([n for n in z.namelist()
+                        if not n.endswith("/") and n.lower().endswith(".fpage")])
+        if not pages:
+            raise FormatError("XPS/OXPS 里没有找到页面（FixedPage），文件可能已损坏")
+        out_pages = []
+        for name in pages[:600]:
+            try:
+                root = _sx(z.read(name))
+            except Exception:
+                continue
+            parts = []
+            for el in root.iter():
+                if _ln(el.tag) != "Glyphs":
+                    continue
+                for k, v in el.attrib.items():
+                    if _ln(k) == "UnicodeString" and v:
+                        parts.append(v)
+            page_text = "".join(parts).strip()
+            if page_text:
+                out_pages.append(page_text)
+        text = "\n\n".join(out_pages)
+        if not text.strip():
+            raise FormatError("XPS/OXPS 没有可提取的文字（可能是纯图片页）")
+        return {"text": text, "warnings": ["XPS/OXPS 目前只提取文字，版式与图片不保留；可转 EPUB 后阅读"], "engine": "内置"}
 
 
 # ---------------------------------------------------------------------------
-# 统一入口
+# 第5波格式扩展：MHT/MHTML、WebArchive、JAD/JAR、WPS、FB2.ZIP、归档单本探测
+# ---------------------------------------------------------------------------
+def _decode_html_bytes(raw, charset=None):
+    """按声明编码解码 HTML/文本字节；缺失或失败时走评分嗅探。返回 (text, encoding)。"""
+    if charset:
+        try:
+            return raw.decode(charset), charset
+        except Exception:
+            pass
+    return decode_bytes(raw)
+
+
+def _payload_bytes(part):
+    """按 CTE 把邮件部分载荷解码为字节（避开 email 库 str/bytes 边界问题）。"""
+    cte = (part.get("Content-Transfer-Encoding") or "").lower().strip()
+    raw = part.get_payload()
+    if isinstance(raw, list) or raw is None:
+        return b""
+    if cte == "base64":
+        try:
+            return base64.b64decode(raw + "==")
+        except Exception:
+            return b""
+    if cte in ("quoted-printable", "quoted_printable"):
+        try:
+            return quopri.decodestring(raw.encode("utf-8", "replace"))
+        except Exception:
+            return raw.encode("utf-8", "replace")
+    if isinstance(raw, str):
+        return raw.encode("utf-8", "replace")
+    return raw
+
+
+def _mht_text(path):
+    with open(path, "rb") as f:
+        raw = f.read(MAX_TEXT_CHARS * 4 + 1024 * 1024)
+    try:
+        msg = email.message_from_bytes(raw, policy=_email_policy.default)
+    except Exception as e:
+        raise FormatError("MHT/MHTML 网页存档解析失败：%s" % str(e)[:80])
+    if not isinstance(msg, email.message.Message):
+        raise FormatError("MHT/MHTML 不是有效的多部分邮件存档")
+    html_part = None
+    text_part = None
+    for part in msg.walk():
+        if part.is_multipart():
+            continue
+        ct = part.get_content_type()
+        if ct == "text/html" and html_part is None:
+            html_part = part
+        elif ct == "text/plain" and text_part is None:
+            text_part = part
+    part = html_part or text_part
+    if part is None:
+        raise FormatError("MHT/MHTML 中没有找到 HTML 或纯文本正文（可能只含图片/样式资源）")
+    body = _payload_bytes(part)
+    if not body.strip():
+        raise FormatError("MHT/MHTML 正文为空")
+    s, enc = _decode_html_bytes(body, part.get_content_charset())
+    text, title = html_to_text(s)
+    if len(text) < 10:
+        raise FormatError("MHT/MHTML 中几乎没有可读正文")
+    return {"text": text, "title": title, "warnings": ["MHT/MHTML 仅提取正文文字；外链图片与脚本不会加载"]}
+
+
+def _webarchive_text(path):
+    with open(path, "rb") as f:
+        raw = f.read(MAX_TEXT_CHARS * 4 + 1024 * 1024)
+    try:
+        root = plistlib.loads(raw)
+    except Exception as e:
+        raise FormatError("WebArchive 解析失败：不是有效的 plist（XML/bplist），%s" % str(e)[:60])
+    if not isinstance(root, dict):
+        raise FormatError("WebArchive 结构不完整：缺少根字典")
+    main = root.get("WebMainResource")
+    if not isinstance(main, dict):
+        raise FormatError("WebArchive 缺少 WebMainResource 主资源记录")
+    body = main.get("WebResourceData")
+    if body is None:
+        raise FormatError("WebArchive 主资源缺少 WebResourceData 数据")
+    if isinstance(body, str):
+        body = body.encode("utf-8", "replace")
+    mime = str(main.get("WebResourceMIMEType") or "").lower()
+    if mime and ("html" not in mime and "text" not in mime and "xhtml" not in mime):
+        raise FormatError("WebArchive 主资源类型为 %s，不是 HTML 网页，暂不能作为书籍阅读" % mime)
+    enc_name = main.get("WebResourceTextEncodingName")
+    s, enc = _decode_html_bytes(body, enc_name)
+    text, title = html_to_text(s)
+    if len(text) < 10:
+        raise FormatError("WebArchive 中几乎没有可读正文（可能是纯图片页）")
+    return {"text": text, "title": title, "warnings": ["WebArchive 仅提取正文文字；外链资源不会加载"]}
+
+
+def _jad_meta(raw):
+    s, enc = decode_bytes(raw)
+    meta = {}
+    for ln in s.splitlines():
+        if ":" in ln:
+            k, _, v = ln.partition(":")
+            meta[k.strip().lower()] = v.strip()
+    return meta
+
+
+def _jad_text(path):
+    with open(path, "rb") as f:
+        raw = f.read(2 * 1024 * 1024)
+    if not raw.strip():
+        raise FormatError("JAD 文件为空")
+    meta = _jad_meta(raw)
+    title = meta.get("midlet-name") or meta.get("name") or os.path.splitext(os.path.basename(path))[0]
+    author = meta.get("midlet-vendor") or meta.get("vendor") or ""
+    desc = meta.get("midlet-description") or meta.get("description") or ""
+    warnings = []
+    # 同目录配对 .jar：找到则一并读取（jar 内文本），找不到则明确提示
+    base = os.path.splitext(path)[0]
+    jar_path = base + ".jar"
+    text = ""
+    if os.path.isfile(jar_path):
+        try:
+            jar_res = _jar_text(jar_path)
+            text = jar_res.get("text") or ""
+            warnings.extend(jar_res.get("warnings") or [])
+            warnings.append("已在同目录找到配对的 .jar，正文取自该 JAR")
+        except FormatError as e:
+            warnings.append("配对 .jar 读取失败：%s" % str(e)[:80])
+    else:
+        # 没有配对 jar：JAD 本身只是描述清单，可读信息有限
+        info_lines = []
+        for k in ("midlet-name", "midlet-vendor", "midlet-version", "midlet-description",
+                  "midlet-info-url", "midlet-icon"):
+            if meta.get(k):
+                info_lines.append("%s：%s" % (k, meta[k]))
+        text = "\n".join(info_lines) or title
+        warnings.append("同目录未找到配对的 .jar，仅按 JAD 描述清单读取；请把同名 .jar 放在一起后再阅读正文")
+    if len(text.strip()) < 1:
+        raise FormatError("JAD 中没有可读信息")
+    return {"text": text, "title": title, "author": author, "description": desc, "warnings": warnings}
+
+
+def _zip_entries(path):
+    """安全列出 ZIP 内条目（只读文件名与大小，不解压）。返回 [(name, size)]。"""
+    out = []
+    with zipfile.ZipFile(path) as z:
+        for i in z.infolist():
+            if i.is_dir() or i.filename.endswith("/"):
+                continue
+            out.append((i.filename.replace("\\", "/"), i.file_size))
+    return out
+
+
+def _inner_text_from_bytes(name, body):
+    """按内层条目扩展名把字节转成纯文本。"""
+    ext = composite_book_ext(name) or os.path.splitext(name)[1].lower().lstrip(".")
+    if ext in ("html", "htm", "xhtml"):
+        s, _enc = decode_bytes(body)
+        text, _t = html_to_text(s)
+        return text
+    if ext == "fb2":
+        res = _fb2_result(body)
+        return res.get("text") or ""
+    s, _enc = decode_bytes(body)
+    return s.replace("\r\n", "\n").replace("\r", "\n")
+
+
+def _jar_text(path):
+    try:
+        zf = zipfile.ZipFile(path)
+    except Exception:
+        raise FormatError(".jar 不是有效的 ZIP 包（旧手机小说 JAR 本质为 ZIP）；不会执行包内任何代码")
+    with zf:
+        names = zf.namelist()
+        if len(names) > ARCHIVE_MAX_ENTRIES:
+            raise FormatError("JAR 内条目过多，超过安全上限，暂不处理")
+        # 只读取文本类条目；.class/.dex 等代码一律不读取、不执行
+        text_exts = ("txt", "html", "htm", "xhtml", "fb2")
+        def rank(n):
+            e = os.path.splitext(n)[1].lower().lstrip(".")
+            order = {"txt": 0, "html": 1, "htm": 1, "xhtml": 1, "fb2": 2}
+            return order.get(e, 9)
+        entries = [n for n in names if not n.endswith("/")
+                   and os.path.splitext(n)[1].lower().lstrip(".") in text_exts
+                   and not any(seg in ("__MACOSX",) for seg in n.split("/"))]
+        entries.sort(key=lambda n: (rank(n), _natural_key(n)))
+        if not entries:
+            raise FormatError("JAR 内没有找到可读取的文本文件（.txt/.html/.fb2）；包内代码不会被执行")
+        blocks = []
+        total = 0
+        warnings = []
+        if len(entries) > 1:
+            warnings.append("检测到多个文本文件：按顺序合并为第 1/%d… 部分" % len(entries))
+        for idx, name in enumerate(entries, 1):
+            try:
+                body = zf.read(name)
+            except Exception:
+                continue
+            if len(body) > MAX_TEXT_CHARS * 4:
+                body = body[:MAX_TEXT_CHARS * 4]
+            block = _inner_text_from_bytes(name, body)
+            block = _clean_text(block)
+            if not block:
+                continue
+            if len(entries) > 1:
+                blocks.append("—— 第 %d/%d 部分（%s）——" % (idx, len(entries), os.path.basename(name)))
+            blocks.append(block)
+            total += len(block)
+            if total >= MAX_TEXT_CHARS:
+                break
+    text = "\n\n".join(blocks)
+    if len(text.strip()) < 1:
+        raise FormatError("JAR 内文本提取为空")
+    return {"text": text, "warnings": warnings}
+
+
+def _wps_text(path):
+    with open(path, "rb") as f:
+        raw = f.read(80 * 1024 * 1024)
+    if len(raw) < 4:
+        raise FormatError("WPS 文件过短，无法识别")
+    if raw[:2] == b"PK":
+        # 新格式 WPS 本质为 OOXML，复用 DOCX 解析
+        return _docx_text(path)
+    if raw[:8] == b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1":
+        # 旧版 WPS 为 OLE 复合文档：尽力扫描可读文本片段，不做任何执行/宏展开
+        best = _scan_ole_text(raw)
+        if len(best) < 20:
+            raise FormatError("旧版 WPS 文本提取失败：文件可能是纯图片、加密或特殊变体")
+        return {"text": _cap(best),
+                "warnings": ["旧版 WPS 为尽力提取，可能有乱码或顺序误差；可在阅读器手动切换编码，或另存为 DOCX/TXT"]}
+    raise FormatError("不是有效的 WPS 文件（缺少 ZIP/OLE 文件头）")
+
+
+def _scan_ole_text(raw):
+    """在 OLE 复合文档字节流中尽力扫描 UTF-16LE / GBK / UTF-8 可读片段。"""
+    runs = []
+    for parity in (0, 1):
+        run = []
+        for i in range(parity, len(raw) - 1, 2):
+            code = raw[i] | (raw[i + 1] << 8)
+            if _doc_char_ok(code):
+                run.append(chr(code))
+            else:
+                if len(run) < 10:
+                    pass
+                if len(run) >= 10:
+                    runs.append("".join(run).strip())
+                run = []
+        if len(run) >= 10:
+            runs.append("".join(run).strip())
+    txt16 = _clean_text("\n".join(runs))
+    best = txt16
+    for enc in ("gb18030", "utf-8"):
+        try:
+            s = raw.decode(enc, "replace")
+            s = _clean_text(s)
+            if len(s) > len(best):
+                best = s
+        except Exception:
+            continue
+    return best
+
+
+def _fb2zip_text(path):
+    try:
+        zf = zipfile.ZipFile(path)
+    except Exception:
+        raise FormatError(".fb2.zip 不是有效的 ZIP 包")
+    with zf:
+        names = [n for n in zf.namelist() if not n.endswith("/")]
+        fb2 = [n for n in names if n.lower().endswith(".fb2")]
+        if not fb2:
+            raise FormatError(".fb2.zip 内没有找到 .fb2 正文文件")
+        body = zf.read(fb2[0])
+    res = _fb2_result(body)
+    return res
+
+
+def _archive_inner_ext(name):
+    n = name.replace("\\", "/")
+    ext = composite_book_ext(n)
+    if ext:
+        return ext
+    return os.path.splitext(n)[1].lower().lstrip(".")
+
+
+def _is_archive_book_entry(name):
+    n = name.replace("\\", "/")
+    parts = n.split("/")
+    if any(seg in _ARCHIVE_IGNORE_NAMES for seg in parts):
+        return False
+    ext = _archive_inner_ext(n)
+    return ext in _ARCHIVE_BOOK_EXTS
+
+
+def probe_archive_single_book(path, ext):
+    """归档内若只含一本受支持电子书，返回 {"name": 内部相对路径, "ext": 扩展名}；否则 None。
+
+    只做清单探测，不解压、不写盘；忽略 __MACOSX/.DS_Store/Thumbs.db/目录/说明文件。
+    """
+    ext = (ext or "").lower()
+    entries = []
+    try:
+        if ext == "zip" or ext == "jar":
+            entries = [n for n, _sz in _zip_entries(path)]
+        elif ext in ("tar", "tar.gz", "tar.bz2", "tar.xz", "tgz", "tbz", "tbz2", "txz", "gz", "bz2", "xz"):
+            with tarfile.open(path, "r:*") as tf:
+                entries = [m.name for m in tf.getmembers() if not m.isdir()]
+        elif ext in ("rar", "7z"):
+            try:
+                import shuge_archive as _ARCH
+                listing, err = _ARCH.list_entries(path, "")
+                if err:
+                    return None
+                entries = [e["name"] for e in listing if not e.get("dir")]
+            except Exception:
+                return None
+        else:
+            return None
+    except Exception:
+        return None
+    books = [n for n in entries if _is_archive_book_entry(n)]
+    if len(books) != 1:
+        return None
+    name = books[0]
+    return {"name": name, "ext": _archive_inner_ext(name)}
+
+
+# ---------------------------------------------------------------------------
+# 统一入口（全部内置解析；不调用任何外部程序）
 # ---------------------------------------------------------------------------
 def extract_book_text(path, ext=None, converter=True):
     """把任意受支持的文本文档格式提取为纯文本。
@@ -1185,32 +1730,56 @@ def extract_book_text(path, ext=None, converter=True):
         elif ext == "umd":
             res = _umd_text(path)
         elif ext in ("mobi", "prc", "pdb", "azw", "azw3"):
-            res = _mobi_text(path)
+            try:
+                res = _mobi_text(path)
+            except FormatError:
+                # 内置 MOBI/PDB 解析器只覆盖最常见的 PalmDOC/KF8 子集；
+                # Palm 系 eReader/Plucker/Haodoo/zTXT 等子格式由 eruditio 兜底。
+                res = _text_with_engines(path, ext, ["eruditio"] if ext == "pdb" else ["ebook-rs"])
         elif ext == "doc":
             res = _doc_text(path)
+        elif ext == "tcr":
+            res = _tcr_text(path)
+        elif ext == "rb":
+            res = _text_with_engines(path, ext, ["ebook-rs", "eruditio"])
+        elif ext == "lit":
+            res = _text_with_engines(path, ext, ["ebook-rs", "eruditio"], strip_ebook_header=True, pick_longest=True)
+        elif ext in ("lrf", "snb", "pml", "pmlz", "chm", "djvu", "djv", "txtz", "htmlz", "oeb", "fbz"):
+            res = _text_with_engines(path, ext, ["eruditio"], timeout=240 if ext in ("chm", "djvu", "djv") else 180)
+        elif ext == "kfx":
+            res = _text_with_engines(path, ext, ["ebook-rs"])
+        elif ext == "azw4":
+            res = _azw4_text(path)
+        elif ext in ("xps", "oxps"):
+            res = _xps_text(path)
+        elif ext in ("mht", "mhtml"):
+            res = _mht_text(path)
+        elif ext == "webarchive":
+            res = _webarchive_text(path)
+        elif ext == "jad":
+            res = _jad_text(path)
+        elif ext == "jar":
+            res = _jar_text(path)
+        elif ext == "wps":
+            res = _wps_text(path)
+        elif ext == "fb2.zip":
+            res = _fb2zip_text(path)
     except FormatError as e:
         err = str(e)
     except Exception as e:
         err = "解析 %s 时出错：%s" % (ext.upper(), str(e)[:120])
 
     if res is None:
-        if converter:
-            conv = external_convert(path, ext)
-            if conv:
-                text, engine = conv
-                if len(text) >= 10:
-                    res = {"text": text, "warnings": ["已通过 %s 自动转换" % engine], "engine": engine}
-        if res is None:
-            if err:
-                raise FormatError(err)
-            if ext in CONVERT_ONLY_EXTS:
-                names = {"lit": "Microsoft Reader (LIT)", "lrf": "索尼 LRF（BBeB）", "tcr": "TCR",
-                         "snb": "SNB 掌上书苑", "pml": "Palm Markup Language (PML)"}
-                raise FormatError(
-                    "星流书阁内置暂不支持直接解析 %s，本机也没有找到 Calibre（ebook-convert）或 LibreOffice："
-                    "可安装免费的 Calibre 后重试（星流书阁会自动调用它离线转换），或先用其他软件转成 EPUB/TXT"
-                    % names.get(ext, ext.upper()))
-            raise FormatError("暂不支持直接阅读 .%s 格式：可安装 Calibre（ebook-convert）后由星流书阁自动转换，或用系统程序打开" % ext.upper())
+        if err:
+            raise FormatError(err)
+        if ext in CONVERT_ONLY_EXTS:
+            names = {"lit": "Microsoft Reader (LIT)", "lrf": "索尼 LRF（BBeB）", "tcr": "TCR",
+                     "snb": "SNB 掌上书苑", "pml": "Palm Markup Language (PML)"}
+            raise FormatError(
+                "星流书阁内置解析器暂不支持 %s：软件不依赖外部转换程序，不会要求你安装 Calibre/LibreOffice；"
+                "请先把这本书转成 EPUB 或 TXT 再放进书库"
+                % names.get(ext, ext.upper()))
+        raise FormatError("暂不支持直接解析 .%s 格式：星流书阁不依赖外部程序，请先转成 EPUB/TXT 再放进书库" % ext.upper())
     res.setdefault("title", "")
     res.setdefault("author", "")
     res.setdefault("series", "")

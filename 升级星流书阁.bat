@@ -9,13 +9,13 @@ echo.
 if exist "runtime\python\python.exe" goto :use_runtime
 where py >nul 2>nul
 if not errorlevel 1 goto :use_py
-python upgrade_portable.py --new "%~dp0."
+python upgrade_portable.py --new "%~dp0." --takeover
 goto :done
 :use_py
-py -3 upgrade_portable.py --new "%~dp0."
+py -3 upgrade_portable.py --new "%~dp0." --takeover
 goto :done
 :use_runtime
-"runtime\python\python.exe" upgrade_portable.py --new "%~dp0."
+"runtime\python\python.exe" upgrade_portable.py --new "%~dp0." --takeover
 :done
 echo.
 pause

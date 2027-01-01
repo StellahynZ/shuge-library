@@ -1,13 +1,12 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""Package a staged 星流书阁 portable directory into a deterministic UTF-8 ZIP.
+r"""Package a staged 星流书阁 portable directory into a deterministic UTF-8 ZIP.
 
 Usage:
-  python scripts/package_release.py --root build/stage/星流书阁 --version V2.5.20261230.9 \
-      --output dist/XingliuShuge-V2.5.20261230.9-windows-portable-unsigned.zip \
-      --sha256-file dist/SHA256SUMS.txt
-  python scripts/package_release.py --find-root signed --version V2.5.20261230.9 \
-      --output dist/XingliuShuge-V2.5.20261230.9-windows-portable-signed.zip --sha256-file dist/SHA256SUMS.txt
+  python scripts/package_release.py --root build/stage/星流书阁 --version V2.5.20261231.26 \
+      --output dist/XingliuShuge-V2.5.20261231.26-windows-portable-unsigned.zip \      --sha256-file dist/SHA256SUMS.txt
+  python scripts/package_release.py --find-root signed --version V2.5.20261231.26 \
+      --output dist/XingliuShuge-V2.5.20261231.26-windows-portable-signed.zip --sha256-file dist/SHA256SUMS.txt
 """
 import argparse
 import hashlib
@@ -21,7 +20,20 @@ EXCLUDE_DIRS = {"__pycache__", "data", ".git"}
 FORBIDDEN_NAMES = {"config.json", "runtime.json", "assistant_token", "password_dict.txt"}
 FORBIDDEN_DIRS = {"data", "backups", "_上传", "_已解压", "_书阁回收站", "_升级备份", "_upgrade_backups"}
 FORBIDDEN_SUFFIXES = (".db", ".sqlite", ".sqlite3", ".db-wal", ".db-shm", ".db-journal", ".bak")
-REQUIRED_FILES = ("server.py", "web/index.html", "启动星流书阁.bat", "星流书阁.exe", "升级星流书阁.bat", "upgrade_portable.py")
+REQUIRED_FILES = ("server.py", "shuge_archive.py", "shuge_auth.py", "shuge_backupx.py",
+                  "shuge_books.py", "shuge_engines.py", "shuge_errors.py", "shuge_exports.py",
+                  "shuge_authors.py", "shuge_dict.py", "shuge_ext.py", "shuge_extapi.py", "shuge_formats.py", "shuge_fts.py", "shuge_gather.py",
+                  "shuge_inbox.py", "shuge_isbn.py", "shuge_lab.py", "shuge_maint.py",
+                  "shuge_merge.py", "shuge_multidevice.py", "shuge_offline.py", "shuge_ops.py",
+                  "shuge_overview.py", "shuge_purify.py", "shuge_qr.py", "shuge_readq.py",
+                  "shuge_remote.py", "shuge_safety.py", "shuge_undo.py", "shuge_vaccine.py",
+                  "shuge_versions.py", "seed/seed_vaccine_v1.json",
+                  "web/index.html", "web/toolbox.js", "web/sw.js",
+                  "启动星流书阁.bat", "星流书阁.exe", "升级星流书阁.bat", "upgrade_portable.py",
+                  "vendor/7zip/win64/7z.exe", "vendor/7zip/win64/7z.dll",
+                  "vendor/7zip/win32/7z.exe", "vendor/7zip/win32/7z.dll",
+                  "vendor/eruditio/win64/eruditio-convert.exe", "vendor/eruditio/LICENSE",
+                  "vendor/ebook-rs/win64/ebook-rs.exe", "vendor/ebook-rs/LICENSE")
 
 
 def find_app_root(search_dir: str):
@@ -109,7 +121,7 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--root", help="staged 星流书阁 directory")
     ap.add_argument("--find-root", help="search this directory for the 星流书阁 folder instead of --root")
-    ap.add_argument("--version", required=True, help="version string, e.g. V2.5.20261230.9")
+    ap.add_argument("--version", required=True, help="version string, e.g. V2.5.20261231.26")
     ap.add_argument("--output", required=True, help="output zip path")
     ap.add_argument("--sha256-file", help="append 'SHA256  filename' line to this file")
     args = ap.parse_args()

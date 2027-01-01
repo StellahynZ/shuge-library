@@ -8,6 +8,7 @@ import hashlib
 import secrets
 import threading
 import socket
+import sys
 import ipaddress
 
 CORE = None  # 由 server.py 注入（提供 db() 等）
@@ -251,21 +252,134 @@ def _is_lan_ipv4(ip):
         return False
 
 
-def lan_urls(port):
-    """仅枚举本机局域网 IPv4 地址；不向任何外部地址发包或建立连接。"""
-    ips = set()
+def _windows_adapter_ips():
+    """纯本地读取 Windows 网卡 IPv4（含移动热点/Direct 虚拟网卡），不发起任何网络请求。"""
+    if not sys.platform.startswith("win"):
+        return []
+    try:
+        import ctypes
+        from ctypes import wintypes
+
+        class SOCKET_ADDRESS(ctypes.Structure):
+            _fields_ = [("lpSockaddr", ctypes.c_void_p), ("iSockaddrLength", ctypes.c_int)]
+
+        class SOCKADDR_IN(ctypes.Structure):
+            _fields_ = [("sin_family", ctypes.c_ushort), ("sin_port", ctypes.c_ushort),
+                        ("sin_addr", ctypes.c_ubyte * 4), ("sin_zero", ctypes.c_ubyte * 8)]
+
+        class IP_ADAPTER_UNICAST_ADDRESS(ctypes.Structure):
+            pass
+
+        IP_ADAPTER_UNICAST_ADDRESS._fields_ = [
+            ("Length", wintypes.ULONG), ("Flags", wintypes.DWORD),
+            ("Next", ctypes.POINTER(IP_ADAPTER_UNICAST_ADDRESS)),
+            ("Address", SOCKET_ADDRESS),
+        ]
+
+        class IP_ADAPTER_ADDRESSES(ctypes.Structure):
+            pass
+
+        IP_ADAPTER_ADDRESSES._fields_ = [
+            ("Length", wintypes.ULONG), ("IfIndex", wintypes.DWORD),
+            ("Next", ctypes.POINTER(IP_ADAPTER_ADDRESSES)),
+            ("AdapterName", ctypes.c_char_p),
+            ("FirstUnicastAddress", ctypes.POINTER(IP_ADAPTER_UNICAST_ADDRESS)),
+            ("FirstAnycastAddress", ctypes.c_void_p),
+            ("FirstMulticastAddress", ctypes.c_void_p),
+            ("FirstDnsServerAddress", ctypes.c_void_p),
+            ("DnsSuffix", ctypes.c_wchar_p),
+            ("Description", ctypes.c_wchar_p),
+            ("FriendlyName", ctypes.c_wchar_p),
+            ("PhysicalAddress", ctypes.c_ubyte * 8),
+            ("PhysicalAddressLength", wintypes.DWORD),
+            ("Flags", wintypes.DWORD), ("Mtu", wintypes.DWORD),
+            ("IfType", wintypes.DWORD), ("OperStatus", ctypes.c_int),
+        ]
+
+        af_inet = 2
+        flags = 0x000E  # SKIP_ANYCAST | SKIP_MULTICAST | SKIP_DNS_SERVER
+        size = wintypes.ULONG(15000)
+        buf = None
+        for _ in range(4):
+            buf = ctypes.create_string_buffer(size.value)
+            ret = ctypes.windll.iphlpapi.GetAdaptersAddresses(
+                wintypes.ULONG(af_inet), wintypes.ULONG(flags), None, buf, ctypes.byref(size))
+            if ret == 0:
+                break
+            if ret != 111:  # ERROR_BUFFER_OVERFLOW
+                return []
+        else:
+            return []
+        out = []
+        cur = ctypes.cast(buf, ctypes.POINTER(IP_ADAPTER_ADDRESSES))
+        while cur:
+            a = cur.contents
+            if int(a.OperStatus) == 1:  # IfOperStatusUp
+                desc = " ".join([str(a.Description or ""), str(a.FriendlyName or "")]).strip()
+                ua = a.FirstUnicastAddress
+                while ua:
+                    try:
+                        sa = ctypes.cast(ua.contents.Address.lpSockaddr, ctypes.POINTER(SOCKADDR_IN)).contents
+                        ip = socket.inet_ntoa(bytes(sa.sin_addr))
+                        if _is_lan_ipv4(ip):
+                            out.append((ip, desc))
+                    except Exception:
+                        pass
+                    ua = ua.contents.Next
+            cur = a.Next
+        return out
+    except Exception:
+        return []
+
+
+def _local_ip_details():
+    """返回 {ip: 网卡描述}；只查本机接口与 hosts，不发任何外部请求。"""
+    ips = {}
     try:
         for info in socket.getaddrinfo(socket.gethostname(), None, socket.AF_INET):
             ip = info[4][0]
             if ip and _is_lan_ipv4(ip):
-                ips.add(ip)
+                ips.setdefault(ip, "")
     except Exception:
         pass
-    # 补充：通过 hosts 解析本机名（纯本地解析，不发外部请求）
     try:
         for ip in socket.gethostbyname_ex(socket.gethostname())[2]:
             if ip and _is_lan_ipv4(ip):
-                ips.add(ip)
+                ips.setdefault(ip, "")
     except Exception:
         pass
-    return ["http://%s:%d/" % (ip, port) for ip in sorted(ips)]
+    for ip, desc in _windows_adapter_ips():
+        ips[ip] = desc or ips.get(ip, "")
+    return ips
+
+
+def _classify_ip(ip, desc=""):
+    """按常见地址/网卡名识别电脑移动热点与手机热点（只作排序和提示，不改变私网边界）。"""
+    d = (desc or "").lower()
+    if ip == "192.168.137.1" or ip.startswith("192.168.137.") or "wi-fi direct" in d or "mobile hotspot" in d or "移动热点" in d:
+        return "hotspot_pc", "电脑移动热点"
+    if ip.startswith("192.168.43.") or ip.startswith("172.20.10."):
+        return "hotspot_phone", "手机热点"
+    if ip.startswith("169.254."):
+        return "linklocal", "链路本地"
+    if "wi-fi" in d or "wlan" in d or "wireless" in d or "无线" in d:
+        return "wifi", "Wi-Fi（可能是手机热点）"
+    return "lan", "局域网 / 有线"
+
+
+def lan_candidates(port):
+    """返回本机可用的局域网地址，排序优先电脑移动热点、其次手机热点/Wi-Fi、普通局域网。"""
+    details = _local_ip_details()
+    out = []
+    for ip, desc in details.items():
+        kind, label = _classify_ip(ip, desc)
+        out.append({"ip": ip, "url": "http://%s:%d/" % (ip, port),
+                    "kind": kind, "label": label, "iface": desc or ""})
+    rank = {"hotspot_pc": 0, "hotspot_phone": 1, "wifi": 2, "lan": 3, "linklocal": 4}
+    out.sort(key=lambda x: (rank.get(x["kind"], 9), tuple(int(z) for z in x["ip"].split("."))))
+    return out
+
+
+def lan_urls(port):
+    """仅枚举本机局域网 IPv4 地址；不向任何外部地址发包或建立连接。"""
+    return [c["url"] for c in lan_candidates(port)]

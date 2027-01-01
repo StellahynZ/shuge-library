@@ -24,10 +24,23 @@ jobs:
         with:
           python-version: "3.12"
 
-      - name: Compile Python sources
+      - name: Compile Python sources (all active modules and scripts)
         shell: pwsh
         run: |
-          python -m py_compile server.py shuge_auth.py shuge_ext.py shuge_formats.py shuge_fts.py shuge_ops.py shuge_qr.py scripts/package_release.py
+          python -m compileall -q server.py upgrade_portable.py scripts
+          Get-ChildItem -Filter "shuge_*.py" | ForEach-Object { python -m py_compile $_.FullName }
+          if ($LASTEXITCODE -ne 0) { throw "python compile failed" }
+
+      - name: Outbound audit (no external network clients)
+        shell: pwsh
+        run: python scripts/audit_no_outbound.py
+
+      - name: Check generated offline manual (help-data.js) is up to date
+        shell: pwsh
+        run: |
+          python scripts/docs2help.py
+          git diff --exit-code -- web/help-data.js
+          if ($LASTEXITCODE -ne 0) { throw "web/help-data.js is stale: run python scripts/docs2help.py and commit it" }
 
       - name: Build unsigned Windows portable staging folder
         shell: pwsh
@@ -41,6 +54,19 @@ jobs:
           if (-not (Test-Path (Join-Path $app "星流书阁.exe"))) { throw "missing 星流书阁.exe" }
           if (-not (Test-Path (Join-Path $app "runtime/python/python.exe"))) { throw "missing runtime python" }
           if (-not (Test-Path (Join-Path $app "web/app.js"))) { throw "missing web/app.js" }
+          if (-not (Test-Path (Join-Path $app "web/help-data.js"))) { throw "missing web/help-data.js" }
+          if (-not (Test-Path (Join-Path $app "LICENSE"))) { throw "missing LICENSE" }
+          if (-not (Test-Path (Join-Path $app "CLA.md"))) { throw "missing CLA.md" }
+          if (-not (Test-Path (Join-Path $app "TRADEMARK.md"))) { throw "missing TRADEMARK.md" }
+          if (-not (Test-Path (Join-Path $app "GOVERNANCE.md"))) { throw "missing GOVERNANCE.md" }
+          if (-not (Test-Path (Join-Path $app "ROADMAP.md"))) { throw "missing ROADMAP.md" }
+          if ((Get-Content -LiteralPath (Join-Path $app "LICENSE") -Raw) -notmatch "GNU AFFERO GENERAL PUBLIC LICENSE") { throw "LICENSE is not AGPL-3.0" }
+          if (Test-Path (Join-Path $app "docs/星流书阁交接文档.md")) { throw "internal handover doc must not be shipped" }
+          if (Test-Path (Join-Path $app "docs/护读增强说明.md") -eq $false) { throw "missing docs/护读增强说明.md" }
+          if (-not (Test-Path (Join-Path $app "vendor/7zip/win64/7z.exe"))) { throw "missing bundled 7z.exe" }
+          if (-not (Test-Path (Join-Path $app "vendor/7zip/win64/7z.dll"))) { throw "missing bundled 7z.dll" }
+          if (-not (Test-Path (Join-Path $app "vendor/eruditio/win64/eruditio-convert.exe"))) { throw "missing bundled eruditio-convert.exe" }
+          if (-not (Test-Path (Join-Path $app "vendor/ebook-rs/win64/ebook-rs.exe"))) { throw "missing bundled ebook-rs.exe" }
           & (Join-Path $app "runtime/python/python.exe") --version
           & (Join-Path $app "runtime/python/python.exe") -m py_compile (Join-Path $app "server.py")
 
@@ -51,3 +77,32 @@ jobs:
           $version = $line.Matches[0].Groups[1].Value
           python scripts/package_release.py --root "build/stage/星流书阁" --version $version --output "dist/XingliuShuge-$version-windows-portable-unsigned.zip" --sha256-file dist/SHA256SUMS.txt
           Get-Content dist/SHA256SUMS.txt
+
+  windows-browser-regression:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install Playwright (Chromium fallback; Edge is preinstalled on Windows runners)
+        shell: pwsh
+        run: |
+          python -m pip install --quiet playwright
+          python -m playwright install chromium
+
+      - name: Contrast check (WCAG tokens)
+        shell: pwsh
+        run: python scripts/check_contrast.py
+
+      - name: Regression v56 (privacy enhancements, Windows Edge/Chromium)
+        shell: pwsh
+        run: python scripts/regression_v56_enhance.py
+
+      - name: Regression v57 (tutorial + Phase 1B–4 iteration, Windows Edge/Chromium)
+        shell: pwsh
+        run: python scripts/regression_v57_iteration.py

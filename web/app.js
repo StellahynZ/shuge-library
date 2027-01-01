@@ -53,13 +53,13 @@
       { key: 'customBg', label: '自定义背景色', desc: '覆盖阅读底色的自定义颜色（留空跟随底色）', keywords: 'custom background color 自定义 背景色 颜色', type: 'color', def: '', advanced: true, clean: function (v) { return hexColor(v, ''); } },
       { key: 'wpDim', label: '壁纸暗化', desc: '阅读壁纸压暗程度（0.15–0.8）', keywords: 'wallpaper dim 壁纸 暗化 压暗', type: 'slider', min: 0.15, max: 0.8, step: 0.05, def: 0.45, advanced: true, clean: function (v) { return Math.round(num(v, 0.45, 0.15, 0.8) * 100) / 100; } },
       { key: 'wpBlur', label: '壁纸模糊强度', desc: '阅读壁纸高斯模糊强度（0–12 px）', keywords: 'wallpaper blur 壁纸 模糊', type: 'slider', min: 0, max: 12, step: 1, def: 0, advanced: true, clean: function (v) { return int(v, 0, 0, 12); } },
-      { key: 'autoHideChrome', label: '工具栏自动显隐', desc: '阅读时轻点正文隐藏工具栏，再点恢复', keywords: 'auto hide toolbar chrome 工具栏 自动 显隐 隐藏', type: 'toggle', def: true, clean: function (v) { return bool(v, true); } },
+      { key: 'autoHideChrome', label: '沉浸时自动显隐工具栏', desc: '沉浸全屏时轻点正文隐藏工具栏，再点恢复；普通阅读顶栏常驻', keywords: 'auto hide toolbar chrome 工具栏 自动 显隐 隐藏', type: 'toggle', def: true, clean: function (v) { return bool(v, true); } },
       { key: 'autoMarkReading', label: '打开书自动标在读', desc: '打开一本书时自动把状态标为在读', keywords: 'auto mark reading 在读 自动 标记', type: 'toggle', def: true, advanced: true, clean: function (v) { return bool(v, true); } },
       { key: 'autoMarkDone', label: '读完自动标已读', desc: '进度到末尾时自动标为已读', keywords: 'auto mark done 已读 读完 自动', type: 'toggle', def: true, advanced: true, clean: function (v) { return bool(v, true); } },
       { key: 'swipe', label: '翻章防误触灵敏度', desc: '低：更容易翻章；高：更不容易误触（不弱于默认安全阈值）', keywords: 'swipe sensitivity touch 翻章 滑动 误触 灵敏度', type: 'seg', options: [['low', '低'], ['mid', '中'], ['high', '高']], def: 'mid', clean: function (v) { return str(v, 'mid', ['low', 'mid', 'high']); } }
     ],
     shelf: [
-      { key: 'layout', label: '书架视图', desc: '封面墙网格或列表行', keywords: 'layout grid list 视图 网格 列表 封面墙', type: 'seg', options: [['grid', '网格'], ['list', '列表']], def: 'grid', clean: function (v) { return str(v, 'grid', ['grid', 'list']); } },
+      { key: 'layout', label: '书架视图', desc: '封面墙网格、列表行或立体书架', keywords: 'layout grid list shelf3d 3d 视图 网格 列表 立体', type: 'seg', options: [['grid', '网格'], ['list', '列表'], ['shelf3d', '立体书架']], def: 'grid', clean: function (v) { return str(v, 'grid', ['grid', 'list', 'shelf3d']); } },
       { key: 'cardSize', label: '卡片尺寸', desc: '书架卡片封面大小', keywords: 'card size cover 卡片 尺寸 封面 大小', type: 'seg', options: [['small', '小'], ['normal', '标准'], ['large', '大']], def: 'normal', clean: function (v) { return str(v, 'normal', ['small', 'normal', 'large']); } },
       { key: 'density', label: '卡片密度', desc: '卡片之间的疏密程度', keywords: 'density compact loose 密度 紧凑 疏松', type: 'seg', options: [['compact', '紧凑'], ['normal', '标准'], ['loose', '疏松']], def: 'normal', clean: function (v) { return str(v, 'normal', ['compact', 'normal', 'loose']); } },
       { key: 'pageSize', label: '每页数量', desc: '书架一次加载显示的册数（60 / 100 / 200）', keywords: 'page size limit per page 每页 数量 加载', type: 'select', options: [['60', '60 本'], ['100', '100 本'], ['200', '200 本']], def: 100, advanced: true, clean: function (v) { return int(v, 100, 60, 200); } },
@@ -73,12 +73,15 @@
       { key: 'showTags', label: '显示标签', desc: '卡片上显示标签', keywords: 'show tags 标签 显示', type: 'toggle', def: true, advanced: true, clean: function (v) { return bool(v, true); } },
       { key: 'zoom', label: '界面缩放', desc: '整体界面大小（90%–120%）', keywords: 'zoom scale font size 缩放 界面 大小', type: 'slider', min: 90, max: 120, step: 5, def: 100, clean: function (v) { return int(v, 100, 90, 120); } },
       { key: 'theme', label: '外观主题', desc: '浅色 / 深色 / 跟随系统', keywords: 'theme light dark system 主题 浅色 深色 跟随系统', type: 'seg', options: [['dark', '深色'], ['light', '浅色'], ['system', '跟随系统']], def: 'system', clean: function (v) { return str(v, 'system', ['dark', 'light', 'system']); } },
-      { key: 'reduceMotion', label: '减少动效', desc: '尽量关闭界面过渡动画', keywords: 'reduce motion animation 动效 动画 减少', type: 'toggle', def: false, clean: function (v) { return bool(v, false); } }
+      { key: 'reduceMotion', label: '减少动效', desc: '尽量关闭界面过渡动画', keywords: 'reduce motion animation 动效 动画 减少', type: 'toggle', def: false, clean: function (v) { return bool(v, false); } },
+      { key: 'shelfWpOn', label: '书架壁纸', desc: '把本机图片铺在书架背景；仅保存在本机浏览器，不上传、不联网', keywords: 'shelf wallpaper 书架 壁纸 背景图 图片', type: 'toggle', def: false, clean: function (v) { return bool(v, false); } },
+      { key: 'shelfWpDim', label: '书架壁纸暗化', desc: '书架壁纸压暗程度（0.15–0.8）', keywords: 'shelf wallpaper dim 书架 壁纸 暗化 压暗', type: 'slider', min: 0.15, max: 0.8, step: 0.05, def: 0.45, advanced: true, clean: function (v) { return Math.round(num(v, 0.45, 0.15, 0.8) * 100) / 100; } },
+      { key: 'shelfWpBlur', label: '书架壁纸模糊强度', desc: '书架壁纸高斯模糊强度（0–12 px）', keywords: 'shelf wallpaper blur 书架 壁纸 模糊', type: 'slider', min: 0, max: 12, step: 1, def: 0, advanced: true, clean: function (v) { return int(v, 0, 0, 12); } }
     ],
     library: [
       { key: 'autoScan', label: '启动自动扫描', desc: '打开程序时自动整理书库文件夹', keywords: 'auto scan startup 启动 扫描 整理', type: 'toggle', def: true, clean: function (v) { return bool(v, true); } },
       { key: 'autoExtract', label: '导入自动解压', desc: '导入压缩包时自动解压并入库', keywords: 'auto extract archive 解压 压缩包 导入', type: 'toggle', def: true, clean: function (v) { return bool(v, true); } },
-      { key: 'authorFromName', label: '按文件名补作者', desc: '文件名含「作者 - 书名」时自动拆分作者', keywords: 'author filename 作者 文件名 拆分 补全', type: 'toggle', def: true, clean: function (v) { return bool(v, true); } },
+      { key: 'authorFromName', label: '按文件名补作者', desc: '文件名含「书名 - 作者」时自动拆分作者', keywords: 'author filename 作者 文件名 拆分 补全', type: 'toggle', def: true, clean: function (v) { return bool(v, true); } },
       { key: 'coverPlaceholder', label: '自动生成封面占位', desc: '没有封面时用书名生成渐变占位封面', keywords: 'cover placeholder 封面 占位 生成', type: 'toggle', def: true, clean: function (v) { return bool(v, true); } },
       { key: 'backupWhen', label: '自动备份时机', desc: '什么时候自动创建完整备份', keywords: 'backup auto when 备份 时机 自动 每日 关闭', type: 'seg', options: [['scan', '每次扫描前'], ['daily', '每天首次启动'], ['close', '关闭程序时']], def: 'scan', clean: function (v) { return str(v, 'scan', ['scan', 'daily', 'close']); } },
       { key: 'backupKeep', label: '备份保留份数', desc: '自动备份最多保留份数（1–30）', keywords: 'backup keep copies 备份 保留 份数', type: 'number', min: 1, max: 30, step: 1, def: 7, clean: function (v) { return int(v, 7, 1, 30); } },
@@ -95,7 +98,7 @@
   var GROUP_ORDER = ['reading', 'shelf', 'library', 'network', 'assistant'];
   var GROUP_TITLES = {
     reading: '阅读',
-    shelf: '书架与界面',
+    shelf: '外观',
     library: '书库与备份',
     network: '局域网与共享',
     assistant: '本机豆包'
@@ -510,6 +513,20 @@ const short = (s, n) => { s = String(s || ''); return s.length > n ? s.slice(0, 
 const today = () => { const d = new Date(); const p = n => String(n).padStart(2, '0'); return d.getFullYear() + '-' + p(d.getMonth() + 1) + '-' + p(d.getDate()); };
 const fmtDur = s => { s = Math.round(+s || 0); if (s < 60) return s + ' 秒'; const m = Math.floor(s / 60); if (m < 60) return m + ' 分钟'; return Math.floor(m / 60) + ' 小时 ' + (m % 60) + ' 分'; };
 const roleLabel = r => ({admin: '管理员', user: '普通用户', guest: '访客（只读）'}[r] || r || '—');
+function helpAnchor(query, label) {
+  return '<button type="button" class="btn ghost help-anchor" data-help="' + esc(query) + '" title="打开离线说明书对应章节">' + esc(label || '这里怎么用') + '</button>';
+}
+function applyHelpAnchor(e) {
+  const t = e.target;
+  if (!t || !t.closest) return false;
+  const h = t.closest('[data-help]');
+  if (!h) return false;
+  e.preventDefault(); e.stopPropagation();
+  if (window.XL && typeof window.XL.openGuide === 'function') window.XL.openGuide(h.getAttribute('data-help') || '');
+  else toast('帮助还没有准备好，请刷新页面');
+  return true;
+}
+document.addEventListener('click', applyHelpAnchor, true);
 
 /* ---------- 请求 ---------- */
 const THEME_PREF_KEY = 'shuge_theme_pref';
@@ -526,7 +543,7 @@ const S = {
   books: [], total: 0, loading: false, view: 'shelf', tag: null, author: '', series: '', shelfId: null,
   q: '', fmt: 'all', status: 'all', sort: 'recent',
   ftsSearch: localStorage.getItem('shuge_fts_search') === '1',
-  layout: localStorage.getItem('shuge_layout') || 'grid',
+  layout: (['grid', 'list', 'shelf3d'].indexOf(localStorage.getItem('shuge_layout')) >= 0 ? localStorage.getItem('shuge_layout') : 'grid'),
   theme: resolveThemePref(themePref),
   scan: null, arc: {}, curate: null,
   meta: {counts: {}, tags: [], shelves: []}, auth: {}, config: {}, settings: {},
@@ -541,6 +558,8 @@ const S = {
   searchAuthor: '', searchTag: '', searchFmt: 'all', searchStatus: 'all',
   searchHistory: (() => { try { const h = JSON.parse(localStorage.getItem('shuge_search_hist') || '[]'); return Array.isArray(h) ? h.filter(x => typeof x === 'string' && x.trim()).slice(0, 20) : []; } catch (e) { return []; } })(),
   pipelineJob: null, pipelineJobs: null, exportTemplates: null,
+  gatherPreview: null, gatherResult: null, gatherJobs: null, gatherDirs: '',
+  authorOrgPreview: null, authorOrgResult: null, authorOrgJobs: null,
   calibre: null,
   statsRange: localStorage.getItem('shuge_stats_range') || 'week',
   pdfReflow: false, pdfTextPages: null,
@@ -584,6 +603,214 @@ function errToast(e, prefix) {
   toast((prefix || '') + msg + code);
 }
 const post = (path, body) => api(path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body || {}) });
+
+/* ============================================================
+   自定义右键菜单（全局：书籍 / 压缩包 / 空白区）
+============================================================ */
+const CTX = { open: false, items: [], idx: -1 };
+function ctxMenuEl() { return document.getElementById('ctx-menu'); }
+function closeCtxMenu() {
+  const m = ctxMenuEl(); if (!m) return;
+  m.hidden = true; m.classList.remove('on'); m.innerHTML = '';
+  CTX.open = false; CTX.items = []; CTX.idx = -1;
+}
+function openCtxMenu(x, y, items, head) {
+  const m = ctxMenuEl(); if (!m) return;
+  CTX.items = [];
+  m.innerHTML = '';
+  if (head) { const h = document.createElement('div'); h.className = 'ctx-head'; h.textContent = head; m.appendChild(h); }
+  items.forEach(function (it) {
+    if (!it) return;
+    if (it.sep) { const sp = document.createElement('div'); sp.className = 'ctx-sep'; m.appendChild(sp); return; }
+    const b = document.createElement('button');
+    b.type = 'button'; b.className = 'ctx-item' + (it.danger ? ' ctx-danger' : ''); b.setAttribute('role', 'menuitem');
+    b.textContent = it.label; b.disabled = !!it.disabled;
+    b.addEventListener('click', function (e) {
+      e.preventDefault(); e.stopPropagation();
+      closeCtxMenu();
+      if (typeof it.run === 'function') { try { const r = it.run(); if (r && r.catch) r.catch(err => toast(err.message || '操作失败')); } catch (err) { toast(err.message || '操作失败'); } }
+    });
+    if (!it.disabled) CTX.items.push(b);
+    m.appendChild(b);
+  });
+  m.hidden = false; m.classList.add('on');
+  m.style.left = '0px'; m.style.top = '0px';
+  const r = m.getBoundingClientRect();
+  const vw = window.innerWidth || document.documentElement.clientWidth || 1200;
+  const vh = window.innerHeight || document.documentElement.clientHeight || 800;
+  let left = Math.max(6, Math.min(x, vw - r.width - 6));
+  let top = Math.max(6, Math.min(y, vh - r.height - 6));
+  m.style.left = left + 'px'; m.style.top = top + 'px';
+  CTX.open = true; CTX.idx = -1;
+  if (CTX.items[0]) { try { CTX.items[0].focus({ preventScroll: true }); } catch (e) { CTX.items[0].focus(); } }
+}
+function ctxMove(dir) {
+  if (!CTX.open || !CTX.items.length) return;
+  CTX.idx = (CTX.idx + dir + CTX.items.length) % CTX.items.length;
+  CTX.items.forEach((b, i) => b.classList.toggle('ctx-focus', i === CTX.idx));
+  try { CTX.items[CTX.idx].focus({ preventScroll: true }); } catch (e) {}
+}
+function ctxCopyText(text, label) {
+  const okMsg = '已复制' + (label || '');
+  try {
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(String(text || '')).then(() => toast(okMsg)).catch(() => ctxCopyFallback(text, okMsg));
+      return;
+    }
+  } catch (e) {}
+  ctxCopyFallback(text, okMsg);
+}
+function ctxCopyFallback(text, okMsg) {
+  try {
+    const ta = document.createElement('textarea'); ta.value = String(text || ''); ta.style.position = 'fixed'; ta.style.opacity = '0';
+    document.body.appendChild(ta); ta.select(); document.execCommand('copy'); ta.remove(); toast(okMsg);
+  } catch (e) { toast('复制失败，请手动复制'); }
+}
+function ctxSelectBook(id, on) {
+  if (!S.batchMode) S.batchMode = true;
+  if (on) S.selected.add(id); else S.selected.delete(id);
+  if (!S.selected.size) S.batchMode = false;
+  syncSide();
+  if (S.view === 'archives') { renderArchives($('#view')); return; }
+  renderBooks($('#view'));
+  toast(on ? '已选中《' + ((S.books.find(x => x.id === id) || {}).title || '') + '》，可继续右键选择其他书' : '已取消选中');
+}
+function ctxSelectAuthor(id) {
+  const b = S.books.find(x => x.id === id);
+  const au = b && (b.author || '').trim();
+  if (!au) { toast('这本书没有作者信息'); return; }
+  S.batchMode = true;
+  let n = 0;
+  S.books.forEach(x => { if ((x.author || '').trim() === au) { S.selected.add(x.id); n++; } });
+  syncSide(); renderBooks($('#view'));
+  toast('已选中「' + au + '」的 ' + n + ' 本书');
+}
+async function ctxBookState(id, op, value, msg) {
+  try {
+    await post('/api/batch', { ids: [id], op: op, value: value });
+    toast(msg); await refreshData(true);
+  } catch (e) { errToast(e, '操作失败：'); }
+}
+async function ctxRevealBook(id) {
+  try {
+    const r = await post('/api/book/' + id + '/reveal', {});
+    if (r && r.error) toast(r.error);
+  } catch (e) { toast(e.message || '打开位置失败'); }
+}
+async function ctxRemoveBook(id, title) {
+  if (!confirm('把《' + (title || '这本书') + '》移入书库回收站？\n文件会从书架移除并放到 _书阁回收站，可在「整理中心 → 回收站」恢复；不会直接永久删除。')) return;
+  try {
+    const r = await post('/api/ops/quarantine', { ids: [id], reason: '右键移入回收站' });
+    if (r && r.error) { toast(r.error); return; }
+    S.selected.delete(id);
+    if (!S.selected.size) S.batchMode = false;
+    toast('已移入回收站 1 本，可在整理中心 → 回收站恢复');
+    await refreshData(true);
+  } catch (e) { errToast(e, '移入回收站失败：'); }
+}
+function ctxMenuForBook(id) {
+  const b = S.books.find(x => x.id === id) || {};
+  const title = b.title || b.name || '未命名';
+  const selected = S.selected.has(id);
+  const items = [
+    { label: selected ? '取消选中此书' : '选中此书', run: () => ctxSelectBook(id, !selected) },
+    { label: '选中同作者全部', disabled: !(b.author || '').trim(), run: () => ctxSelectAuthor(id) },
+    { sep: true },
+    { label: '打开阅读', run: () => openReader(id) },
+    { label: '查看详情', run: () => openDetail(id) },
+    { sep: true },
+    { label: '收藏', run: () => ctxBookState(id, 'fav', 1, '已收藏') },
+    { label: '设为已读', run: () => ctxBookState(id, 'done', 1, '已设为已读') },
+    { label: '设为在读', run: () => ctxBookState(id, 'status', 'reading', '已设为在读') },
+    { sep: true },
+    { label: '复制书名', run: () => ctxCopyText(title, '书名') },
+    { label: '在文件夹中显示', run: () => ctxRevealBook(id) },
+    { sep: true },
+    { label: '移入回收站…', danger: true, run: () => ctxRemoveBook(id, title) }
+  ];
+  return { items, head: title };
+}
+function ctxMenuForArchive(id) {
+  const b = S.books.find(x => x.id === id) || {};
+  const title = b.name || b.title || '压缩包';
+  return {
+    head: title,
+    items: [
+      { label: '查看内容 / 收起', run: () => toggleArchive(id) },
+      { label: '解压入库', run: () => extractArchive(id) },
+      { sep: true },
+      { label: '复制文件名', run: () => ctxCopyText(title, '文件名') },
+      { label: '在文件夹中显示', run: () => ctxRevealBook(id) },
+      { sep: true },
+      { label: '移入回收站…', danger: true, run: () => ctxRemoveBook(id, title) }
+    ]
+  };
+}
+function ctxMenuBlank() {
+  const bookViews = ['shelf', 'reading', 'fav', 'tag', 'custom', 'author', 'series'];
+  const items = [
+    { label: '刷新书库', run: () => refreshData(true) },
+    { label: '重新整理书库', run: () => doScan() }
+  ];
+  if (bookViews.includes(S.view) && !S.q) {
+    items.push({ sep: true });
+    items.push({ label: '切换到封面墙', run: () => switchLayout('grid') });
+    items.push({ label: '切换到列表', run: () => switchLayout('list') });
+    items.push({ label: '切换到立体书架', run: () => switchLayout('shelf3d') });
+  }
+  return { items, head: '' };
+}
+function bindContextMenu() {
+  const rmbDrag = { down: false, x: 0, y: 0, dragged: false };
+  document.addEventListener('contextmenu', function (e) {
+    if (window.XL && typeof XL.consumeWheelContext === 'function' && XL.consumeWheelContext()) {
+      rmbDrag.dragged = false; e.preventDefault(); closeCtxMenu(); return;
+    }
+    const t = e.target;
+    if (!t || !t.closest) return;
+    if (rmbDrag.dragged) { rmbDrag.dragged = false; e.preventDefault(); closeCtxMenu(); return; }
+    if (t.closest('input, textarea, select, [contenteditable="true"]')) return; // 输入框保留原生复制/粘贴
+    if (t.closest('#ctx-menu')) { e.preventDefault(); return; }
+    e.preventDefault();
+    closeCtxMenu();
+    const bookEl = t.closest('#view .s3d-book[data-id], #view .card[data-id], #view .row[data-id]');
+    if (bookEl && !bookEl.closest('.arc')) {
+      const id = bookEl.dataset.id;
+      if (id && S.books && S.books.find(x => x.id === id)) {
+        const m = ctxMenuForBook(id); openCtxMenu(e.clientX, e.clientY, m.items, m.head); return;
+      }
+    }
+    const arcEl = t.closest('#view .arc[data-arc]');
+    if (arcEl) {
+      const id = arcEl.dataset.arc;
+      if (id) { const m = ctxMenuForArchive(id); openCtxMenu(e.clientX, e.clientY, m.items, m.head); return; }
+    }
+    const m = ctxMenuBlank(); openCtxMenu(e.clientX, e.clientY, m.items, m.head);
+  });
+  document.addEventListener('pointerdown', function (e) {
+    if (e.button === 2) { rmbDrag.down = true; rmbDrag.dragged = false; rmbDrag.x = e.clientX; rmbDrag.y = e.clientY; }
+    if (!CTX.open) return;
+    const menu = ctxMenuEl();
+    if (menu && menu.contains(e.target)) return;
+    closeCtxMenu();
+  }, true);
+  document.addEventListener('pointermove', function (e) {
+    if (!rmbDrag.down || rmbDrag.dragged) return;
+    if (Math.abs(e.clientX - rmbDrag.x) > 6 || Math.abs(e.clientY - rmbDrag.y) > 6) rmbDrag.dragged = true;
+  }, true);
+  document.addEventListener('pointerup', function (e) { if (e.button === 2) rmbDrag.down = false; }, true);
+  document.addEventListener('pointercancel', function () { rmbDrag.down = false; rmbDrag.dragged = false; }, true);
+  document.addEventListener('keydown', function (e) {
+    if (!CTX.open) return;
+    if (e.key === 'Escape') { e.preventDefault(); closeCtxMenu(); return; }
+    if (e.key === 'ArrowDown') { e.preventDefault(); ctxMove(1); return; }
+    if (e.key === 'ArrowUp') { e.preventDefault(); ctxMove(-1); return; }
+    if (e.key === 'Tab') { closeCtxMenu(); return; }
+  }, true);
+  window.addEventListener('resize', closeCtxMenu);
+  document.addEventListener('scroll', function () { if (CTX.open) closeCtxMenu(); }, true);
+  window.addEventListener('blur', closeCtxMenu);
+}
 
 let toastTimer = null;
 let qSearchTimer = null;
@@ -683,7 +910,8 @@ function buildBooksQuery(append, viewOpt) {
   qs.set('sort', S.sort);
   qs.set('offset', append ? S.books.length : 0);
   const pg = (SC.state && SC.state.shelf) ? SC.state.shelf.pageSize : 60;
-  qs.set('limit', Math.max(60, Math.min(200, +pg || 60)));
+  // 立体书架按屏分页渲染，但需要完整书单才能翻到全部书；普通网格/列表仍按设置每页加载。
+  qs.set('limit', S.layout === 'shelf3d' ? '5000' : String(Math.max(60, Math.min(200, +pg || 60))));
   qs.set('slim', '1');
   return qs.toString();
 }
@@ -707,8 +935,8 @@ function restoreUiState() {
       else if (['shelf', 'reading', 'fav'].includes(u.view)) { S.view = u.view; }
     }
     if (u.fmt && typeof u.fmt === 'string') S.fmt = u.fmt;
-    if (u.status && ['all', 'unread', 'reading', 'done'].includes(u.status)) S.status = u.status;
-    if (u.sort && ['recent', 'added', 'title', 'size', 'progress', 'author', 'words'].includes(u.sort)) S.sort = u.sort;
+    if (u.status && ['all', 'unread', 'reading', 'done', 'broken'].includes(u.status)) S.status = u.status;
+    if (u.sort && ['recent', 'added', 'title', 'size', 'progress', 'rating', 'author', 'words'].includes(u.sort)) S.sort = u.sort;
     S.newOnly = !!u.newOnly;
     const se = $('#sort'); if (se) se.value = S.sort;
   } catch (e) {}
@@ -776,7 +1004,7 @@ function renderSetup(changing) {
     '<div class="setup-row"><input id="setup-path" placeholder="例如：D:\\小说" value="' + esc(cur) + '" autocomplete="off"><button class="setup-btn" data-act="pick-folder">浏览…</button></div>' +
     '<div class="setup-row"><button class="setup-btn primary" data-act="do-setup" style="flex:1">' + (changing ? '使用这个文件夹' : '开始整理我的书架') + '</button></div>' +
     '<div class="setup-msg" id="setup-msg"></div>' +
-    '<div class="setup-tips"><b>支持</b>：EPUB · PDF · TXT/MD · FB2 · HTML · DOCX · ODT · RTF · UMD · MOBI/AZW3 · 漫画 CBZ/CBR/CB7/CBT，以及 ZIP/RAR/7Z/TAR/GZ/BZ2/XZ 压缩包（解压入库）<br><b>整理</b>：解压、修复 EPUB、TXT 转 EPUB、合并/拆分、去重、批量替换、全文搜索<br><b>隐私</b>：默认只监听本机 127.0.0.1，不联网；进度、标签、书签、批注都存在 data\\library.db</div>' +
+    '<div class="setup-tips"><b>支持</b>：EPUB · PDF · TXT/MD · FB2/FBZ · HTML/HTMLZ · DOCX · ODT · RTF · UMD · MOBI/AZW/AZW3/AZW4/KFX · LIT · LRF · TCR · SNB · PML/PMLZ · RB · CHM · DjVu · PDB · OEB · XPS/OXPS · 漫画 CBZ/CBR/CB7/CBT，以及 ZIP/RAR/7Z/TAR/GZ/BZ2/XZ 压缩包（解压入库）<br><b>整理</b>：解压、修复 EPUB、TXT 转 EPUB、合并/拆分、去重、批量替换、全文搜索<br><b>隐私</b>：默认只监听本机 127.0.0.1，不联网；进度、标签、书签、批注都存在 data\\library.db</div>' +
     '</div>';
   const el = $('#setup-path'); if (el) el.focus();
 }
@@ -842,6 +1070,8 @@ function syncSide() {
     bb.style.display = (batchBook && !S.q && !S.batchMode) ? '' : 'none';
   }
   const qf = $('#qfull'); if (qf) qf.classList.toggle('on', S.ftsSearch);
+  const qi = $('#q');
+  if (qi) qi.placeholder = S.ftsSearch ? '搜索书名、作者或正文…' : '搜索书名、作者或标签…';
   syncSearchClear();
 }
 
@@ -896,7 +1126,7 @@ async function renderView(keepScroll, preBooks) {
   try {
     if (S.q) { await renderSearch(v, token); }
     else if (['shelf', 'reading', 'fav', 'tag', 'custom', 'author', 'series'].includes(S.view)) { await reloadBooks(false, token, preBooks); }
-    else if (S.view === 'archives') renderArchives(v);
+    else if (S.view === 'archives') await loadArchives(v, token);
     else if (S.view === 'notes') await renderNotes(v, token);
     else if (S.view === 'stats') await renderStats(v, token);
     else if (S.view === 'curate') await renderCurate(v, token);
@@ -909,6 +1139,16 @@ function skeletonHtml() {
     Array.from({ length: 12 }).map(() => '<div class="sk-card"><div class="sk-cover"></div><div class="sk-line"></div><div class="sk-line short"></div></div>').join('') +
     '</div><div class="hint" style="text-align:center">正在整理书架…</div>';
 }
+function switchLayout(v) {
+  if (!v || S.layout === v) return;
+  S.layout = v;
+  try { localStorage.setItem('shuge_layout', v); } catch (e) {}
+  syncSide();
+  const bookViews = ['shelf', 'reading', 'fav', 'tag', 'custom', 'author', 'series'];
+  if (!S.q && bookViews.includes(S.view)) reloadBooks(false, renderToken);
+  else renderBooks($('#view'));
+}
+
 async function reloadBooks(append, token, preBooks) {
   const seq = ++booksSeq;
   const reqToken = (token === undefined || token === null) ? renderToken : token;
@@ -937,29 +1177,33 @@ const FMT_LABELS = {
   all: '全部', epub: 'EPUB', txt: 'TXT', pdf: 'PDF', mobi: 'MOBI', azw: 'AZW', azw3: 'AZW3',
   prc: 'PRC', pdb: 'PDB', fb2: 'FB2', html: 'HTML', htm: 'HTML', xhtml: 'XHTML',
   docx: 'DOCX', docm: 'DOCM', odt: 'ODT', rtf: 'RTF', doc: 'DOC', md: 'MD', markdown: 'MD',
-  umd: 'UMD', lit: 'LIT', lrf: 'LRF', tcr: 'TCR', snb: 'SNB', pml: 'PML',
+  umd: 'UMD', lit: 'LIT', lrf: 'LRF', tcr: 'TCR', snb: 'SNB', pml: 'PML', pmlz: 'PMLZ',
+  rb: 'RB', chm: 'CHM', djvu: 'DJVU', djv: 'DJVU', txtz: 'TXTZ', htmlz: 'HTMLZ', oeb: 'OEB',
+  fbz: 'FBZ', kfx: 'KFX', azw4: 'AZW4', xps: 'XPS', oxps: 'OXPS',
   cbz: 'CBZ', cbr: 'CBR', cb7: 'CB7', cbt: 'CBT',
 };
 const COMIC_EXT_LIST = ['cbz', 'cbr', 'cb7', 'cbt'];
-const TEXT_EXT_LIST = ['txt', 'fb2', 'html', 'htm', 'xhtml', 'docx', 'docm', 'odt', 'rtf', 'md', 'markdown', 'umd', 'mobi', 'prc', 'pdb', 'azw', 'azw3', 'doc', 'lit', 'lrf', 'tcr', 'snb', 'pml'];
+const TEXT_EXT_LIST = ['txt', 'fb2', 'fbz', 'html', 'htm', 'xhtml', 'htmlz', 'txtz', 'docx', 'docm', 'odt', 'rtf', 'md', 'markdown', 'umd', 'mobi', 'prc', 'pdb', 'azw', 'azw3', 'azw4', 'kfx', 'doc', 'lit', 'lrf', 'tcr', 'snb', 'pml', 'pmlz', 'rb', 'oeb', 'chm', 'djvu', 'djv', 'xps', 'oxps'];
+// 现在冷门旧格式也由随包引擎直接读取；保留空列表兼容旧逻辑。
+const UNSUPPORTED_TEXT_EXT_LIST = [];
 function fmtLabel(f) { return FMT_LABELS[f] || String(f || '').toUpperCase(); }
 
 // 大类 → 小类（格式）关系：书库分类总览与筛选共用，避免数字口径不一致。
 const FMT_GROUP_DEFS = [
-  { key: 'ebook', label: '电子书', exts: ['epub', 'mobi', 'azw', 'azw3', 'prc', 'pdb', 'fb2', 'umd', 'lit', 'lrf', 'tcr', 'snb', 'pml'] },
+  { key: 'ebook', label: '电子书', exts: ['epub', 'mobi', 'azw', 'azw3', 'azw4', 'kfx', 'prc', 'pdb', 'fb2', 'fbz', 'umd', 'lit', 'lrf', 'tcr', 'snb', 'pml', 'pmlz', 'rb', 'oeb', 'chm', 'djvu', 'djv'] },
   { key: 'pdf', label: 'PDF 文档', exts: ['pdf'] },
-  { key: 'doc', label: '文档 / 文本', exts: ['txt', 'md', 'markdown', 'html', 'htm', 'xhtml', 'docx', 'docm', 'odt', 'rtf', 'doc'] },
+  { key: 'doc', label: '文档 / 文本', exts: ['txt', 'txtz', 'md', 'markdown', 'html', 'htm', 'xhtml', 'htmlz', 'docx', 'docm', 'odt', 'rtf', 'doc', 'xps', 'oxps'] },
   { key: 'comic', label: '漫画', exts: ['cbz', 'cbr', 'cb7', 'cbt'] },
 ];
 const FMT_COLORS = {
   epub: '#c9a15f', mobi: '#d5b273', azw: '#b88f57', azw3: '#c49a5e', pdf: '#c9715c',
   txt: '#7f9bb3', docx: '#93aac2', doc: '#93aac2', odt: '#93aac2', rtf: '#93aac2',
   html: '#86a7be', htm: '#86a7be', xhtml: '#86a7be', md: '#9fb3c6', markdown: '#9fb3c6',
-  fb2: '#b08fb0', umd: '#a58bb8', lit: '#a58bb8', cbz: '#8aa791', cbr: '#79a08a', cb7: '#88a58f', cbt: '#88a58f',
+  fb2: '#b08fb0', fbz: '#b08fb0', umd: '#a58bb8', lit: '#a58bb8', lrf: '#a58bb8', snb: '#a58bb8', pml: '#a58bb8', pmlz: '#a58bb8', rb: '#a58bb8', chm: '#b08fb0', djvu: '#b08fb0', djv: '#b08fb0', cbz: '#8aa791', cbr: '#79a08a', cb7: '#88a58f', cbt: '#88a58f',
 };
 function fmtColor(f) { return FMT_COLORS[String(f || '').toLowerCase()] || '#a89b84'; }
 function fmtPriority(a, b, counts) {
-  const priority = ['epub', 'txt', 'pdf', 'mobi', 'azw3', 'azw', 'fb2', 'docx', 'doc', 'umd', 'html', 'rtf', 'md', 'cbz', 'cbr', 'cb7', 'cbt'];
+  const priority = ['epub', 'txt', 'pdf', 'mobi', 'azw3', 'azw', 'kfx', 'azw4', 'fb2', 'fbz', 'docx', 'doc', 'umd', 'html', 'rtf', 'md', 'lit', 'lrf', 'snb', 'pml', 'pmlz', 'rb', 'chm', 'djvu', 'djv', 'cbz', 'cbr', 'cb7', 'cbt', 'txtz', 'htmlz', 'oeb', 'xps', 'oxps'];
   const ia = priority.indexOf(a), ib = priority.indexOf(b);
   if (ia !== ib) return (ia < 0 ? 99 : ia) - (ib < 0 ? 99 : ib);
   return (counts[b] || 0) - (counts[a] || 0);
@@ -977,15 +1221,21 @@ function filtersHtml(list) {
   keys.sort((a, b) => fmtPriority(a, b, fmtCounts));
   const fmts = ['all'].concat(keys);
   const fmtAll = (fac && fac.fmt_all != null) ? fac.fmt_all : (c.book || 0);
-  const stCounts = (fac && fac.status) ? fac.status : { unread: c.unread || 0, reading: c.reading || 0, done: c.done || 0 };
+  const stCounts = (fac && fac.status) ? fac.status : { unread: c.unread || 0, reading: c.reading || 0, done: c.done || 0, broken: c.broken || 0 };
   const stAll = (fac && fac.status_all != null) ? fac.status_all : (c.book || 0);
-  const stLabels = { all: '全部', unread: '未读', reading: '在读', done: '已读' };
-  const fmtChips = fmts.map(f => {
+  const stLabels = { all: '全部', unread: '未读', reading: '在读', done: '已读', broken: '无法解析/损坏' };
+  const chipFor = f => {
     const n = f === 'all' ? fmtAll : (fmtCounts[f] || 0);
     return '<button class="chip' + (S.fmt === f ? ' on' : '') + '" data-fmt="' + esc(f) + '" title="' + esc(fmtLabel(f) + ' · ' + n + ' 本') + '">' + esc(fmtLabel(f)) + '<span class="chip-n">' + fmtNum(n) + '</span></button>';
-  }).join('');
+  };
+  let mainFmts = fmts.slice(0, 4);
+  if (!mainFmts.includes(S.fmt)) mainFmts = mainFmts.slice(0, Math.max(1, mainFmts.length - 1)).concat([S.fmt]);
+  const restFmts = fmts.filter(f => !mainFmts.includes(f));
+  const fmtChips = mainFmts.map(chipFor).join('');
+  const moreChips = restFmts.map(chipFor).join('');
   const stChips = Object.keys(stLabels).map(st => {
     const n = st === 'all' ? stAll : (stCounts[st] || 0);
+    if (st === 'broken' && !n && S.status !== 'broken') return '';
     return '<button class="chip' + (S.status === st ? ' on' : '') + '" data-status="' + st + '" title="' + esc(stLabels[st] + ' · ' + n + ' 本') + '">' + stLabels[st] + '<span class="chip-n">' + fmtNum(n) + '</span></button>';
   }).join('');
   const active = S.fmt !== 'all' || S.status !== 'all';
@@ -993,11 +1243,14 @@ function filtersHtml(list) {
   const cntHtml = baseTotal != null && baseTotal > S.total
     ? '显示 <b>' + fmtNum(S.total) + '</b> 本 <span class="cnt-more">共 ' + fmtNum(baseTotal) + ' 本</span>'
     : '显示 <b>' + fmtNum(S.total) + '</b> 本';
-  return '<div class="filters" role="region" aria-label="书架筛选与统计">' +
-    '<div class="filter-row"><span class="filter-label">格式</span><div class="chips">' + fmtChips + '</div></div>' +
-    '<div class="filter-row"><span class="filter-label">状态</span><div class="chips">' + stChips + '</div></div>' +
+  const toggleHtml = restFmts.length ? '<button class="chip filter-toggle' + (S.filtersOpen ? ' on' : '') + '" data-act="toggle-filters" aria-expanded="' + (S.filtersOpen ? 'true' : 'false') + '">' + (S.filtersOpen ? '收起筛选' : '更多筛选') + '<span class="chip-n">' + restFmts.length + '</span></button>' : '';
+  return '<div class="filters' + (S.filtersOpen ? ' open' : '') + '" role="region" aria-label="书架筛选与统计">' +
+    '<div class="filter-row"><span class="filter-label">格式</span><div class="chips">' + fmtChips + toggleHtml + '</div></div>' +
+    '<div class="filter-more"><div class="filter-row"><span class="filter-label">更多格式</span><div class="chips">' + moreChips + '</div></div>' +
+    '<div class="filter-row"><span class="filter-label">状态</span><div class="chips">' + stChips + '</div></div></div>' +
     '<div class="filters-foot"><span class="cnt">' + cntHtml + '</span>' +
     (active ? '<button class="reset-filters" data-act="clear-filters">清除筛选</button>' : '') +
+    helpAnchor('书架') +
     '</div></div>';
 }
 
@@ -1061,16 +1314,17 @@ function rowHtml(b) {
     '</div>';
 }
 
+/* 藏书票占位封面色板：按书名稳定取色（月夜低饱和十色，不随书名/文件名切换而漂移） */
 const PH = [
-  ['#4a3226', '#1d130e'], ['#27403f', '#101b1b'], ['#443724', '#1b140c'], ['#35304f', '#151326'],
-  ['#26403a', '#0f1b18'], ['#4b3229', '#1c130f'], ['#2c3a4d', '#111720'], ['#47392f', '#1b1410'],
-  ['#3e2f3f', '#18121a'], ['#2f4030', '#101a12'],
+  ['#3a3357', '#1b1830'], ['#2e3f4f', '#141e28'], ['#4a3a52', '#211826'], ['#33443c', '#141f1b'],
+  ['#4b3b2b', '#1e1710'], ['#2f3a58', '#151a2b'], ['#453049', '#1d1421'], ['#2a4444', '#111e1e'],
+  ['#4c3440', '#1e131a'], ['#3c3a5e', '#17162a'],
 ];
-function phGrad(id) { let h = 0; for (let i = 0; i < (id || '').length; i++) h = (h * 31 + id.charCodeAt(i)) >>> 0; return PH[h % PH.length]; }
+function phGrad(seed) { const s = String(seed || ''); let h = 0; for (let i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) >>> 0; return PH[h % PH.length]; }
 function phHtml(b, big) {
-  const g = phGrad(b.id);
   const t = b.title && b.title !== b.name ? b.title : String(b.name || '').replace(/\.[^.]+$/, '');
-  return '<div class="ph" style="background:linear-gradient(155deg,' + g[0] + ',' + g[1] + ')"><span class="ph-t" style="' + (big ? 'font-size:24px' : '') + '">' + esc(short(t, big ? 40 : 30)) + '</span><span class="ph-a">' + esc((b.author || '').slice(0, 20)) + '</span></div>';
+  const g = phGrad(t || b.id);
+  return '<div class="ph" style="background:linear-gradient(155deg,' + g[0] + ',' + g[1] + ')"><i class="ph-star" aria-hidden="true">✦</i><span class="ph-t" style="' + (big ? 'font-size:24px' : '') + '">' + esc(short(t, big ? 40 : 30)) + '</span><span class="ph-a">' + esc((b.author || '').slice(0, 20)) + '</span></div>';
 }
 
 function batchBarHtml() {
@@ -1088,6 +1342,7 @@ function batchBarHtml() {
     '<button class="btn" data-batch="tagadd">加标签</button>' +
     '<button class="btn" data-batch="tagdel">去标签</button>' +
     (isAdmin ? '<button class="btn" data-batch="meta">编辑元数据</button>' : '') +
+    (isAdmin ? '<button class="btn danger" data-batch="remove">移入回收站</button>' : '') +
     '<button class="btn" data-batch="replace">批量替换</button>' +
     '<button class="btn" data-batch="rename">规范重命名</button>' +
     '<button class="btn" data-batch="merge">合并 EPUB</button>' +
@@ -1110,11 +1365,16 @@ function continueHtml() {
         '<div class="cc-cover">' + (b.has_cover ? '<img loading="lazy" src="/api/book/' + b.id + '/cover" alt="" onerror="this.remove()">' : esc((b.ext || '').toUpperCase())) + '</div>' +
         '<div class="cc-main"><div class="cc-title">' + esc(b.title || b.name) + '</div>' +
         '<div class="cc-meta">' + Math.round(pct) + '%' + (rem ? ' · ' + rem : '') + '</div>' +
-        '<div class="cc-bar"><i style="width:' + pct + '%"></i></div></div></div>';
+        '<div class="cc-bar"><i style="width:' + pct + '%"></i></div></div><span class="cc-go">继续 →</span></div>';
     }).join('') + '</div></section>';
 }
 function renderBooks(el) {
   const list = S.books;
+  if (window.Shelf3D && S.layout !== 'shelf3d') Shelf3D.destroy();
+  let s3dPageStart = null;
+  if (S.layout === 'shelf3d' && window.Shelf3D && el && el.querySelector('#shelf3d-stage')) {
+    try { s3dPageStart = Shelf3D.state().pageStart; } catch (e) {}
+  }
   const filters = filtersHtml(list);
   const cont = continueHtml();
   if (!list.length) {
@@ -1123,15 +1383,20 @@ function renderBooks(el) {
     el.innerHTML = cont + filters + '<div class="empty"><div class="empty-ico"><svg viewBox="0 0 24 24"><path d="M2 4h7a3 3 0 0 1 3 3v13a2 2 0 0 0-2-2H2z"/><path d="M22 4h-7a3 3 0 0 0-3 3v13a2 2 0 0 1 2-2h8z"/></svg></div><b>' +
       (scanning ? '正在整理书库…' : (filtered ? '没有符合当前筛选的书' : '这里还空空如也')) + '</b>' +
       (scanning ? '首次打开需要几秒钟扫描全部文件，请稍候。' : (filtered ? '试试切回「全部」格式或状态，或点筛选条里的「清除筛选」；也可以打开顶栏「总览」看看每一类的藏书数量。' : '点左下角「重新整理书库」或「上传书籍」，把小说文件夹交给星流书阁。')) +
+      (scanning ? '' : '<div class="mrow empty-actions">' +
+        (filtered ? '<button class="btn gold" data-act="clear-filters">清除筛选</button>' : '<button class="btn gold" data-act="empty-upload">上传第一本书</button><button class="btn ghost" data-act="empty-scan">扫描书库文件夹</button>') +
+        '</div>') +
       '</div>' + (S.batchMode ? batchBarHtml() : '');
     return;
   }
   let html = cont + filters;
   if (S.layout === 'list') html += '<div class="list">' + list.map(rowHtml).join('') + '</div>';
+  else if (S.layout === 'shelf3d') html += '<div id="shelf3d-stage" class="shelf3d-stage"></div>';
   else html += '<div class="grid">' + list.map(cardHtml).join('') + '</div>';
   if (list.length < S.total) html += '<div class="load-more"><button class="btn" data-act="load-more">加载更多（已显示 ' + list.length + ' / ' + S.total + '）</button></div>';
   if (S.batchMode) html += batchBarHtml();
   el.innerHTML = html;
+  if (S.layout === 'shelf3d' && window.Shelf3D) Shelf3D.mount(el, list, s3dPageStart != null ? { pageStart: s3dPageStart } : null);
 }
 
 async function batchAction(kind) {
@@ -1165,6 +1430,17 @@ async function batchAction(kind) {
       } else { toast('已更新 ' + n + ' 本'); }
       await refreshData(true);
     } catch (e) { errToast(e, '批量操作失败：'); }
+    return;
+  }
+  if (kind === 'remove') {
+    if (!confirm('把选中的 ' + ids.length + ' 本书移入书库回收站？\n文件会从书架移除并放到 _书阁回收站，可在「整理中心 → 回收站」恢复；不会直接永久删除。')) return;
+    try {
+      const r = await post('/api/ops/quarantine', { ids, reason: '批量手动移入回收站' });
+      if (r && r.error) return toast(r.error);
+      toast('已移入回收站 ' + ((r && r.moved) || 0) + ' 本，可在整理中心 → 回收站恢复或彻底清理');
+      S.batchMode = false; S.selected.clear();
+      await refreshData(true);
+    } catch (e) { errToast(e, '移入回收站失败：'); }
     return;
   }
   if (kind === 'replace') return openBatchTool('replace');
@@ -1338,8 +1614,8 @@ async function renderNotes(el, token) {
     '<button class="btn ghost" style="padding:3px 9px;font-size:11.5px" data-act="notes-export" data-fmt="json">JSON</button></span></div>';
   if (!items.length) {
     html += (S.notesQ || S.notesOnlyNote)
-      ? '<div class="empty"><b>没有符合条件的批注</b>换个关键词，或点「全部」。</div>'
-      : '<div class="empty"><b>还没有批注笔记</b>打开任意一本 EPUB 或文本文档（TXT/FB2/DOCX 等），选中一段文字，就能用 5 色高亮 / 下划线 / 写想法；批注会自动汇总到这里，还能一键导出成书摘卡片（HTML）。</div>';
+      ? '<div class="empty"><b>没有符合条件的批注</b>换个关键词，或点「全部」。<div class="mrow" style="justify-content:center;margin-top:10px"><button class="btn ghost" data-act="notes-clear">清空筛选</button></div></div>'
+      : '<div class="empty"><b>还没有批注笔记</b>打开任意一本 EPUB 或文本文档（TXT/FB2/DOCX 等），选中一段文字，就能用 5 色高亮 / 下划线 / 写想法；批注会自动汇总到这里，还能一键导出成书摘卡片（HTML）。<div class="mrow" style="justify-content:center;margin-top:10px"><button class="btn" data-act="goto-shelf">去书架挑一本书</button></div></div>';
     el.innerHTML = html;
     return;
   }
@@ -1388,10 +1664,134 @@ async function renderFacets(el, token, type) {
   if (token !== renderToken) return;
   if (!d.items.length) { el.innerHTML = '<div class="empty"><div class="empty-ico"><svg viewBox="0 0 24 24"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg></div><b>还没有' + (type === 'author' ? '作者' : '系列') + '信息</b>EPUB 的元数据里可能没有写；可以到书籍详情里「编辑 EPUB / 编辑信息」补上。</div>'; return; }
   const totalBooks = d.items.reduce((a, x) => a + (+x.count || 0), 0);
-  el.innerHTML = '<div class="facet-top"><span>共 <b>' + fmtNum(d.items.length) + '</b> ' + (type === 'author' ? '位作者' : '个系列') + ' · 覆盖 <b>' + fmtNum(totalBooks) + '</b> 本次藏书</span><span>按藏书数从多到少排列</span></div>' +
+  const titleExtra = (type === 'author' && S.auth && S.auth.user && S.auth.user.role === 'admin')
+    ? '<button class="btn ghost" data-act="alias-mgr" style="margin-left:10px">合并作者别名…</button>' : '';
+  el.innerHTML = '<div class="facet-top"><span>共 <b>' + fmtNum(d.items.length) + '</b> ' + (type === 'author' ? '位作者' : '个系列') + ' · 覆盖 <b>' + fmtNum(totalBooks) + '</b> 本次藏书' + titleExtra + '</span><span>按藏书数从多到少排列</span></div>' +
     '<div class="facet-grid">' + d.items.map(it => '<div class="facet-card" role="button" tabindex="0" data-facet="' + type + '" data-name="' + esc(it.name) + '" aria-label="' + esc(it.name + ' · ' + it.count + ' 本') + '">' +
     '<div class="fcover">' + (it.cover_id ? '<img loading="lazy" decoding="async" src="/api/book/' + it.cover_id + '/cover" alt="" onerror="this.remove()">' : '') + '</div>' +
     '<div><div class="fn">' + esc(it.name) + '</div><div class="fc">' + fmtNum(it.count) + ' 本</div></div></div>').join('') + '</div>';
+}
+
+async function openAuthorAliasModal() {
+  let aliases = [], authors = [];
+  try {
+    const [a, f] = await Promise.all([api('/api/iteration/aliases'), api('/api/facets?type=author')]);
+    aliases = a.items || []; authors = (f.items || []).map(x => x.name);
+  } catch (e) { toast('读取作者别名失败：' + e.message); return; }
+  const rows = aliases.length ? aliases.map(a => '<div class="v2-item"><span class="nm">' + esc(a.alias) + ' → ' + esc(a.main) + '</span><button class="btn ghost" data-toolact="alias-del" data-v="' + esc(a.alias) + '">撤销合并</button></div>').join('') : '<div class="hint" style="margin:0">还没有别名；添加后同一位作者的多种写法会合并显示、筛选和搜索，原 books.author 与文件目录都不会被改动。</div>';
+  modalCard('<h3>合并作者别名</h3>' +
+    '<div class="v2-msg">只影响展示、筛选、搜索与作者视图，不改数据库里的作者字段、不动作者舱目录；可随时撤销。搜索别名仍能找到主作者的书。</div>' +
+    '<div class="v2-list" style="margin-top:8px">' + rows + '</div>' +
+    '<h4 style="margin:14px 0 6px">添加别名</h4>' +
+    '<div class="form-row"><label>别名（例如：某作者 / 笔名）</label><input id="alias-alias" maxlength="80" placeholder="要被合并的写法"></div>' +
+    '<div class="form-row"><label>合并到（主作者名）</label><input id="alias-main" list="alias-authors" maxlength="80" placeholder="保留显示的作者名"><datalist id="alias-authors">' + authors.map(n => '<option value="' + esc(n) + '"></option>').join('') + '</datalist></div>' +
+    '<div class="mrow"><button class="btn gold" data-toolact="alias-save">保存合并</button><button class="btn ghost" data-toolact="close">关闭</button>' + helpAnchor('作者') + '</div>');
+}
+
+/* ---------- 对账报告 / 空间账本 / 选书随身包 ---------- */
+async function openTxtClinic(id) {
+  S.clinicBookId = id;
+  S.clinicOpts = { glued: true, hardwrap: false, repeat_headers: true, blank_lines: true, ads: false };
+  S.clinicData = null;
+  modalCard('<h3>TXT 排版诊所 <small>结构修复 · 不改原书</small></h3>' +
+    '<div class="v2-msg">只做结构修复：粘连的章节标题拆行、重复页眉页脚、空行堆积，可选整本硬换行合段与广告行；不做删词改内容。原书不会被修改，另存到 <code>_已转换/</code> 生成新书，可撤销。</div>' +
+    '<div class="clinic-opts">' +
+      '<label><input type="checkbox" data-clinic-opt="glued" checked> 粘连标题拆行</label>' +
+      '<label><input type="checkbox" data-clinic-opt="repeat_headers" checked> 重复页眉页脚</label>' +
+      '<label><input type="checkbox" data-clinic-opt="blank_lines" checked> 空行堆积</label>' +
+      '<label><input type="checkbox" data-clinic-opt="hardwrap"> 硬换行合段</label>' +
+      '<label><input type="checkbox" data-clinic-opt="ads"> 广告 / 站点行</label>' +
+    '</div>' +
+    '<div class="mrow"><button class="btn gold" data-toolact="clinic-apply">另存为新文件</button><button class="btn ghost" data-toolact="close">关闭</button>' + helpAnchor('TXT 整理') + '</div>' +
+    '<div id="clinic-result"></div><div id="clinic-preview"><div class="hint" style="padding:12px">正在分析结构…</div></div>');
+  const optsEls = $$('#modal [data-clinic-opt]');
+  optsEls.forEach(cb => cb.addEventListener('change', () => { S.clinicOpts[cb.dataset.clinicOpt] = !!cb.checked; loadTxtClinicPreview(); }));
+  await loadTxtClinicPreview();
+}
+async function loadTxtClinicPreview() {
+  if (!S.clinicBookId) return;
+  const box = $('#clinic-preview');
+  if (box) box.innerHTML = '<div class="hint" style="padding:12px">正在分析结构…</div>';
+  try {
+    const d = await post('/api/book/' + S.clinicBookId + '/clinic/preview', { options: S.clinicOpts || {} });
+    if (d && d.error) { if (box) box.innerHTML = '<div class="hint" style="color:var(--red)">' + esc(d.error) + '</div>'; return; }
+    S.clinicData = d;
+    const st = d.stats || {}, ch = st.changes || {};
+    const diagLabels = { glued: '粘连标题拆行', hardwrap: '硬换行合段', repeat_headers: '重复页眉页脚', blank_lines: '空行堆积', ads: '广告行' };
+    const line = k => ch[k] ? '<span class="dbadge">' + (diagLabels[k] || k) + ' ×' + ch[k] + '</span>' : '';
+    if (box) box.innerHTML = '<div class="sec-h" style="margin-top:4px">诊断结果 <small>原 ' + st.before_lines + ' 行 / ' + st.before_chars + ' 字 → 预计 ' + st.after_lines + ' 行 / ' + st.after_chars + ' 字' + (st.changed ? '' : ' · 当前选项没有发现可修复项') + '</small></div>' +
+      '<div class="mrow" style="margin:0 0 6px">' + (line('glued') || '') + (line('hardwrap') || '') + (line('repeat_headers') || '') + (line('blank_lines') || '') + (line('ads') || '') + '</div>' +
+      '<div class="clinic-diff"><div><b>原文（预览）</b><pre>' + esc((d.preview && d.preview.before) || '') + '</pre></div><div><b>修复后（预览）</b><pre>' + esc((d.preview && d.preview.after) || '') + '</pre></div></div>';
+  } catch (e) { if (box) box.innerHTML = '<div class="hint" style="color:var(--red)">分析失败：' + esc(e.message) + '</div>'; }
+}
+
+async function openPortableExportModal() {
+  let items = [];
+  try { const d = await api('/api/books?limit=500&sort=recent&slim=1'); items = d.items || []; }
+  catch (e) { toast('读取书籍失败：' + e.message); return; }
+  S.portableBooks = items; S.portableQ = '';
+  modalCard('<h3>导出选书随身包</h3>' +
+    '<div class="v2-msg">把选中的书连同阅读进度、书签、批注、标签和读后记装进一个 zip，方便带到另一台电脑导入；勾选「试读包」可不带个人批注与进度。</div>' +
+    '<div class="form-row" style="margin-top:8px"><label>筛选</label><input id="portable-search" placeholder="输入书名或作者过滤" autocomplete="off"></div>' +
+    '<div class="mrow" style="margin:4px 0 6px"><button class="btn ghost" type="button" data-toolact="portable-select-all">全选当前列表</button><button class="btn ghost" type="button" data-toolact="portable-select-none">清空选择</button><span class="hint" style="margin:0" id="portable-sel-count"></span></div>' +
+    '<div id="portable-list" class="v2-list" style="max-height:250px;overflow:auto;border:1px solid var(--line);border-radius:10px;padding:6px"></div>' +
+    '<div style="display:flex;gap:16px;flex-wrap:wrap;margin:10px 0 2px"><label class="hint" style="margin:0;display:flex;gap:6px;align-items:center"><input type="checkbox" id="pe-no-notes"> 不带个人批注/书签/读后记（试读包）</label><label class="hint" style="margin:0;display:flex;gap:6px;align-items:center"><input type="checkbox" id="pe-no-progress"> 不带阅读进度</label></div>' +
+    '<div class="mrow"><button class="btn gold" data-toolact="portable-export-go">生成并下载 zip</button><button class="btn ghost" data-toolact="close">取消</button>' + helpAnchor('随身包') + '</div>');
+  renderPortableBookList();
+  const q = $('#portable-search');
+  if (q) q.addEventListener('input', () => { S.portableQ = q.value.trim().toLowerCase(); renderPortableBookList(); });
+}
+function renderPortableBookList() {
+  const box = $('#portable-list'); if (!box) return;
+  const q = S.portableQ || '';
+  const list = (S.portableBooks || []).filter(b => !q || ((b.title || '') + ' ' + (b.author || '') + ' ' + (b.name || '')).toLowerCase().includes(q));
+  box.innerHTML = list.length ? list.slice(0, 200).map(b => '<label class="v2-item" style="cursor:pointer"><span class="nm" style="display:flex;gap:8px;align-items:center"><input type="checkbox" data-portable-id="' + b.id + '"> ' + esc(b.title || b.name) + ' <span class="hint" style="margin:0">' + esc(b.author || '') + ' · ' + esc((b.ext || '').toUpperCase()) + ' · ' + fmtSize(b.size) + '</span></span></label>').join('') : '<div class="hint" style="margin:0;padding:8px">没有匹配的书</div>';
+  updatePortableSelCount();
+}
+function updatePortableSelCount() {
+  const n = $$('#portable-list [data-portable-id]:checked').length;
+  const el = $('#portable-sel-count'); if (el) el.textContent = '已选 ' + n + ' 本（最多 200 本 / 约 480MB）';
+}
+function pickPortableImport() {
+  const inp = document.createElement('input');
+  inp.type = 'file'; inp.accept = '.zip,application/zip'; inp.style.display = 'none';
+  document.body.appendChild(inp);
+  inp.onchange = async () => { const f = inp.files && inp.files[0]; inp.remove(); if (f) await uploadPortablePack(f); };
+  inp.click();
+}
+async function uploadPortablePack(file) {
+  if (!file) return;  const bar = $('#upbar');
+  if (bar) { bar.classList.add('on'); bar.textContent = '正在导入随身包：' + file.name; }
+  try {
+    const d = await new Promise((resolve, reject) => {
+      const xhr = new XMLHttpRequest();
+      xhr.open('POST', '/api/iteration/portable/import');
+      xhr.setRequestHeader('Content-Type', 'application/octet-stream');
+      xhr.setRequestHeader('X-CSRF-Token', S.csrf || '');
+      xhr.setRequestHeader('X-File-Name', encodeURIComponent(file.name));
+      xhr.upload.onprogress = e => { if (e.lengthComputable && bar) bar.textContent = '正在导入随身包：' + file.name + ' ' + Math.round(e.loaded / e.total * 100) + '%'; };
+      xhr.onload = () => { let j = {}; try { j = JSON.parse(xhr.responseText); } catch (e) {} if (xhr.status >= 200 && xhr.status < 300) resolve(j); else reject(new Error(j.error || ('HTTP ' + xhr.status))); };
+      xhr.onerror = () => reject(new Error('网络错误'));
+      xhr.send(file);
+    });
+    if (bar) bar.classList.remove('on');
+    toast(d.message || '随身包导入完成');
+    await refreshData(true);
+    modalCard('<h3>随身包导入结果</h3>' +
+      '<div class="v2-msg">新书 <b>' + (d.imported || 0) + '</b> 本 · 已存在合并 <b>' + (d.merged || 0) + '</b> 本 · 失败 ' + ((d.errors || []).length) + ' 个</div>' +
+      ((d.errors || []).length ? '<div class="v2-list" style="margin-top:8px">' + d.errors.slice(0, 20).map(x => '<div class="v2-item"><span class="nm">' + esc(String(x)) + '</span></div>').join('') + '</div>' : '') +
+      '<div class="mrow">' + (d.job_id ? '<button class="btn ghost" data-toolact="portable-undo" data-id="' + esc(d.job_id) + '">撤销本次导入</button>' : '') + '<button class="btn gold" data-toolact="close">完成</button></div>');
+  } catch (e) {
+    if (bar) bar.classList.remove('on');
+    toast('导入随身包失败：' + e.message);
+  }
+}
+async function openPortableJobsModal() {
+  try {
+    const d = await api('/api/iteration/jobs');
+    const items = (d.items || []).filter(j => j.kind === 'portable_import');
+    modalCard('<h3>随身包导入记录</h3><div class="v2-list">' + (items.length ? items.map(j => '<div class="v2-item"><span class="nm">' + esc(j.summary || '') + ' <span class="hint" style="margin:0">' + esc(fmtFullDate(j.ts)) + '</span></span>' + (j.undoable && !j.undone ? '<button class="btn ghost" data-toolact="portable-undo" data-id="' + esc(j.id) + '">撤销</button>' : '<span class="hint" style="margin:0">' + (j.undone ? '已撤销' : '') + '</span>') + '</div>').join('') : '<div class="hint">还没有随身包导入记录</div>') + '</div><div class="mrow"><button class="btn gold" data-toolact="close">关闭</button></div>');
+  } catch (e) { toast('读取导入记录失败：' + e.message); }
 }
 
 /* ---------- 书库分类总览：所有大类 / 小类的数字统计 ---------- */
@@ -1532,11 +1932,28 @@ function ovNavigate(d) {
 }
 
 /* ---------- 压缩包 ---------- */
-function arcList() { return S.books.filter(b => b.kind === 'archive' && !b.relpath.startsWith('_已解压/')); }
+function arcList() { return S.books.filter(b => b.kind === 'archive' && !String(b.relpath || '').startsWith('_已解压/')); }
+async function loadArchives(el, token) {
+  if (window.Shelf3D) Shelf3D.destroy();
+  el.innerHTML = '<div class="hint" style="margin:18px 2px">正在读取压缩包…</div>';
+  try {
+    const d = await api('/api/books?kind=archive&view=shelf&limit=500&offset=0&sort=added&slim=1');
+    if (token !== renderToken) return;
+    S.books = d.items || [];
+    S.total = d.total || S.books.length;
+    renderArchives(el);
+  } catch (e) {
+    if (token !== renderToken) return;
+    el.innerHTML = '<div class="empty"><div class="empty-ico"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 8v5M12 16h.01"/></svg></div><b>读取压缩包失败</b>' + esc(e.message) + '</div>';
+  }
+}
 function renderArchives(el) {
-  const list = S.books.filter(b => b.kind === 'archive');
-  if (!list.length) { el.innerHTML = '<div class="empty"><b>没有压缩包</b>书库文件夹里没有 zip / rar / 7z / tar / gz / bz2 / xz 等压缩包文件。你可以点右下角「上传」把压缩包传进来。</div>'; return; }
-  let html = '<div class="hint" style="margin:0 0 16px">「解压入库」会把压缩包解到书库里的 <b>_已解压</b> 子文件夹，自动尝试文件名里的密码 + 密码字典（默认含 123 / yuri 等），并逐层展开内部嵌套的压缩包，解出来的电子书会直接出现在书架上。原压缩包不会被删除。</div>';
+  const list = arcList();
+  if (!list.length) {
+    el.innerHTML = '<div class="empty"><div class="empty-ico"><svg viewBox="0 0 24 24"><path d="M21 8v13H3V8"/><path d="M1 3h22v5H1z"/><path d="M10 12h4"/></svg></div><b>没有未解压的压缩包</b>把 zip / rar / 7z / tar / gz / bz2 / xz 等压缩包拖进窗口，或点下面的按钮上传；上传完成后会自动出现在这里。<div class="mrow" style="justify-content:center;margin-top:14px"><button class="btn gold" data-act="arc-upload">上传压缩包</button></div></div>';
+    return;
+  }
+  let html = '<div class="arc-toolbar"><div class="hint" style="margin:0">共 <b>' + list.length + '</b> 个未解压压缩包 · 「解压入库」会解到书库「_已解压」并把电子书加入书架；原压缩包保留，自动尝试文件名密码与密码字典。</div><button class="btn ghost" data-act="arc-upload">上传压缩包</button></div>';
   for (const b of list) {
     const st = S.arc[b.id] || {};
     const info = st.info;
@@ -1565,7 +1982,7 @@ function renderArchives(el) {
     html += '<div class="arc" data-arc="' + b.id + '">' +
       '<div class="arc-head"><div class="arc-ic">' + esc(b.ext.toUpperCase()) + '</div>' +
       '<div class="arc-main"><div class="arc-name" title="' + esc(b.name) + '">' + esc(b.name) + '</div><div class="arc-meta">' + meta + '</div></div>' +
-      '<button class="btn ghost" data-act="arc-toggle" data-id="' + b.id + '">' + (st.open ? '收起' : '查看内容') + '</button>' +
+      '<button class="btn ghost" data-act="arc-toggle" data-id="' + b.id + '"' + (st.loading ? ' disabled' : '') + '>' + (st.loading ? '读取中…' : (st.open ? '收起' : '查看内容')) + '</button>' +
       '<button class="btn gold" data-act="arc-extract" data-id="' + b.id + '"' + (busy ? ' disabled' : '') + '>' + (busy ? '处理中…' : '解压入库') + '</button>' +
       '</div>' + body + '</div>';
   }
@@ -1636,6 +2053,7 @@ function drawCurate() {
   const isAdmin = S.auth && S.auth.user && S.auth.user.role === 'admin';
   const tabs = [
     ['overview', '概览与统计'],
+    ['reconcile', '书库对账'],
     ['dupes', '疑似重复' + (c.dupes.groups.length ? ' ' + c.dupes.groups.length : '')],
     ['health', '书库体检'],
     ['trash', '回收站' + (c.ov.quarantine.length ? ' ' + c.ov.quarantine.length : '')],
@@ -1645,6 +2063,7 @@ function drawCurate() {
   tabs.push(['rules', '规则与密码'], ['logs', '整理记录']);
   let html = '<div class="ctabs">' + tabs.map(t => '<button class="' + (tab === t[0] ? 'on' : '') + '" data-ctab="' + t[0] + '">' + t[1] + '</button>').join('') + '</div>';
   if (tab === 'overview') html += curateOverviewHtml(c);
+  else if (tab === 'reconcile') html += '<div id="reconcile-box"><div class="empty">正在生成对账报告…</div></div>';
   else if (tab === 'dupes') html += curateDupesHtml(c);
   else if (tab === 'health') html += curateHealthHtml(c);
   else if (tab === 'trash') html += curateTrashHtml(c);
@@ -1654,9 +2073,85 @@ function drawCurate() {
   else if (tab === 'logs') html += curateLogsHtml(c);
   view.innerHTML = html;
   view.scrollTop = 0;
+  if (tab === 'reconcile') loadReconcileIntoView();
   if (tab === 'rules') loadCurateRules();
-  if (tab === 'pipeline') { loadPipelineJobs(); if (S.pipelineJob) renderPipelineJob(); }
+  if (tab === 'pipeline') { loadPipelineJobs(); if (S.pipelineJob) renderPipelineJob(); renderGatherResult(); loadGatherJobs(); renderAuthorOrgResult(); loadAuthorOrgJobs(); }
   if (tab === 'calibre') renderCalibre();
+}
+
+async function loadReconcileIntoView() {
+  const box = $('#reconcile-box'); if (!box) return;
+  let d;
+  try { d = await api('/api/iteration/reconcile'); }
+  catch (e) { box.innerHTML = '<div class="empty"><b>读取对账报告失败</b>' + esc(e.message) + '</div>'; return; }
+  S.reconcile = d;
+  const auto = d.auto_reconnected || [], ambiguous = d.ambiguous || [], missing = d.missing || [], cands = d.candidates || [], jobs = d.jobs || [];
+  const candMap = {};
+  cands.forEach(c => { candMap[c.missing_id] = c.candidates || []; });
+  let html = '<div class="sec-h">书库对账报告 <small>扫描时按内容指纹自动找回同名/改名书，不自动删除任何记录；所有手动操作都可撤销</small></div>' +
+    '<div class="stat-row"><div class="stat"><div class="v">' + auto.length + '</div><div class="k">上次自动重连</div></div>' +
+    '<div class="stat"><div class="v">' + missing.length + '</div><div class="k">仍失踪的书</div></div>' +
+    '<div class="stat"><div class="v">' + ambiguous.length + '</div><div class="k">需核对的歧义</div></div>' +
+    '<div class="stat"><div class="v">' + cands.length + '</div><div class="k">疑似候选</div></div></div>' +
+    '<div class="hint" style="margin:0 0 8px">最近一次扫描：' + (d.last_scan && d.last_scan.ts ? esc(fmtFullDate(d.last_scan.ts)) : '尚无记录') + '。失踪只是文件暂时不见了，书籍 ID、进度、书签、批注、标签都还保留；在别处找到后可以手动重连，原书不会被覆盖。</div>';
+  if (auto.length) {
+    html += '<div class="sec-h">已自动找回（' + auto.length + ' 本）</div><div class="v2-list">' + auto.slice(0, 30).map(x => '<div class="v2-item"><span class="nm">《' + esc(x.title || x.id) + '》 <span class="hint" style="margin:0">' + esc(x.from || '') + ' → ' + esc(x.to || '') + '</span></span></div>').join('') + '</div>';
+  }
+  if (ambiguous.length) {
+    html += '<div class="sec-h">歧义自动重连（请核对）</div><div class="v2-list">' + ambiguous.slice(0, 20).map(x => '<div class="v2-item"><span class="nm">《' + esc(x.title || x.id) + '》 ' + esc(x.old || '') + ' → ' + esc(x.new || '') + '<div class="hint" style="margin:2px 0 0">' + esc(x.reason || '') + '：' + (x.candidates || []).map(c => esc(c.title || c.relpath)).join(' / ') + '</div></span></div>').join('') + '</div>';
+  }
+  html += '<div class="sec-h">失踪书处理（' + missing.length + ' 本）</div>';
+  if (!missing.length) html += '<div class="hint" style="margin:0 0 10px">太好了，目前没有失踪书。</div>';
+  else {
+    html += '<div class="v2-list" id="rec-missing-list">' + missing.map(m => {
+      const cs = candMap[m.id] || [];
+      return '<div class="v2-item" style="align-items:flex-start;flex-wrap:wrap;gap:6px;display:flex" data-rec-row="' + esc(m.id) + '">' +
+        '<div style="flex:1;min-width:220px"><div class="nm">《' + esc(m.title || m.id) + '》 <span class="hint" style="margin:0">' + esc(m.author || '') + ' · ' + esc(String(m.ext || '').toUpperCase()) + ' · ' + fmtSize(m.size) + '</span></div>' +
+        '<div class="hint" style="margin:2px 0 0">原位置：' + esc(m.relpath || '') + '</div>' +
+        (cs.length ? '<div class="hint" style="margin:2px 0 0;color:var(--gold2)">疑似候选：' + cs.map(c => '《' + esc(c.title || '') + '》[' + esc((c.reasons || []).join('、')) + ']').join('；') + '</div>' : '') +
+        '<div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:6px"><input type="text" id="rec-path-' + esc(m.id) + '" placeholder="新位置完整路径，例如 D:\\备份\\' + esc(m.title || '书') + '.' + esc(m.ext || 'txt') + '" style="flex:1;min-width:200px;min-height:30px;padding:4px 8px;font-size:12px;border-radius:8px;border:1px solid var(--line2);background:var(--panel);color:var(--tx)">' +
+        '<button class="btn ghost rec-relink" data-id="' + esc(m.id) + '">我在别处找到了…</button>' +
+        '<button class="btn ghost rec-remove" data-id="' + esc(m.id) + '">移除记录</button></div></div></div>';
+    }).join('') + '</div>';
+  }
+  if (jobs.length) {
+    html += '<div class="sec-h">最近对账操作（可撤销）</div><div class="v2-list">' + jobs.map(j => '<div class="v2-item"><span class="nm">' + esc(j.summary || '') + ' <span class="hint" style="margin:0">' + esc(fmtFullDate(j.ts)) + '</span></span>' + ((j.undoable && !j.undone) ? '<button class="btn ghost rec-undo" data-job="' + esc(j.id) + '">撤销</button>' : '<span class="hint" style="margin:0">' + (j.undone ? '已撤销' : '') + '</span>') + '</div>').join('') + '</div>';
+  }
+  html += '<div class="hint" style="margin-top:10px">说明：手动重连会复制一份到书库 _上传（若文件已在书库里则直接登记），沿用原来的书籍 ID 与个人数据；「移除记录」只是把失踪记录收起，随时可撤销，不会删除磁盘上的任何文件。</div>';
+  box.innerHTML = html;
+  box.onclick = async (e) => {
+    const rl = e.target.closest('.rec-relink');
+    if (rl) {
+      const bid = rl.dataset.id; const inp = $('#rec-path-' + bid); const p = inp ? String(inp.value || '').trim() : '';
+      if (!p) { toast('请先在输入框里填写找到的文件的完整路径'); if (inp) inp.focus(); return; }
+      rl.disabled = true;
+      try {
+        const r = await post('/api/iteration/reconcile/relink', { book_id: bid, path: p });
+        if (r && r.error) { toast(r.error); return; }
+        toast(r.message || '已找回并保留原书籍数据');
+        await refreshData(true); loadReconcileIntoView();
+      } catch (err) { toast('重连失败：' + err.message); rl.disabled = false; }
+      return;
+    }
+    const rm = e.target.closest('.rec-remove');
+    if (rm) {
+      if (!confirm('把这本失踪书从失踪列表移除？\n只是收起记录，不会删除磁盘文件；可在下方最近操作里撤销。')) return;
+      try {
+        const r = await post('/api/iteration/reconcile/remove', { book_id: rm.dataset.id });
+        if (r && r.error) { toast(r.error); return; }
+        toast('已移除失踪记录（可撤销）'); loadReconcileIntoView();
+      } catch (err) { toast('移除失败：' + err.message); }
+      return;
+    }
+    const un = e.target.closest('.rec-undo');
+    if (un) {
+      try {
+        const r = await post('/api/iteration/reconcile/undo', { job_id: un.dataset.job });
+        if (r && r.error) { toast(r.error); return; }
+        toast('已撤销'); await refreshData(true); loadReconcileIntoView();
+      } catch (err) { toast('撤销失败：' + err.message); }
+    }
+  };
 }
 
 function curateStatRow(stats) {
@@ -1675,7 +2170,8 @@ function curateOverviewHtml(c) {
   const h = c.ov.health || {};
   let html = curateStatRow(stats);
   // 快速入口
-  html += '<div class="mrow"><button class="btn ghost" data-ctab="dupes">疑似重复 ' + c.dupes.groups.length + ' 组 →</button>' +
+  html += '<div class="mrow"><button class="btn ghost" data-ctab="reconcile">书库对账与重连 →</button>' +
+    '<button class="btn ghost" data-ctab="dupes">疑似重复 ' + c.dupes.groups.length + ' 组 →</button>' +
     '<button class="btn ghost" data-ctab="health">书库体检' + ((h.broken || 0) + (h.missing || 0) + (h.tiny || 0) ? ' ⚠' : '') + ' →</button>' +
     '<button class="btn ghost" data-ctab="trash">回收站 ' + (h.quarantine || 0) + ' →</button>' +
     '<button class="btn ghost" data-ctab="logs">整理记录 →</button></div>';
@@ -1698,7 +2194,11 @@ function curateOverviewHtml(c) {
     '<div class="mrow"><button class="btn" data-act="fts-start"' + (ftsRunning ? ' disabled' : '') + '>继续索引</button><button class="btn ghost" data-act="fts-force"' + (ftsRunning ? ' disabled' : '') + '>全部重建</button><button class="btn ghost" data-act="fts-clear">清空索引</button><span class="hint" style="margin:0">当前配置：' + (S.config.fulltext ? '扫描后自动索引' : '已关闭自动索引') + '</span></div>';
   // 批量
   html += '<div class="sec-h">批量整理与小说文件处理 <small>批量替换 · 重命名规范化 · 合并 EPUB · TXT 转 EPUB</small></div>' +
-    '<div class="mrow"><button class="btn" data-act="batch-goto">去书架勾选书籍批量处理</button><span class="hint" style="margin:0">单本处理在书籍详情里：章节体检 / TXT 分章规则 / 净化正文 / 转 EPUB / 检查修复 EPUB / 合并拆分</span></div>';
+    '<div class="mrow"><button class="btn" data-act="batch-goto">去书架勾选书籍批量处理</button><span class="hint" style="margin:0">单本处理在书籍详情里：章节体检 / TXT 分章规则 / 排版诊所 / 净化正文 / 转 EPUB / 检查修复 EPUB / 合并拆分</span></div>';
+  // 选书随身包
+  html += '<div class="sec-h">选书随身包 <small>把选中的书连同进度/书签/批注/读后记装进 zip，换电脑也能接着读</small></div>' +
+    '<div class="mrow"><button class="btn" data-act="portable-export">导出随身包…</button><button class="btn ghost" data-act="portable-import">导入随身包…</button><button class="btn ghost" data-act="portable-jobs">导入记录 / 撤销</button>' + helpAnchor('随身包') + '</div>' +
+    '<div class="hint" style="margin:0 0 8px">安全导入：只接受星流书阁随身包格式，校验 zip-slip / 解压炸弹 / 超大条目；同内容指纹合并进度（取较新）与标签、批注去重、书签去重；新书新 ID；导入后可撤销。</div>';
   // 提示
   html += '<div class="sec-h">使用提示</div><div class="hint">' +
     '· <b>重复处理</b>：在「疑似重复」页里每个分组都可以勾选保留哪本；保留时会自动把被清理那本的标签、阅读进度、批注、书签合并到保留的书上，被清理的文件进回收站可恢复。<br>' +
@@ -1908,7 +2408,28 @@ function curateRulesHtml(c) {
 
 function curatePipelineHtml(c) {
   const j = S.pipelineJob;
-  return '<div class="sec-h">入库整理流水线 <small>选一个文件夹 → 自动解压 → TXT 净化 → 转 EPUB → 规范重命名 → 查重生成报告；全程只读原文件夹，预览满意再应用</small></div>' +
+  return '<div class="sec-h">多文件夹归拢 <small>选多个文件夹 → 扫描电子书 → 预览确认后移动到书库根目录；原文件夹里的其他文件不动，不覆盖同名文件，可撤销</small></div>' +
+    '<div class="pipeline-box">' +
+      '<label style="font-size:12px;color:var(--tx2)">来源文件夹（每行一个路径，可点「添加文件夹…」逐个加入，也可以直接粘贴多个路径）</label>' +
+      '<textarea id="gather-dirs" rows="3" placeholder="例如：\nD:\\下载\\小说\nD:\\待整理\\合集" style="width:100%;margin-top:6px;min-height:76px;resize:vertical;border:1px solid var(--line2);border-radius:8px;background:var(--panel2);color:var(--tx);padding:8px 10px;font-size:13px;line-height:1.5">' + esc(S.gatherDirs || '') + '</textarea>' +
+      '<div class="pipeline-opts" style="margin-top:8px">' +
+        '<label><input type="checkbox" id="gather-archives"> 包含压缩包（zip / rar / 7z 等）</label>' +
+        '<label><input type="checkbox" id="gather-folder-title" checked> 缺书名时用所在文件夹名补全（如：书名 - 第一集）</label>' +
+        '<span class="hint" style="margin:0">默认只移动电子书；目标：当前书库根目录；同名不同内容自动加 (2)，相同内容跳过；文件本身已有书名不会重复加前缀。</span>' +
+      '</div>' +
+      '<div class="mrow"><button class="btn ghost" data-act="gather-browse">添加文件夹…</button><button class="btn ghost" data-act="gather-clear">清空</button><button class="btn gold" data-act="gather-preview">先预览（不改任何文件）</button></div>' +
+    '</div>' +
+    '<div id="gather-result"></div>' +
+    '<div class="sec-h" style="margin-top:18px">最近归拢任务</div><div id="gather-jobs" class="hint">正在加载…</div>' +
+    '<div class="sec-h" style="margin-top:24px">作者水密舱 <small>按作者归档到 书库\作者\&lt;作者名&gt;\，保留阅读进度/书签/标签与书籍 ID；只移动电子书，不覆盖同名，可撤销</small></div>' +
+    '<div class="pipeline-box">' +
+      '<div class="hint" style="margin:0 0 8px">把书库里散落的电子书按作者分到独立子文件夹；未知作者归入「未知作者」。只整理 kind=book 的电子书，不碰压缩包、回收站和内部临时目录；文件夹只是整理/备份边界，不拆书库数据库。</div>' +
+      '<label class="hint" style="display:flex;align-items:center;gap:6px;margin:0 0 8px"><input type="checkbox" id="author-org-bucket"> 按作者首字分桶（作者/首字/作者名，例如 作者/刘/刘慈欣；英文按 A–Z，数字归 0-9）</label>' +
+      '<div class="mrow"><button class="btn gold" data-act="author-org-preview">预览按作者归档</button><span class="hint" style="margin:0">先预览，确认后再移动；应用后可撤销</span>' + helpAnchor('作者舱') + '</div>' +
+    '</div>' +
+    '<div id="author-org-result"></div>' +
+    '<div class="sec-h" style="margin-top:16px">最近作者归档任务</div><div id="author-org-jobs" class="hint">正在加载…</div>' +
+    '<div class="sec-h" style="margin-top:24px">入库整理流水线 <small>选一个文件夹 → 自动解压 → TXT 净化 → 转 EPUB → 规范重命名 → 查重生成报告；全程只读原文件夹，预览满意再应用</small></div>' +
     '<div class="pipeline-box">' +
       '<label style="font-size:12px;color:var(--tx2)">来源文件夹（可以是杂乱的下载目录）</label>' +
       '<div class="mrow" style="margin-top:5px"><input type="text" id="pipe-dir" placeholder="例如 D:\\待整理小说（只读取，不会改动原文件夹）" value="' + esc(j && j.source_dir || '') + '" style="flex:1;min-width:240px"><button class="btn ghost" data-act="pipe-browse">浏览…</button></div>' +
@@ -1919,7 +2440,7 @@ function curatePipelineHtml(c) {
         '<label><input type="checkbox" id="pipe-rename" checked> 规范重命名</label>' +
         '<label><input type="checkbox" id="pipe-dup" checked> 查重并生成报告</label>' +
       '</div>' +
-      '<div class="mrow"><label style="font-size:12px;color:var(--tx2)">重命名模板</label><input type="text" id="pipe-tpl" value="{title} - {author}" style="width:260px"><span class="hint" style="margin:0">变量：{title} {author} {series} {ext}</span></div>' +
+      '<div class="mrow"><label style="font-size:12px;color:var(--tx2)">重命名模板</label><input type="text" id="pipe-tpl" value="{title} - {author}" style="width:260px"><span class="hint" style="margin:0">变量：{title} {author} {series} {ext}；来源文件夹不能是当前书库本身</span></div>' +
       '<div class="mrow"><button class="btn gold" data-act="pipe-preview">先预览（不改任何文件）</button><span class="hint" style="margin:0">预览会在 data/pipeline 临时目录生成处理结果并查重；此时原文件夹和书库都完全不变</span></div>' +
     '</div>' +
     '<div id="pipe-result">' + (j ? '' : '<div class="hint">还没有预览任务。选好文件夹后点「先预览」。</div>') + '</div>' +
@@ -1984,6 +2505,128 @@ function renderCalibre() {
     }).join('') + '</div>';
     if (st.items.length > 200) html += '<div class="hint">仅显示前 200 条，共 ' + st.items.length + ' 条；其余条目在导入时按同一计划处理。</div>';
   }
+  box.innerHTML = html;
+}
+
+function renderAuthorOrgJobs() {
+  const box = $('#author-org-jobs'); if (!box) return;
+  const items = S.authorOrgJobs || [];
+  if (!items.length) { box.innerHTML = '<div class="hint">还没有作者归档任务。点「预览按作者归档」生成计划。</div>'; return; }
+  const lab = { running: '进行中', done: '已归档', partial: '部分完成', undone: '已撤销', partial_undo: '部分撤销' };
+  box.innerHTML = items.map(j => '<div class="pipe-item"><div class="pi-h"><b>作者归档</b><span class="dbadge">' + esc(lab[j.status] || j.status) + '</span>' +
+    '<span class="hint" style="margin:0">' + fmtDate(j.created) + ' · 移动 ' + (j.moved || 0) + ' / ' + (j.total || 0) + ' 本' + (j.errors ? ' · 失败 ' + j.errors : '') + '</span>' +
+    (j.can_undo ? '<button class="btn ghost" data-act="author-org-undo" data-id="' + esc(j.id) + '" style="padding:3px 9px;font-size:11.5px">撤销本次归档</button>' : '') +
+    '</div></div>').join('');
+}
+
+async function loadAuthorOrgJobs() {
+  try {
+    const r = await api('/api/authors_org/jobs');
+    S.authorOrgJobs = r.items || [];
+    renderAuthorOrgJobs();
+  } catch (e) {
+    const box = $('#author-org-jobs'); if (box) box.textContent = '作者归档任务加载失败：' + e.message;
+  }
+}
+
+function renderAuthorOrgResult() {
+  const box = $('#author-org-result'); if (!box) return;
+  const p = S.authorOrgPreview, r = S.authorOrgResult;
+  if (!p && !r) { box.innerHTML = ''; return; }
+  if (r) {
+    let html = '<div class="sec-h">作者归档结果 <small>已完成 · 目标 ' + esc(r.target_root || '作者') + '</small></div>' +
+      '<div class="stat-hero">' +
+        '<div class="sh"><div class="v">' + (r.moved || 0) + '</div><div class="k">已移入作者舱</div></div>' +
+        '<div class="sh"><div class="v">' + ((r.errors || []).length) + '</div><div class="k">失败</div></div>' +
+      '</div>' +
+      '<div class="mrow"><button class="btn ghost" data-act="author-org-undo" data-id="' + esc(r.job_id || '') + '">撤销本次归档（移回原路径）</button>' +
+      '<span class="hint" style="margin:0">撤销只移回本次归档的文件，并还原书库路径；原位置已有同名文件时会跳过。</span></div>';
+    if ((r.errors || []).length) html += '<div class="hint" style="color:var(--red)">失败：' + esc(r.errors.slice(0, 6).map(x => (x.name || '') + '：' + x.error).join('；')) + '</div>';
+    html += '<div class="v2-list" style="max-height:300px;margin-top:8px">' + (r.entries || []).map(e => '<div class="pipe-item"><div class="pi-h"><b>' + esc(e.name || '') + '</b><span class="hint" style="margin:0">作者：' + esc(e.author_dir || '') + ' · ' + esc(e.dst_rel || '') + '</span></div></div>').join('') + '</div>';
+    box.innerHTML = html;
+    return;
+  }
+  const s = p.summary || {};
+  let html = '<div class="sec-h">作者归档预览 <small>只扫描，尚未移动任何文件</small></div>' +
+    '<div class="stat-hero">' +
+      '<div class="sh"><div class="v">' + (s.authors_total || 0) + '</div><div class="k">作者舱</div></div>' +
+      '<div class="sh"><div class="v">' + (s.to_move || 0) + '</div><div class="k">将移动</div></div>' +
+      '<div class="sh"><div class="v">' + (s.already || 0) + '</div><div class="k">已归档跳过</div></div>' +
+      '<div class="sh"><div class="v">' + (s.renamed || 0) + '</div><div class="k">重名改名</div></div>' +
+    '</div>';
+  html += '<div class="mrow"><button class="btn gold" data-act="author-org-apply" data-id="' + esc(p.preview_id) + '"' + (s.to_move ? '' : ' disabled') + '>确认按作者归档（' + (s.to_move || 0) + ' 本）</button>' +
+    '<span class="hint" style="margin:0">目标：书库\\作者\\&lt;作者名&gt;\\；保留进度、书签、标签和书籍 ID；同名不覆盖；可撤销。</span></div>';
+  const groups = (p.groups || []).slice(0, 60);
+  if (groups.length) html += '<div class="hint" style="margin-top:6px">将创建/整理 ' + (p.groups_total || groups.length) + ' 个作者文件夹' + ((p.groups_total || 0) > groups.length ? '（仅展示前 ' + groups.length + ' 个）' : '') + '：</div>' +
+    '<div class="v2-list" style="max-height:220px;margin-top:4px">' + groups.map(g => '<div class="pipe-item"><div class="pi-h"><b>' + esc(g.author_dir) + '</b><span class="dbadge">' + (g.count || 0) + ' 本</span>' +
+      '<span class="hint" style="margin:0">' + esc((g.authors || []).join(' / ') || '未知作者') + ' · 例：' + esc((g.sample || []).join('、')) + '</span></div></div>').join('') + '</div>';
+  const rows = (p.items || []).slice(0, 200);
+  if (rows.length) html += '<div class="hint" style="margin-top:8px">移动明细（前 ' + rows.length + ' 项，共 ' + p.items_total + ' 项）</div>' +
+    '<div class="v2-list" style="max-height:280px;margin-top:4px">' + rows.map(it => '<div class="pipe-item"><div class="pi-h"><b>' + esc(it.title || it.name) + '</b>' +
+      '<span class="hint" style="margin:0">作者：' + esc(it.author || '未知作者') + ' → ' + esc(it.dst_rel) + (it.renamed ? '（重名改名）' : '') + '</span></div></div>').join('') + '</div>';
+  box.innerHTML = html;
+}
+
+function renderGatherJobs() {
+  const box = $('#gather-jobs'); if (!box) return;
+  const items = S.gatherJobs || [];
+  if (!items.length) { box.innerHTML = '<div class="hint">还没有归拢任务。添加文件夹后先点「先预览」。</div>'; return; }
+  const lab = { running: '进行中', done: '已归拢', partial: '部分完成', undone: '已撤销', partial_undo: '部分撤销' };
+  box.innerHTML = items.map(j => '<div class="pipe-item"><div class="pi-h"><b>' + esc((j.dirs || []).map(d => short(d, 28)).join('、') || '多文件夹') + '</b>' +
+    '<span class="dbadge">' + esc(lab[j.status] || j.status) + '</span>' +
+    '<span class="hint" style="margin:0">' + fmtDate(j.created) + ' · 移入 ' + (j.moved || 0) + ' / ' + (j.total || 0) + ' 本' +
+    (j.skipped ? ' · 跳过 ' + j.skipped : '') + (j.errors ? ' · 失败 ' + j.errors : '') + '</span>' +
+    (j.can_undo ? '<button class="btn ghost" data-act="gather-undo" data-id="' + esc(j.id) + '" style="padding:3px 9px;font-size:11.5px">撤销本次归拢</button>' : '') +
+    '</div></div>').join('');
+}
+
+async function loadGatherJobs() {
+  try {
+    const r = await api('/api/gather/jobs');
+    S.gatherJobs = r.items || [];
+    renderGatherJobs();
+  } catch (e) {
+    const box = $('#gather-jobs'); if (box) box.textContent = '归拢任务加载失败：' + e.message;
+  }
+}
+
+function renderGatherResult() {
+  const box = $('#gather-result'); if (!box) return;
+  const p = S.gatherPreview, r = S.gatherResult;
+  if (!p && !r) { box.innerHTML = ''; return; }
+  if (r) {
+    let html = '<div class="sec-h">归拢结果 <small>已完成 · ' + esc(short(r.target_dir || '', 46)) + '</small></div>' +
+      '<div class="stat-hero">' +
+        '<div class="sh"><div class="v">' + (r.moved || 0) + '</div><div class="k">已移动到书库</div></div>' +
+        '<div class="sh"><div class="v">' + ((r.skipped || []).length) + '</div><div class="k">跳过</div></div>' +
+        '<div class="sh"><div class="v">' + ((r.errors || []).length) + '</div><div class="k">失败</div></div>' +
+      '</div>' +
+      '<div class="mrow"><button class="btn ghost" data-act="gather-undo" data-id="' + esc(r.job_id || '') + '">撤销本次归拢（移回原文件夹）</button>' +
+      '<span class="hint" style="margin:0">撤销只移回本次移动的文件；如果原位置已有同名文件或文件被修改，会跳过并列在失败里。</span></div>';
+    if ((r.errors || []).length) html += '<div class="hint" style="color:var(--red)">失败：' + esc(r.errors.slice(0, 6).map(x => (x.name || x.src || '') + '：' + x.error).join('；')) + '</div>';
+    html += '<div class="v2-list" style="max-height:320px;margin-top:8px">' + (r.entries || []).map(e => '<div class="pipe-item"><div class="pi-h"><b>' + esc(e.name || '') + '</b><span class="hint" style="margin:0">' + esc(short(e.src || '', 56)) + '</span></div></div>').join('') + '</div>';
+    box.innerHTML = html;
+    return;
+  }
+  const s = p.summary || {};
+  let html = '<div class="sec-h">归拢预览 <small>只扫描，尚未移动任何文件 · 目标 ' + esc(short(p.target_dir || S.lib_dir || '', 42)) + '</small></div>' +
+    '<div class="stat-hero">' +
+      '<div class="sh"><div class="v">' + (s.movable || 0) + '</div><div class="k">将移动</div></div>' +
+      '<div class="sh"><div class="v">' + (s.skipped || 0) + '</div><div class="k">跳过重复</div></div>' +
+      '<div class="sh"><div class="v">' + (s.auto_titled || 0) + '</div><div class="k">补全书名</div></div>' +
+      '<div class="sh"><div class="v">' + (s.renamed || 0) + '</div><div class="k">将改名</div></div>' +
+      '<div class="sh"><div class="v">' + fmtSize(s.total_size || 0) + '</div><div class="k">移动总量</div></div>' +
+    '</div>';
+  html += '<div class="mrow"><button class="btn gold" data-act="gather-apply" data-id="' + esc(p.preview_id) + '"' + (s.movable ? '' : ' disabled') + '>确认移动（' + (s.movable || 0) + ' 本）</button>' +
+    '<span class="hint" style="margin:0">原文件夹只移走这些电子书，其他文件保留；同名不覆盖；可撤销。</span></div>';
+  if ((p.warnings || []).length) html += '<div class="hint" style="color:var(--gold)">提示：' + esc(p.warnings.slice(0, 5).join('；')) + '</div>';
+  const rows = (p.items || []).slice(0, 300);
+  html += '<div class="v2-list" style="max-height:380px;margin-top:8px">' + rows.map(it => {
+    const badge = it.action === 'move' ? (it.auto_title ? '<span class="dbadge cross-hint">补书名</span>' : (it.renamed ? '<span class="dbadge cross-hint">改名</span>' : '<span class="dbadge">移动</span>')) : '<span class="ann-warn">跳过</span>';
+    return '<div class="pipe-item"><div class="pi-h"><b>' + esc(it.renamed ? (it.name + ' → ' + it.dst_name) : it.name) + '</b>' + badge +
+      '<span class="hint" style="margin:0">' + esc(short(it.src, 64)) + ' · ' + fmtSize(it.size || 0) + (it.rename_reason ? ' · ' + esc(it.rename_reason) : '') + (it.reason ? ' · ' + esc(it.reason) : '') + '</span></div></div>';
+  }).join('') + '</div>';
+  if ((p.items_total || rows.length) > rows.length) html += '<div class="hint">仅展示前 ' + rows.length + ' 项，共 ' + p.items_total + ' 项；应用时会处理全部。</div>';
   box.innerHTML = html;
 }
 
@@ -2124,7 +2767,7 @@ async function openDetail(id) {
     const d = await api('/api/book/' + id);
     overviewSeq++;
     _pairRelease();
-    S.modalId = id; S.modalData = d; S.modalTool = null; S.lastFocus = document.activeElement;
+    S.modalId = id; S.modalData = d; S.modalTool = null; S.reviewDraft = null; S.lastFocus = document.activeElement;
     renderModal();
     $('#modal').classList.add('on');
     setTimeout(() => { const f = $('#modal .mact button'); if (f) { try { f.focus(); } catch (e) {} } }, 30);
@@ -2152,6 +2795,15 @@ function renderModal() {
   const bms = d.bookmarks || [];
   const isGuest = S.auth.share_mode && S.auth.user && S.auth.user.role === 'guest';
   const localMode = !S.auth.share_mode;
+  const rv = d.book.review || { rating: d.book.rating || 0, note: '' };
+  const rvDraft = (S.reviewDraft && S.reviewDraft.id === b.id) ? S.reviewDraft : { rating: rv.rating || 0, note: rv.note || '' };
+  const myRating = Math.max(0, Math.min(5, +rvDraft.rating || 0));
+  const reviewBlock = '<div class="mbms" id="review-box"><h4>我的读后记与评分</h4>' +
+    '<div class="review-stars" role="group" aria-label="评分">' + [1, 2, 3, 4, 5].map(n => '<button type="button" class="rstar' + (n <= myRating ? ' on' : '') + '" data-mact="review-star" data-v="' + n + '" aria-label="' + n + ' 星"' + (isGuest ? ' disabled' : '') + '>★</button>').join('') +
+    '<span class="hint" style="margin:0 0 0 6px">' + (myRating ? myRating + ' 星' : '未评分') + '</span></div>' +
+    '<textarea id="review-note" maxlength="5000" placeholder="写点读后记（只保存在本机 / 你的账号下）…"' + (isGuest ? ' disabled' : '') + ' style="width:100%;min-height:68px;margin:7px 0;font-size:13px">' + esc(rvDraft.note || '') + '</textarea>' +
+    (isGuest ? '' : '<div class="mrow" style="margin-top:0"><button class="btn gold" data-mact="review-save">保存读后记</button><button class="btn ghost" data-mact="review-clear">清除</button></div>') +
+    '</div>';
   const m = '<div class="mcard" id="mcard">' +
     '<button class="mclose" data-mact="close">✕</button>' +
     (function () {
@@ -2185,14 +2837,15 @@ function renderModal() {
         })() +
       '</div>' +
       '<div class="mrow"><span class="lab">位置</span><span style="font-size:11.5px;color:var(--tx3);word-break:break-all">' + esc(b.relpath) + '</span></div>' +
+      reviewBlock +
       '<div class="mrow" style="flex-wrap:wrap"><span class="lab">手机离线</span><button class="btn ghost" data-mact="offline" data-v="html">缓存到手机</button><button class="btn ghost" data-mact="offline" data-v="epub">导出 EPUB</button><button class="btn ghost" data-mact="offlineimport">导入阅读记录</button>' +
         '<div class="hint" style="margin:4px 0 0;width:100%">缓存后手机断网也能看这本书：安卓用 Chrome 打开下载的 .html；苹果把它存到「图书」。不会把你整个书库都缓存。</div></div>' +
       (b.broken ? '<div class="mrow" style="color:var(--red);font-size:12px">⚠ 这个文件不完整或已损坏（通常是下载没下完），无法打开阅读。</div>' : '') +
       '<div class="mact">' +
         '<button class="btn gold" data-mact="read">' + (b.pct > 0 ? '继续阅读' : '开始阅读') + '</button>' +
         (b.ext === 'epub' && !b.broken ? '<button class="btn" data-mact="epubedit">编辑 EPUB</button>' : '') +
-        (b.ext === 'txt' && !isGuest ? '<button class="btn" data-mact="txtrule">TXT 整理</button><button class="btn" data-mact="txt2epub">转成 EPUB</button><button class="btn ghost" data-mact="cleantxt">净化正文</button>' : '') +
-        (b.ext !== 'epub' && b.kind !== 'comic' && !TEXT_EXT_LIST.includes(b.ext) && b.ext !== 'txt' && !isGuest ? '<button class="btn" data-mact="to_epub">转成 EPUB（内置 / Calibre）</button>' : '') +
+        (b.ext === 'txt' && !isGuest ? '<button class="btn" data-mact="txtrule">TXT 整理</button><button class="btn ghost" data-mact="clinic">排版诊所</button><button class="btn" data-mact="txt2epub">转成 EPUB</button><button class="btn ghost" data-mact="cleantxt">净化正文</button>' : '') +
+        (b.ext !== 'epub' && b.ext !== 'txt' && b.kind !== 'comic' && TEXT_EXT_LIST.includes(b.ext) && !b.broken && !isGuest ? '<button class="btn" data-mact="to_epub">转成 EPUB（内置）</button>' : '') +
         (!isGuest && (b.ext !== 'epub' || b.broken) ? '<button class="btn" data-mact="metaedit">编辑信息</button>' : '') +
         (b.ext === 'epub' && !b.broken && !isGuest ? '<button class="btn ghost" data-mact="epubcheck">检查 / 修复</button>' : '') +
         ((b.ext === 'epub' || TEXT_EXT_LIST.includes(b.ext)) && !b.broken && !isGuest ? '<button class="btn ghost" data-mact="chapterhealth">章节体检</button>' : '') +
@@ -2200,6 +2853,7 @@ function renderModal() {
         (!isGuest && b.kind === 'book' && !b.broken ? '<button class="btn ghost" data-mact="share">分享链接</button>' : '') +
         (localMode ? '<button class="btn" data-mact="open">用系统阅读器打开</button><button class="btn ghost" data-mact="reveal">在文件夹中显示</button>' : '') +
         (!isGuest ? '<button class="btn ghost" data-mact="fav">' + (b.fav ? '★ 已收藏' : '☆ 收藏') + '</button>' : '') +
+        (!isGuest ? '<button class="btn ghost" data-mact="remove" title="移入书库回收站，可恢复">移入回收站</button>' : '') +
       '</div>' +
       '<div class="mbms"><h4>书签（' + bms.length + '）</h4>' +
         (bms.length ? bms.map(m => '<div class="bm-row"><span>·</span><span class="t">' + esc(m.snippet || ('第 ' + (m.chapter + 1) + ' 章')) + (m.note ? ' — ' + esc(m.note) : '') + '</span><span>' + Math.round(m.pct) + '%</span><button data-mact="delbm" data-v="' + m.id + '">✕</button></div>').join('') : '<div class="hint" style="margin:0">阅读时点书签按钮即可记录当前位置。</div>') +
@@ -2258,6 +2912,30 @@ async function modalAction(act, v, el) {
   }
     if (act === 'epubedit') { closeModal(); return openEpubEditor(b.id); }
     if (act === 'txtrule') { closeModal(); return openTxtRule(b.id); }
+    if (act === 'clinic') { closeModal(); return openTxtClinic(b.id); }
+    if (act === 'review-star') {
+      const noteEl = $('#review-note');
+      S.reviewDraft = { id: b.id, rating: +v || 0, note: noteEl ? noteEl.value : '' };
+      renderModal(); return;
+    }
+    if (act === 'review-save' || act === 'review-clear') {
+      const noteEl = $('#review-note');
+      const draft = S.reviewDraft && S.reviewDraft.id === b.id ? S.reviewDraft : { rating: b.rating || 0, note: rv.note || '' };
+      const payload = act === 'review-clear'
+        ? { book_id: b.id, rating: 0, note: '' }
+        : { book_id: b.id, rating: +draft.rating || 0, note: noteEl ? noteEl.value : (draft.note || '') };
+      if (act === 'review-clear' && !confirm('清除这本书的评分和读后记？')) return;
+      try {
+        const r = await post('/api/iteration/review', payload);
+        if (r && r.error) { toast(r.error); return; }
+        d.book.review = r.review || { rating: 0, note: '', updated: 0 };
+        d.book.rating = +(d.book.review.rating || 0);
+        S.reviewDraft = null;
+        try { if (typeof syncBook === 'function') syncBook(d.book); } catch (e) {}
+        renderModal(); toast(act === 'review-clear' ? '已清除读后记' : '读后记已保存');
+      } catch (e) { errToast(e, '保存读后记失败：'); }
+      return;
+    }
     if (act === 'txt2epub') {
       if (!confirm('把《' + (b.title || b.name) + '》按当前分章规则转成 EPUB 吗？\n将保存到书库的 _已转换 文件夹，原 TXT 不动。')) return;
       const r = await post('/api/book/' + b.id + '/txt2epub', {});
@@ -2265,7 +2943,7 @@ async function modalAction(act, v, el) {
       toast(r.message || '已生成 EPUB'); closeModal(); return refreshData(true);
     }
     if (act === 'to_epub') {
-      if (!confirm('把《' + (b.title || b.name) + '》（' + b.ext.toUpperCase() + '）转成 EPUB 吗？\n优先调用你本机已安装的 Calibre（ebook-convert），没有安装则用星流书阁内置抽取器；生成文件保存到书库的 _已转换 文件夹，原文件不动。')) return;
+      if (!confirm('把《' + (b.title || b.name) + '》（' + b.ext.toUpperCase() + '）转成 EPUB 吗？\n完全使用星流书阁内置解析器（不调用也不要求安装任何外部程序）；生成文件保存到书库的 _已转换 文件夹，原文件不动。')) return;
       toast('正在转换，请稍候…');
       const r = await post('/api/book/' + b.id + '/to_epub', {});
       if (r.error) return toast(r.error);
@@ -2291,7 +2969,19 @@ async function modalAction(act, v, el) {
     }
     if (act === 'open') { const r = await post('/api/book/' + b.id + '/open', {}); if (r.error) toast(r.error); else toast('已交给系统打开'); return; }
     if (act === 'reveal') { const r = await post('/api/book/' + b.id + '/reveal', {}); if (r.error) toast(r.error); return; }
-    if (act === 'fav') {
+    if (act === 'remove') {
+    const isGuest = S.auth && S.auth.share_mode && S.auth.user && S.auth.user.role === 'guest';
+    if (isGuest) return;
+    if (!confirm('把《' + (b.title || b.name) + '》移入书库回收站？\n文件会从书架移除并放到 _书阁回收站，可在「整理中心 → 回收站」恢复；不会直接永久删除。')) return;
+    try {
+      const r = await post('/api/ops/quarantine', { ids: [b.id], reason: '手动移入回收站' });
+      if (r && r.error) return toast(r.error);
+      toast('已移入回收站，可在整理中心 → 回收站恢复或彻底清理');
+      closeModal(); await refreshData(true);
+    } catch (e) { errToast(e, '移入回收站失败：'); }
+    return;
+  }
+  if (act === 'fav') {
       const r = await post('/api/book/' + b.id + '/meta', { fav: b.fav ? 0 : 1 });
       d.book = r.book; syncBook(r.book); renderModal(); syncMetaAfterStateChange(); return;
     }
@@ -2397,10 +3087,11 @@ function cmdkStaticList() {
   const list = [
     { kind: 'act', icon: '▦', label: '打开书库分类总览', hint: '统计', keywords: '总览 分类 统计 数字 overview stats', feat: 'organizer', run: openLibraryOverview },
     { kind: 'act', icon: '⌕', label: '聚焦顶部搜索框', hint: '/', keywords: '搜索 查找 search', run: () => { const q = $('#q'); if (q) q.focus(); } },
-    { kind: 'act', icon: '⇄', label: '切换封面墙 / 列表视图', hint: '', keywords: '封面 列表 视图 layout grid list', run: () => { S.layout = S.layout === 'grid' ? 'list' : 'grid'; localStorage.setItem('shuge_layout', S.layout); syncSide(); if (['shelf', 'reading', 'fav', 'tag', 'custom', 'author', 'series'].includes(S.view)) renderBooks($('#view')); } },
+    { kind: 'act', icon: '⇄', label: '切换书架视图（封面墙 / 列表 / 立体书架）', hint: '', keywords: '封面 列表 立体 视图 layout grid list shelf3d 3d', run: () => { const order = ['grid', 'list', 'shelf3d']; switchLayout(order[(order.indexOf(S.layout) + 1 + order.length) % order.length]); } },
     { kind: 'act', icon: '◐', label: S.theme === 'dark' ? '切换到日间模式' : '切换到夜间模式', hint: '', keywords: '主题 夜间 日间 深浅 theme dark light', run: toggleTheme },
     { kind: 'act', icon: '文', label: S.lang === 'en' ? '切换到中文界面' : 'Switch to English', hint: '', keywords: '语言 中文 英文 language english', run: () => { const b = $('#btn-lang'); if (b) b.click(); } },
     { kind: 'act', icon: '⚙', label: '打开设置', hint: '含局域网 / 备份', keywords: '设置 局域网 备份 扫码 settings lan backup', run: openSettings },
+    { kind: 'act', icon: '★', label: '打开新手教程', hint: '5 步上手 · 可跳过', keywords: '新手 教程 引导 上手 tutorial onboarding help', run: () => { if (window.XL && window.XL.openTutorial) window.XL.openTutorial(0); } },
     { kind: 'act', icon: '↻', label: '重新整理书库', hint: '', keywords: '扫描 整理 刷新 rescan scan', run: doScan },
     { kind: 'act', icon: '↑', label: '上传书籍', hint: '', keywords: '上传 导入 upload import', feat: 'upload', run: pickUpload },
     { kind: 'act', icon: '▧', label: '阅读壁纸：选择本机图片', hint: '本机图片', keywords: '壁纸 wallpaper 背景 换壁纸 图片 壁纸设置', feat: 'reader_wallpaper', run: () => { const f = $('#r-wp-file'); if (f) { f.value = ''; f.click(); } } },
@@ -2630,17 +3321,19 @@ function shelfPrefGet(key) {
   if (key === 'layout') return S.layout;
   if (key === 'sort') return S.sort;
   if (key === 'theme') return themePref;
+  if (key === 'shelfWpOn' || key === 'shelfWpDim' || key === 'shelfWpBlur') return window.Shelf3D ? Shelf3D.getPref(key) : undefined;
   return undefined;
 }
 function shelfPrefSet(key, v) {
   if (key === 'layout') {
-    S.layout = v; try { localStorage.setItem('shuge_layout', v); } catch (e) {}
-    syncSide(); if (['shelf', 'reading', 'fav', 'tag', 'custom', 'author', 'series'].includes(S.view)) renderBooks($('#view'));
+    switchLayout(v);
   } else if (key === 'sort') {
     S.sort = v; const se = $('#sort'); if (se) se.value = v;
     if (!S.q && ['shelf', 'reading', 'fav', 'tag', 'custom', 'author', 'series'].includes(S.view)) reloadBooks(false, renderToken);
   } else if (key === 'theme') {
     setThemePreference(v);
+  } else if (key === 'shelfWpOn' || key === 'shelfWpDim' || key === 'shelfWpBlur') {
+    if (window.Shelf3D) Shelf3D.setPref(key, v);
   }
 }
 
@@ -2679,6 +3372,7 @@ const SC_BRIDGE = {
       applyZoomPref(p.zoom); applyMotionPref(p.reduceMotion);
       const v = $('#view'); if (v) { v.dataset.density = p.density; v.dataset.cardsize = p.cardSize; }
       if (['shelf', 'reading', 'fav', 'tag', 'custom', 'author', 'series'].includes(S.view)) renderBooks($('#view'));
+      if (window.Shelf3D) Shelf3D.applyPrefs();
     } else if (group === 'library') {
       const p = SC.state.library;
       if (S.config.fulltext !== !!p.fts) { S.config.fulltext = !!p.fts; }
@@ -2687,11 +3381,15 @@ const SC_BRIDGE = {
   resetGroup: function (group) {
     if (group === 'reading') { R.settings = cleanReaderSettings({}); saveReaderSettings(false); applyReaderSettings({ keepAnchor: true }); }
     else if (group === 'shelf') {
+      const wasShelf3d = S.layout === 'shelf3d';
       S.layout = 'grid'; try { localStorage.setItem('shuge_layout', 'grid'); } catch (e) {}
       S.sort = 'recent'; try { localStorage.setItem('shuge_ui', JSON.stringify({ sort: 'recent' })); } catch (e) {}
       applyZoomPref(100); applyMotionPref(false);
       setThemePreference('system');
-      syncSide(); if (['shelf', 'reading', 'fav', 'tag', 'custom', 'author', 'series'].includes(S.view)) renderBooks($('#view'));
+      if (window.Shelf3D) Shelf3D.resetWallpaper();
+      syncSide();
+      if (wasShelf3d && !S.q && ['shelf', 'reading', 'fav', 'tag', 'custom', 'author', 'series'].includes(S.view)) reloadBooks(false, renderToken);
+      else if (['shelf', 'reading', 'fav', 'tag', 'custom', 'author', 'series'].includes(S.view)) renderBooks($('#view'));
     }
   },
   resetAll: function () {
@@ -2773,11 +3471,27 @@ function scLegacyHtml(group) {
     return '<div class="sc-legacy"><h4>全文索引</h4><div class="v2-msg" id="set-idx">正在读取索引占用…</div>' +
       '<div class="mrow"><button class="btn" data-toolact="fts-rebuild">重建全文索引</button><button class="btn ghost" data-toolact="fts-clear">释放索引空间</button></div>' +
       '<div class="hint" style="margin:0 0 8px">全文索引单独存放，不占书库备份体积；释放后暂时搜不到正文，重新整理书库或重建索引即可恢复。</div>' +
-      '<h4>缓存与清理</h4><div class="mrow"><button class="btn ghost" data-toolact="cache-trash">清空回收站</button></div>' +
-      '<div class="hint" style="margin:0 0 8px">封面缓存与临时文件由程序在扫描 / 退出时自动回收；回收站可在这里彻底清理（不可恢复）。</div>' +
-      '<div data-feature="auto_backup"><h4>备份</h4><div class="v2-msg">备份包含：数据库（进度/标签/批注/设置/用户）、封面缓存、配置、密码字典；不含书籍原文件。</div>' +
-      '<div class="mrow"><button class="btn" data-toolact="backup-create">立即创建完整备份</button></div>' +
+      '<h4>缓存与清理</h4>' +
+      '<div class="mrow"><button class="btn ghost" data-toolact="ledger-refresh">刷新空间账本</button><button class="btn" data-toolact="trash-empty-safe">空回收站（可撤销）</button><button class="btn ghost" data-toolact="cache-trash">彻底清理回收站（不可恢复）</button>' + helpAnchor('备份') + '</div>' +
+      '<div class="v2-msg" id="set-ledger" style="margin:4px 0 6px">正在读取空间占用…</div>' +
+      '<div id="set-ledger-list" class="v2-list"></div><div id="set-ledger-jobs"></div>' +
+      '<div class="hint" style="margin:0 0 8px">空间账本只读统计各目录占用；「空回收站（可撤销）」会把回收站文件暂存到 data/trash_hold，可随时一键恢复，不会永久删除。真正彻底清理仍走旧入口并需二次确认。</div>' +
+      '<div data-feature="auto_backup"><h4>备份</h4><div class="v2-msg">备份包含：数据库（进度/标签/批注/设置/用户/读后记）、封面缓存、配置、密码字典；不含书籍原文件。</div>' +
+      '<div class="mrow"><button class="btn" data-toolact="backup-create">立即创建完整备份</button>' + helpAnchor('备份') + '</div>' +
       '<div id="set-baks" class="v2-list">正在加载…</div><div class="v2-msg" id="set-bak-msg"></div></div></div>';
+  }
+  if (group === 'shelf') {
+    return '<div class="sc-legacy" id="s3d-wp-legacy"><h4>书架背景壁纸</h4>' +
+      '<div class="v2-msg">仅读取本机图片，不上传、不联网；图片压缩后存入本机浏览器存储，刷新后自动恢复。SVG / HTML 与伪装扩展名的文本一律拒绝。</div>' +
+      '<div class="s3d-wp-row"><div class="s3d-thumb" id="s3d-wp-thumb"></div>' +
+      '<div style="flex:1"><div id="s3d-wp-status" style="font-size:15px;color:var(--tx2)">未设置</div>' +
+      '<div class="v2-msg" style="margin-top:4px">关闭开关会保留已存图片，再次开启即可恢复；「恢复默认」会删除本机已存壁纸。</div></div></div>' +
+      '<div class="s3d-wp-actions">' +
+      '<button class="btn" id="s3d-wp-pick" type="button">选择本机图片</button>' +
+      '<button class="btn ghost" id="s3d-wp-reset" type="button">恢复默认</button>' +
+      '</div>' +
+      '<input type="file" id="s3d-wp-file" accept="image/jpeg,image/png,image/webp,image/gif" style="display:none">' +
+      '<div class="s3d-wp-error" id="s3d-wp-error" role="alert"></div></div>';
   }
   return '';
 }
@@ -2802,7 +3516,7 @@ function featureSectionHtml() {
 }
 const SC_GROUP_DESCS = {
   reading: '字体、排版、主题与翻页手感',
-  shelf: '书架外观、卡片密度、缩放与动效',
+  shelf: '书架外观、立体书架、书架壁纸、卡片密度、缩放与动效',
   library: '入库、扫描、全文索引与备份',
   network: '局域网共享、手机接入与账号',
   assistant: '本机豆包自动化、令牌与审计',
@@ -2853,10 +3567,11 @@ function renderSettingsCenter() {
   modalCard(html, 'sc-card');
   const a = S.auth || {};
   if (a.share_mode && a.user && a.user.role === 'admin') loadUsersIntoModal();
-  loadBackupsIntoModal(); loadLanInfoIntoModal(); loadIndexInfoIntoModal();
+  loadBackupsIntoModal(); loadLanInfoIntoModal(); loadIndexInfoIntoModal(); loadLedgerIntoModal();
   S.scQuery = '';
   scFilter('');
   refreshScBadges();
+  if (window.Shelf3D) Shelf3D.bindSettingsLegacy($('#modal'));
 }
 
 function scGroupModCount(group) {
@@ -3010,7 +3725,8 @@ function scImportPrefsFile(file) {
 async function openSettings() { renderSettingsCenter(); }
 
 function build_lan_info_note(r) {
-  return '<div class="hint" style="margin:4px 0 0">手机/平板与电脑连同一个 Wi-Fi 后，在浏览器打开上面的「局域网」地址即可；也可以点下方按钮生成二维码，手机扫码直接接入。完全离线，不经过互联网。若打不开，请在 Windows 防火墙允许「专用网络」访问星流书阁。</div>';
+  return '<div class="hint" style="margin:4px 0 0">手机/平板与电脑连同一个 Wi-Fi 后，在浏览器打开上面的「局域网」地址即可；也可以点下方按钮生成二维码，手机扫码直接接入。完全离线，不经过互联网。若打不开，请在 Windows 防火墙允许「专用网络」访问星流书阁。</div>' +
+    '<div class="hint" style="margin:4px 0 0">没有路由器时：优先在 Windows「设置 → 网络和 Internet → 移动热点」打开<b>电脑移动热点</b>，让手机连接后刷新本页；也可以让手机开热点、电脑连接手机热点，再刷新本页。地址列表会优先显示「电脑移动热点」；手机连上热点后若提示“无法访问互联网”，选择保持连接即可。</div>';
 }
 function idxFmtSize(n) { n = +n || 0; if (n >= 1073741824) return (n / 1073741824).toFixed(2) + ' GB'; if (n >= 1048576) return (n / 1048576).toFixed(1) + ' MB'; if (n >= 1024) return Math.round(n / 1024) + ' KB'; return n + ' B'; }
 async function loadIndexInfoIntoModal() {
@@ -3027,6 +3743,10 @@ async function loadLanInfoIntoModal() {
     const r = await api('/api/lan/info');
     S.lanInfo = r;
     const urls = r.lan_urls || [];
+    const cands = Array.isArray(r.lan_candidates) ? r.lan_candidates : [];
+    const candMap = {};
+    cands.forEach(function (c) { if (c && c.url) candMap[c.url] = c; });
+    const lanLabel = function (u) { return (candMap[u] && candMap[u].label) || '局域网'; };
     const canPair = !!(r.share_mode && r.user_role !== 'guest');
     let pairHtml = '';
     if (r.share_mode && S.auth && S.auth.user && S.auth.user.role === 'admin') {
@@ -3040,8 +3760,8 @@ async function loadLanInfoIntoModal() {
     }
     box.innerHTML = '<div class="hint" style="margin:2px 0 6px">网络策略：' + esc(r.policy || '仅本机与私网局域网，禁止外网') + ' · ' + (r.share_mode ? '局域网共享已开启' : '当前仅本机可访问（其他设备连不上）') + '</div>' +
       '<div class="lan-row"><span class="lan-tag">本机</span><code>' + esc(r.local_url || '') + '</code><button class="btn ghost" data-toolact="copy-url" data-url="' + esc(r.local_url || '') + '">复制</button></div>' +
-      (urls.length ? urls.map(u => '<div class="lan-row"><span class="lan-tag">局域网</span><code>' + esc(u) + '</code><button class="btn ghost" data-toolact="copy-url" data-url="' + esc(u) + '">复制</button></div>').join('')
-        : '<div class="hint" style="margin:2px 0">未检测到局域网 IP：请确认这台电脑连着 Wi-Fi / 路由器；同一 Wi-Fi 下的手机或平板可用上面的局域网地址访问（需开启共享并登录）。</div>') +
+      (urls.length ? urls.map(u => '<div class="lan-row"><span class="lan-tag">' + esc(lanLabel(u)) + '</span><code>' + esc(u) + '</code><button class="btn ghost" data-toolact="copy-url" data-url="' + esc(u) + '">复制</button></div>').join('')
+        : '<div class="hint" style="margin:2px 0">未检测到局域网 IP：请确认这台电脑开着移动热点，或连着同一 Wi-Fi / 手机热点；开启共享后可用上面的局域网地址访问。</div>') +
       ((r.share_mode && urls.length) ? build_lan_info_note(r) : '') + pairHtml;
   } catch (e) { box.textContent = '局域网诊断读取失败：' + e.message; }
 }
@@ -3091,7 +3811,9 @@ async function openPairModal() {
     return;
   }
   const baseSel = $('#pair-base');
-  if (baseSel) baseSel.innerHTML = (info.lan_urls || []).map(u => '<option value="' + esc(u) + '">' + esc(u) + '</option>').join('') || '<option value="">自动</option>';
+  const cands = Array.isArray(info.lan_candidates) ? info.lan_candidates : [];
+  if (baseSel) baseSel.innerHTML = (cands.length ? cands.map(c => '<option value="' + esc(c.url) + '">' + esc((c.label || '局域网') + ' · ' + c.url) + '</option>').join('')
+    : ((info.lan_urls || []).map(u => '<option value="' + esc(u) + '">' + esc(u) + '</option>').join('') || '<option value="">自动</option>'));
   const roleSel = $('#pair-role'); if (roleSel) roleSel.onchange = () => refreshPair();
   if (baseSel) baseSel.onchange = () => refreshPair();
   await refreshPair();
@@ -3165,6 +3887,25 @@ async function loadUsersIntoModal() {
       (u.id === 1 ? '' : '<button class="btn ghost" data-toolact="user-reset" data-id="' + u.id + '">重置密码</button><button class="btn ghost" data-toolact="user-del" data-id="' + u.id + '">删除</button>') + '</div>').join('') || '暂无用户';
   } catch (e) { box.textContent = '读取失败：' + e.message; }
 }
+async function loadLedgerIntoModal() {
+  const box = $('#set-ledger'), list = $('#set-ledger-list'), jobsEl = $('#set-ledger-jobs');
+  if (!box || !list) return;
+  if (!(S.auth && S.auth.user && S.auth.user.role === 'admin')) {
+    box.textContent = '空间账本和回收站清空仅管理员可用';
+    list.innerHTML = ''; if (jobsEl) jobsEl.innerHTML = ''; return;
+  }
+  try {
+    const d = await api('/api/iteration/storage/ledger');
+    box.textContent = '总计占用 ' + fmtSize(d.total_bytes || 0) + '（只读统计，不自动清理）';
+    list.innerHTML = (d.items || []).map(x => '<div class="v2-item"><span class="nm">' + (x.protected ? '🔒 ' : '') + esc(x.label || x.key) + ' <span class="hint" style="margin:0">' + esc(x.note || '') + '</span></span><span class="mt">' + fmtSize(x.bytes || 0) + ' · ' + fmtNum(x.files || 0) + ' 个文件</span></div>').join('');
+    const jobs = (d.jobs || []).filter(j => j.kind === 'trash_empty');
+    if (jobsEl) jobsEl.innerHTML = jobs.length ? '<div class="hint" style="margin:6px 0 0">可撤销的清空记录：</div>' + jobs.map(j => '<div class="v2-item"><span class="nm">' + esc(j.summary || '') + ' <span class="hint" style="margin:0">' + esc(fmtFullDate(j.ts)) + '</span></span>' + ((j.undoable && !j.undone) ? '<button class="btn ghost" data-toolact="trash-undo" data-id="' + esc(j.id) + '">撤销恢复</button>' : '<span class="hint" style="margin:0">' + (j.undone ? '已撤销' : '') + '</span>') + '</div>').join('') : '';
+  } catch (e) {
+    box.textContent = '空间账本读取失败：' + e.message;
+    list.innerHTML = ''; if (jobsEl) jobsEl.innerHTML = '';
+  }
+}
+
 async function loadBackupsIntoModal() {
   const box = $('#set-baks'); if (!box) return;
   try {
@@ -3179,6 +3920,105 @@ async function modalToolAction(act, el) {
   const mt = S.modalTool || {};
   try {
     if (act === 'close') return closeModal();
+    if (act === 'alias-save') {
+      const alias = ($('#alias-alias') && $('#alias-alias').value || '').trim();
+      const main = ($('#alias-main') && $('#alias-main').value || '').trim();
+      if (!alias || !main) { toast('请填写别名和主作者名'); return; }
+      const r = await post('/api/iteration/aliases', { alias, main });
+      if (r && r.error) { toast(r.error); return; }
+      toast('已合并：' + alias + ' → ' + (r.main || main));
+      await openAuthorAliasModal();
+      try { await refreshData(true); if (S.view === 'authors' || S.view === 'author') renderView(true); } catch (e) {}
+      return;
+    }
+    if (act === 'alias-del') {
+      const alias = el && el.dataset && el.dataset.v || '';
+      if (!alias) return;
+      if (!confirm('撤销「' + alias + '」的作者别名合并？')) return;
+      try {
+        const r = await post('/api/iteration/aliases/delete', { alias });
+        if (r && r.error) { toast(r.error); return; }
+        toast('已撤销别名合并');
+        await openAuthorAliasModal();
+        await refreshData(true); if (S.view === 'authors' || S.view === 'author') renderView(true);
+      } catch (e) { toast('撤销失败：' + e.message); }
+      return;
+    }
+    if (act === 'clinic-apply') {
+      if (!S.clinicBookId) return;
+      const box = $('#clinic-result');
+      if (box) box.innerHTML = '<div class="hint">正在生成整理版并入库…</div>';
+      try {
+        const r = await post('/api/book/' + S.clinicBookId + '/clinic/apply', { options: S.clinicOpts || {} });
+        if (r && r.error) { if (box) box.innerHTML = '<div class="hint" style="color:var(--red)">' + esc(r.error) + '</div>'; return; }
+        if (box) box.innerHTML = '<div class="v2-msg" style="color:var(--green)">' + esc(r.message || '已另存整理版') + '</div><div class="mrow"><button class="btn ghost" data-toolact="clinic-undo" data-id="' + esc(r.job_id) + '">撤销这次另存</button></div>';
+        toast(r.message || '已另存为新文件');
+        await refreshData(true);
+      } catch (e) { if (box) box.innerHTML = '<div class="hint" style="color:var(--red)">保存失败：' + esc(e.message) + '</div>'; }
+      return;
+    }
+    if (act === 'clinic-undo') {
+      const jid = el && el.dataset && el.dataset.id; if (!jid) return;
+      if (!confirm('撤销这次 TXT 排版诊所生成的整理版？（会把它移入回收站，原书不受影响）')) return;
+      try {
+        const r = await post('/api/iteration/clinic/undo', { job_id: jid });
+        if (r && r.error) { toast(r.error); return; }
+        const box = $('#clinic-result'); if (box) box.innerHTML = '<div class="hint">已撤销：整理版已移入回收站，可到回收站恢复。</div>';
+        toast('已撤销这次另存');
+        await refreshData(true);
+      } catch (e) { toast('撤销失败：' + e.message); }
+      return;
+    }
+    if (act === 'portable-select-all' || act === 'portable-select-none') {
+      $$('#portable-list [data-portable-id]').forEach(cb => { cb.checked = act === 'portable-select-all'; });
+      updatePortableSelCount(); return;
+    }
+    if (act === 'portable-export-go') {
+      const ids = $$('#portable-list [data-portable-id]:checked').map(x => x.dataset.portableId);
+      if (!ids.length) { toast('请先勾选要装进随身包的书'); return; }
+      if (ids.length > 200) { toast('最多一次导出 200 本，请减少选择'); return; }
+      if (S.auth && S.auth.user && S.auth.user.role === 'guest') { toast('访客账号只能阅读'); return; }
+      const qs = new URLSearchParams();
+      qs.set('ids', ids.join(','));
+      if ($('#pe-no-notes') && $('#pe-no-notes').checked) qs.set('no_notes', '1');
+      if ($('#pe-no-progress') && $('#pe-no-progress').checked) qs.set('no_progress', '1');
+      downloadUrl('/api/iteration/portable/export?' + qs.toString());
+      toast('正在生成随身包（' + ids.length + ' 本）…');
+      closeModal(); return;
+    }
+    if (act === 'portable-undo') {
+      const jid = el && el.dataset && el.dataset.id; if (!jid) return;
+      if (!confirm('撤销这次随身包导入？\n新导入的书会移入回收站；合并到旧书的进度、批注、书签和读后记会恢复到导入前。')) return;
+      try {
+        const r = await post('/api/iteration/portable/undo', { job_id: jid });
+        if (r && r.error) { toast(r.error); return; }
+        toast('已撤销随身包导入');
+        await refreshData(true);
+        closeModal();
+      } catch (e) { toast('撤销失败：' + e.message); }
+      return;
+    }
+    if (act === 'ledger-refresh') { await loadLedgerIntoModal(); return; }
+    if (act === 'trash-empty-safe') {
+      if (!confirm('把回收站里的文件移到安全暂存区（可撤销）吗？\n不会永久删除；之后可在空间账本或整理记录里一键恢复。')) return;
+      try {
+        const r = await post('/api/iteration/storage/trash/empty', { confirm: true, scope: 'all' });
+        if (r && r.error) { toast(r.error); return; }
+        toast(r.message || ('已暂存 ' + (r.moved || 0) + ' 个文件'));
+        await loadLedgerIntoModal();
+      } catch (e) { toast('清空失败：' + e.message); }
+      return;
+    }
+    if (act === 'trash-undo') {
+      const jid = el && el.dataset && el.dataset.id; if (!jid) return;
+      try {
+        const r = await post('/api/iteration/storage/trash/undo', { job_id: jid });
+        if (r && r.error) { toast(r.error); return; }
+        toast('已恢复 ' + (r.restored || 0) + ' 个回收站文件');
+        await loadLedgerIntoModal();
+      } catch (e) { toast('撤销失败：' + e.message); }
+      return;
+    }
     if (act === 'meta-save') {
       const ids = mt.ids || [];
       if (!ids.length) { toast('请先勾选书籍'); return; }
@@ -3584,13 +4424,139 @@ async function sheetAction(act, el) {
     const r = await post('/api/auto_tag_rules/apply', {});
     toast('已重新应用规则，更新 ' + (r.changed || 0) + ' 本书'); refreshData(true); return;
   }
+  if (act === 'author-org-preview') {
+    if (el && el.disabled) return;
+    const box = $('#author-org-result'); if (box) box.innerHTML = '<div class="hint">正在扫描书库并计算作者分区…（只读，不会移动文件）</div>';
+    const orig = el ? el.textContent : '';
+    if (el) { el.disabled = true; el.textContent = '正在预览…'; }
+    try {
+      const wantBucket = !!($('#author-org-bucket') && $('#author-org-bucket').checked);
+      const r = await post('/api/authors_org/preview', { bucket: wantBucket });
+      if (r && r.error) { if (box) box.innerHTML = '<div class="hint" style="color:var(--red);line-height:1.6">' + esc(r.error) + '</div>'; toast(r.error); return; }
+      S.authorOrgPreview = r; S.authorOrgResult = null; renderAuthorOrgResult();
+      toast('预览完成：将移动 ' + ((r.summary || {}).to_move || 0) + ' 本，涉及 ' + ((r.summary || {}).authors_total || 0) + ' 个作者' + (r.bucket_mode ? '（首字分桶）' : ''));
+    } catch (e) {
+      if (box) box.innerHTML = '<div class="hint" style="color:var(--red)">' + esc(e.message) + '</div>';
+      toast('预览失败：' + e.message);
+    } finally { if (el) { el.disabled = false; el.textContent = orig || '预览按作者归档'; } }
+    return;
+  }
+  if (act === 'author-org-apply') {
+    if (el && el.disabled) return;
+    const p = S.authorOrgPreview; const jid = el && el.dataset.id;
+    if (!p || (jid && jid !== p.preview_id)) { toast('预览已失效，请重新预览'); return; }
+    const n = (p.summary || {}).to_move || 0;
+    if (!n) { toast('没有需要移动的书'); return; }
+    if (!confirm('把这 ' + n + ' 本电子书按' + (p.bucket_mode ? '首字分桶' : '作者') + '移动到 书库\\作者\\' + (p.bucket_mode ? '<首字>\\<作者名>\\' : '<作者名>\\') + ' 吗？\n阅读进度、书签、标签和书籍 ID 都会保留；同名不覆盖；之后可在同页撤销。')) return;
+    const orig = el.textContent;
+    if (el) { el.disabled = true; el.textContent = '正在归档…'; }
+    try {
+      const r = await post('/api/authors_org/apply', { preview_id: p.preview_id });
+      if (r && r.error) { toast(r.error); return; }
+      S.authorOrgPreview = null; S.authorOrgResult = r; renderAuthorOrgResult();
+      toast('作者归档完成：移动 ' + (r.moved || 0) + ' 本' + ((r.errors || []).length ? '，失败 ' + r.errors.length : ''));
+      await refreshData(true); loadAuthorOrgJobs();
+    } catch (e) { errToast(e, '作者归档失败：'); }
+    finally { if (el) { el.disabled = false; el.textContent = orig || '确认按作者归档'; } }
+    return;
+  }
+  if (act === 'author-org-undo') {
+    const jid = el && el.dataset.id; if (!jid) return;
+    if (!confirm('把这次按作者归档的文件移回原路径并还原书库记录吗？\n原位置已有同名文件时会跳过并列出失败项。')) return;
+    try {
+      const r = await post('/api/authors_org/undo', { job_id: jid });
+      if (r && r.error) { toast(r.error); return; }
+      toast('已移回 ' + (r.restored || 0) + ' 本' + ((r.failed || []).length ? '，失败 ' + r.failed.length : ''));
+      S.authorOrgResult = null; S.authorOrgPreview = null;
+      await refreshData(true); loadAuthorOrgJobs();
+    } catch (e) { errToast(e, '撤销失败：'); }
+    return;
+  }
+  if (act === 'gather-browse') {
+    try {
+      const r = await post('/api/pick_folder', {});
+      if (r && r.path) {
+        const ta = $('#gather-dirs'); const cur = ta ? ta.value.split(/\r?\n/).map(x => x.trim()).filter(Boolean) : [];
+        if (!cur.includes(r.path)) cur.push(r.path);
+        if (ta) ta.value = cur.join('\n');
+        S.gatherDirs = cur.join('\n');
+      } else if (r && r.error) toast(r.error);
+    } catch (e) { toast('打开文件夹选择框失败：' + e.message); }
+    return;
+  }
+  if (act === 'gather-clear') {
+    const ta = $('#gather-dirs'); if (ta) ta.value = '';
+    S.gatherDirs = ''; S.gatherPreview = null; S.gatherResult = null; renderGatherResult();
+    return;
+  }
+  if (act === 'gather-preview') {
+    if (el && el.disabled) return;
+    const ta = $('#gather-dirs');
+    const dirs = (ta ? ta.value : '').split(/\r?\n/).map(x => x.trim()).filter(Boolean);
+    S.gatherDirs = ta ? ta.value : '';
+    if (!dirs.length) { toast('请先填写或添加至少一个来源文件夹'); if (ta) ta.focus(); return; }
+    const box = $('#gather-result'); if (box) box.innerHTML = '<div class="hint">正在扫描文件夹并检查同名/重复…（只读，不会移动文件）</div>';
+    const orig = el ? el.textContent : '';
+    if (el) { el.disabled = true; el.textContent = '正在扫描…'; }
+    try {
+      const r = await post('/api/gather/preview', { dirs, include_archives: !!($('#gather-archives') && $('#gather-archives').checked), use_folder_title: !!($('#gather-folder-title') && $('#gather-folder-title').checked) });
+      if (r && r.error) { if (box) box.innerHTML = '<div class="hint" style="color:var(--red);line-height:1.6">' + esc(r.error) + '</div>'; toast(r.error); return; }
+      S.gatherPreview = r; S.gatherResult = null; renderGatherResult();
+      toast('扫描完成：可移动 ' + ((r.summary || {}).movable || 0) + ' 本');
+    } catch (e) {
+      if (box) box.innerHTML = '<div class="hint" style="color:var(--red)">' + esc(e.message) + '</div>';
+      toast('扫描失败：' + e.message);
+    } finally { if (el) { el.disabled = false; el.textContent = orig || '先预览（不改任何文件）'; } }
+    return;
+  }
+  if (act === 'gather-apply') {
+    if (el && el.disabled) return;
+    const p = S.gatherPreview; const jid = el && el.dataset.id;
+    if (!p || (jid && jid !== p.preview_id)) { toast('预览已失效，请重新预览'); return; }
+    const n = (p.summary || {}).movable || 0;
+    if (!n) { toast('没有可移动的文件'); return; }
+    if (!confirm('把这 ' + n + ' 本电子书移动到书库根目录吗？\n原文件夹只移走这些电子书，其他文件保留；书库根目录同名文件不会被覆盖；操作后可在同页撤销。')) return;
+    const orig = el.textContent;
+    if (el) { el.disabled = true; el.textContent = '正在移动…'; }
+    try {
+      const r = await post('/api/gather/apply', { preview_id: p.preview_id });
+      if (r && r.error) { toast(r.error); return; }
+      S.gatherPreview = null; S.gatherResult = r; renderGatherResult();
+      toast('归拢完成：移动 ' + (r.moved || 0) + ' 本' + ((r.errors || []).length ? '，失败 ' + r.errors.length : ''));
+      await refreshData(true); loadGatherJobs();
+    } catch (e) { errToast(e, '归拢失败：'); }
+    finally { if (el) { el.disabled = false; el.textContent = orig || '确认移动'; } }
+    return;
+  }
+  if (act === 'gather-undo') {
+    const jid = el && el.dataset.id; if (!jid) return;
+    if (!confirm('把这次归拢移动到书库的文件移回原文件夹，并从书架移除记录吗？\n如果原位置已有同名文件或文件被修改，会跳过并列出失败项。')) return;
+    try {
+      const r = await post('/api/gather/undo', { job_id: jid });
+      if (r && r.error) { toast(r.error); return; }
+      toast('已移回 ' + (r.restored || 0) + ' 本' + ((r.failed || []).length ? '，失败 ' + r.failed.length : ''));
+      S.gatherResult = null; S.gatherPreview = null;
+      await refreshData(true); loadGatherJobs();
+    } catch (e) { errToast(e, '撤销失败：'); }
+    return;
+  }
   if (act === 'pipe-browse') {
     try { const r = await post('/api/pick_folder', {}); if (r && r.path) { const inp = $('#pipe-dir'); if (inp) inp.value = r.path; } else if (r && r.error) toast(r.error); } catch (e) { toast('打开文件夹选择框失败：' + e.message); }
     return;
   }
   if (act === 'pipe-preview') {
+    if (el && el.disabled) return;
     const dir = ($('#pipe-dir') && $('#pipe-dir').value || '').trim();
-    if (!dir) { toast('请先填写或选择来源文件夹'); return; }
+    if (!dir) { toast('请先填写或选择来源文件夹'); const inp = $('#pipe-dir'); if (inp) inp.focus(); return; }
+    const norm = p => String(p || '').trim().replace(/^['"]|['"]$/g, '').replace(/\\/g, '/').replace(/\/+$/, '').toLowerCase();
+    const nd = norm(dir), nl = norm(S.lib_dir);
+    if (nd && nl && (nd === nl || nd.startsWith(nl + '/'))) {
+      const msg = '不能选择当前书库文件夹本身或书库内的目录。入库整理用于处理书库外的下载文件夹；书库里已有的书请用书架/整理中心的批量工具处理。';
+      const box = $('#pipe-result'); if (box) box.innerHTML = '<div class="hint" style="color:var(--red);line-height:1.6">' + esc(msg) + '</div>';
+      toast(msg);
+      const inp = $('#pipe-dir'); if (inp) inp.focus();
+      return;
+    }
     const options = {
       extract: !!($('#pipe-extract') && $('#pipe-extract').checked),
       clean_txt: !!($('#pipe-clean') && $('#pipe-clean').checked),
@@ -3600,12 +4566,15 @@ async function sheetAction(act, el) {
       template: ($('#pipe-tpl') && $('#pipe-tpl').value || '{title} - {author}').trim()
     };
     const box = $('#pipe-result'); if (box) box.innerHTML = '<div class="hint">正在读取文件夹、解压/净化/转换并查重…（不会改动原文件夹和书库，请稍候）</div>';
+    const orig = el ? el.textContent : '';
+    if (el) { el.disabled = true; el.textContent = '正在预览…'; }
     try {
       const r = await post('/api/pipeline/preview', { dir, options });
       if (r.error) { if (box) box.innerHTML = '<div class="hint" style="color:var(--red)">' + esc(r.error) + '</div>'; toast(r.error); return; }
       S.pipelineJob = Object.assign({ status: 'preview', source_dir: dir }, r);
       renderPipelineJob(); loadPipelineJobs(); toast('预览完成：识别 ' + (r.summary.output_files || 0) + ' 个输出文件');
     } catch (e) { if (box) box.innerHTML = '<div class="hint" style="color:var(--red)">' + esc(e.message) + '</div>'; toast('预览失败：' + e.message); }
+    finally { if (el) { el.disabled = false; el.textContent = orig || '先预览（不改任何文件）'; } }
     return;
   }
   if (act === 'pipe-apply') {
@@ -3959,7 +4928,7 @@ function renderTxtRuleEditor() {
     '<h4>分章规则（正则表达式；有捕获括号时用括号内容作章节名，没有则用整行）</h4>' +
     '<div class="form-row"><label>预设</label><select id="tx-preset">' + presets.map(p => '<option value="' + p.id + '"' + (p.regex === d.regex ? ' selected' : '') + '>' + esc(p.name) + '</option>').join('') + '</select></div>' +
     '<div class="form-row"><label>规则</label><textarea id="tx-regex" class="mono">' + esc(d.regex) + '</textarea></div>' +
-    '<div class="mrow"><button class="btn" data-eact="txt-preview">预览分章</button><button class="btn gold" data-eact="txt-save">保存并应用</button><button class="btn ghost" data-eact="txt-reset">恢复默认规则</button></div>' +
+    '<div class="mrow"><button class="btn" data-eact="txt-preview">预览分章</button><button class="btn gold" data-eact="txt-save">保存并应用</button><button class="btn ghost" data-eact="txt-reset">恢复默认规则</button><button type="button" class="btn ghost" data-help="TXT 整理">这里怎么用</button></div>' +
     '<div class="eres" id="tx-msg">当前：' + d.total + ' 章 · 编码 ' + esc(d.encoding) + ' · ' + d.chars + ' 字' + (d.custom ? ' · 自定义规则' : '') + '</div>' +
     '<div class="v2-list" id="tx-preview" style="max-height:300px">' + (d.preview || []).map(p => '<div class="v2-item"><span class="nm">' + esc(p.t) + '</span><span class="mt">' + (p.chars ? p.chars + ' 字' : '') + '</span></div>').join('') + '</div>' +
     '</section><section><h4>下一步</h4><p class="hint">保存并应用后，在书籍详情里可继续点「转成 EPUB」或「净化正文」。</p></section>' +
@@ -4534,7 +5503,7 @@ async function openReader(id, opt) {
   R.pendingAnchor = opt && opt.anchor != null && !isNaN(+opt.anchor) && +opt.anchor >= 0 ? +opt.anchor : null;
   R.annLocated = {};
   R.searchPos = -1; R.searchReturn = null; R.searchOrigin = null;
-  stopTts(); stopPdf(); hideSelbar(); hideNotebox();
+  stopTts(); stopPdf(); hideSelbar(); hideNotebox(); closeDictLookup();
   if (opt && opt.ret !== false) { window.__rReturn = null; }
   const rd = $('#reader'); rd.className = 'on';
   buildSettingsPanel();
@@ -4629,6 +5598,14 @@ function prefetchChapters(from) {
     api(contentUrl(i)).then(d => { if (R.book && R.book.id === bid && d && !d.error) chapterCachePut(bid, i, d); }).catch(() => {});
   });
 }
+function pulseChapterMotion(el) {
+  if (!el) return;
+  el.classList.remove('motion-chapter-in');
+  if (document.body.classList.contains('reduce-motion')) return;
+  if (window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  void el.offsetWidth;
+  el.classList.add('motion-chapter-in');
+}
 async function loadChapter(i, frac, first) {
   if (!R.book || i < 0 || i >= R.total) return;
   const b = R.book;
@@ -4637,6 +5614,7 @@ async function loadChapter(i, frac, first) {
   const el = $('#r-content');
   if (R.kind === 'cbz') {
     el.innerHTML = '<div style="text-align:center"><img src="/api/book/' + b.id + '/cbz/' + i + '" style="max-width:100%;display:inline-block" alt=""></div>';
+    pulseChapterMotion(el);
     $('#r-chsub').textContent = (R.chapters[i] ? R.chapters[i].t : '') + '  ·  ' + (i + 1) + ' / ' + R.total;
     $('#r-chnum').textContent = (i + 1) + ' / ' + R.total + ' 页';
     $('#r-prev').disabled = i <= 0; $('#r-next').disabled = i >= R.total - 1;
@@ -4660,6 +5638,7 @@ async function loadChapter(i, frac, first) {
     applyReaderSettings();
     applyAnnotations();
     refreshEncodingRow();
+    pulseChapterMotion(el);
     $('#r-chsub').textContent = (R.chapters[i] ? R.chapters[i].t : '') + '  ·  ' + (i + 1) + ' / ' + R.total;
     $('#r-chnum').textContent = (i + 1) + ' / ' + R.total + ' 章';
     $('#r-prev').disabled = i <= 0; $('#r-next').disabled = i >= R.total - 1;
@@ -4699,18 +5678,22 @@ function updatePct() {
 
 let saveTimer = null;
 function progKey(id) { return 'shuge_pos_' + id; }
+function incognitoReading() { try { return !!(window.XL && XL.state && XL.state().prefs && XL.state().prefs.incognito); } catch (e) { return false; } }
 function readLocalPos(id) {
+  if (incognitoReading()) return null;
   try { const v = JSON.parse(localStorage.getItem(progKey(id)) || 'null'); if (v && typeof v === 'object' && Number.isFinite(+v.chapter)) return { chapter: Math.max(0, Math.round(+v.chapter)), pct: Math.max(0, Math.min(100, +v.pct || 0)), frac: Math.max(0, Math.min(1, +v.frac || 0)), ts: +v.ts || 0 }; } catch (e) {}
   return null;
 }
 function saveLocalPos(b, chapter, pct, frac) {
   if (!b || !b.id) return;
+  if (incognitoReading()) return;
   try { localStorage.setItem(progKey(b.id), JSON.stringify({ chapter: chapter, pct: Math.round(pct * 10) / 10, frac: Math.round((frac || 0) * 1000) / 1000, ts: Date.now() })); }
   catch (e) { /* 隐私模式/存储满：不打扰阅读，只在首次失败时轻提示 */ if (!saveLocalPos._warned) { saveLocalPos._warned = true; try { toast('阅读进度可能无法保存在本机（浏览器禁用了本地存储）'); } catch (e2) {} } }
 }
 function progQueueRead() { try { const q = JSON.parse(localStorage.getItem('shuge_progq') || '{}'); return (q && typeof q === 'object' && !Array.isArray(q)) ? q : {}; } catch (e) { return {}; } }
 function progQueueWrite(q) { try { localStorage.setItem('shuge_progq', JSON.stringify(q)); } catch (e) {} }
 function queueProgress(id, body) {
+  if (incognitoReading()) return;
   const q = progQueueRead();
   const old = q[id];
   if (old && old.body && (+old.body.chapter > +body.chapter || (+old.body.chapter === +body.chapter && +old.body.pct > +body.pct))) return; // 只保留更新的位置
@@ -4752,6 +5735,7 @@ function progressBody(b) {
 }
 function sendProgressKeepalive() {
   if (!R.book || !R.total || R.kind === 'ext' || R.kind === 'pdf') return;
+  if (incognitoReading()) return;
   try {
     const b = R.book;
     const body = progressBody(b);
@@ -4780,6 +5764,7 @@ function hideConflictBanner() {
 function saveProgress(now) {
   if (!R.book || R.kind === 'ext') return;
   if (!R.total && R.kind !== 'pdf') return;
+  if (incognitoReading()) { clearTimeout(saveTimer); return; }
   clearTimeout(saveTimer);
   const doSave = async () => {
     const b = R.book; if (!b) return;
@@ -4814,20 +5799,45 @@ function saveProgress(now) {
 }
 function markReading(b) {
   if (!R.settings.autoMarkReading) return;
+  if (incognitoReading()) return;
   if (b.status === 'unread') {
     b.status = 'reading';
     post('/api/book/' + b.id + '/progress', { chapter: b.cur || 0, pct: b.pct || 0 }).then(r => { if (r && r.status) { b.status = r.status; syncSide(); } }).catch(() => {});
     syncSide();
   }
 }
+/* 阅读器退出后立即恢复书架：沿用已加载书目同步重绘，避免闪骨架、滚动位置被重置 */
+function refreshShelfAfterReaderClose(b) {
+  syncSide();
+  const v = $('#view');
+  const bookViews = ['shelf', 'reading', 'fav', 'tag', 'custom', 'author', 'series'];
+  if (!v || S.q || !bookViews.includes(S.view) || !Array.isArray(S.books) || !S.books.length) {
+    renderView(true);
+    return;
+  }
+  try {
+    if (b && !incognitoReading() && Array.isArray(S.continueBooks) && (b.status === 'reading' || (+b.pct || 0) > 0)) {
+      const old = S.continueBooks.find(x => x.id === b.id) || {};
+      const item = Object.assign({}, old, { id: b.id, title: b.title || b.name, name: b.name, ext: b.ext, has_cover: b.has_cover, pct: +b.pct || 0 });
+      S.continueBooks = [item].concat(S.continueBooks.filter(x => x.id !== b.id)).slice(0, 8);
+    }
+    const st = v.scrollTop;
+    renderBooks(v);
+    v.scrollTop = st;
+    updateTop();
+  } catch (e) {
+    renderView(true);
+  }
+}
 function closeReader() {
   if (!R.open) return;
   clearTimeout(saveTimer);
   if (R.book && R.total && R.kind !== 'ext') saveProgress(true);
-  stopTts(); stopPdf(); hideSelbar(); hideNotebox();
+  stopTts(); stopPdf(); hideSelbar(); hideNotebox(); closeDictLookup();
   try { sendProgressKeepalive(); } catch (e) {}
   R.open = false; R.kind = '';
-  $('#reader').classList.remove('on');
+  const rd = $('#reader');
+  if (rd) rd.classList.remove('on', 'xl-immersive', 'chrome-off', 'xl-cursor-hide');
   $('#r-set').classList.remove('open');
   $('#r-pdfbar').classList.remove('on'); $('#r-pdfwrap').style.display = 'none';
   $('#r-pdfbox').style.display = 'none'; $('#r-pdfbox').src = 'about:blank';
@@ -4836,7 +5846,7 @@ function closeReader() {
   const stg = $('#r-pdfstage'); if (stg) stg.style.display = '';
   const b = R.book; R.book = null;
   if ($('#modal').classList.contains('on')) closeModal();
-  syncSide(); renderView(true);
+  refreshShelfAfterReaderClose(b);
   if (b && b.kind === 'book') syncMetaAfterStateChange();
 }
 function gotoChapter(i, frac) {
@@ -4970,7 +5980,7 @@ function jumpToAnnotation(a) {
 }
 function selbarHtml() {
   const cols = COLORS.map(c => '<span class="cdot" data-sact="' + c + '" role="button" aria-label="标为' + c + '" style="background:' + ({ yellow: '#f0cd5a', green: '#84c482', blue: '#7eb0e6', pink: '#f096be', purple: '#be96f0' }[c]) + '"></span>').join('');
-  return cols + '<button class="sb" data-sact="copy">复制</button><button class="sb" data-sact="note" data-feature="reader_annot">批注</button><button class="sb" data-sact="close" aria-label="取消">✕</button>';
+  return cols + '<button class="sb" data-sact="copy">复制</button><button class="sb" data-sact="dict">词典</button><button class="sb" data-sact="note" data-feature="reader_annot">批注</button><button class="sb" data-sact="close" aria-label="取消">✕</button>';
 }
 function onContentPick() {
   if (!R.open || (R.kind !== 'epub' && R.kind !== 'txt')) return;
@@ -5048,6 +6058,58 @@ function onPdfPick(e) {
     showPdfSelbar(rect, { quote, prefix: '', suffix: '', chapter: page, chapter_title: '第 ' + (page + 1) + ' 页', anchor: -1, anchor_end: -1, pct: R.total ? (page / R.total * 100) : R.pct, meta: { mode: 'pdf_reflow', page } });
   }
 }
+
+let _dictSeq = 0;
+function closeDictLookup() { _dictSeq++; const b = $('#r-dictbox'); if (b) b.classList.remove('on'); }
+function dictEscape(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
+async function openDictLookup(q) {
+  const box = $('#r-dictbox'), body = $('#r-dict-body');
+  if (!box || !body) return;
+  const seq = ++_dictSeq;
+  const rawQ = String(q || '').trim();
+  body.innerHTML = '<div class="db-empty">正在查询本地词典…</div>';
+  box.classList.add('on');
+  let r = null;
+  try { r = await post('/api/dict/lookup', { q: rawQ.slice(0, 80) }); } catch (e) { r = null; }
+  if (seq !== _dictSeq) return;
+  let usedQ = rawQ;
+  // 多词选区（整句/词组）没查到时，退回按选区第一个词再查一次，避免“多选了几个字就永远查不到”
+  if (r && r.ok && r.dicts && !(r.results || []).length) {
+    const cand = rawQ.split(/\s+/).filter(Boolean)[0] || '';
+    if (cand && cand !== rawQ) {
+      let r2 = null;
+      try { r2 = await post('/api/dict/lookup', { q: cand.slice(0, 80) }); } catch (e) { r2 = null; }
+      if (seq !== _dictSeq) return;
+      if (r2 && r2.ok && (r2.results || []).length) { r = r2; usedQ = cand; }
+    }
+  }
+  if (!r) { body.innerHTML = '<div class="db-empty">本地词典暂时不可用，请稍后再试。</div>'; return; }
+  if (!r.ok) { body.innerHTML = '<div class="db-empty">' + dictEscape(r.error || r.message || '查询失败') + '</div>'; return; }
+  const results = r.results || [];
+  const path = r.dir || '';
+  if (!results.length) {
+    const msg = r.message || (r.dicts ? ('没有找到「' + rawQ + '」的词条。') : '');
+    body.innerHTML = '<div class="db-empty">' + dictEscape(msg) + '</div>' +
+      (r.dicts ? '' : ('<div class="db-path">' + dictEscape(path) + '</div>' +
+      '<div class="db-empty">支持 StarDict 词典文件：.ifo、.idx（或 .idx.gz）、.dict（或 .dict.dz）。词典只在本机读取，不会上传或联网。</div>' +
+      '<div class="db-actions"><button class="btn ghost" id="r-dict-open">打开词典文件夹</button><button class="btn ghost" id="r-dict-retry">重新扫描</button></div>'));
+    bindDictActions(rawQ);
+    return;
+  }
+  const fbNote = usedQ !== rawQ ? '<div class="db-empty" style="font-size:11px;margin-top:4px">选区是多个词，已按「' + dictEscape(usedQ) + '」查询</div>' : '';
+  body.innerHTML = results.map(x => '<div class="db-item"><div class="db-word">' + dictEscape(x.word) + '</div><div class="db-from">' + dictEscape(x.dict || '本地词典') + '</div><div class="db-def">' + dictEscape(x.definition || '') + '</div></div>').join('') +
+    fbNote +
+    '<div class="db-empty" style="font-size:11px;margin-top:4px">本地离线词典 · 共 ' + (r.dicts || 1) + ' 本可用</div>';
+  bindDictActions(rawQ);
+}
+function bindDictActions(q) {
+  const open = $('#r-dict-open'); if (open) open.onclick = async () => { try { const x = await post('/api/dict/open_folder', {}); if (x && x.ok) toast('已打开词典文件夹'); else toast((x && (x.error || x.message)) || '打开失败，请手动打开'); } catch (e) { toast('打开失败'); } };
+  const retry = $('#r-dict-retry'); if (retry) {
+    retry.onclick = () => { retry.disabled = true; retry.textContent = '正在扫描…'; openDictLookup(q); };
+    setTimeout(() => { try { if (retry.isConnected) { retry.disabled = false; retry.textContent = '重新扫描'; retry.onclick = () => openDictLookup(q); } } catch (e) {} }, 900);
+  }
+}
+
 async function copyText(t) {
   try { if (navigator.clipboard && navigator.clipboard.writeText) { await navigator.clipboard.writeText(t); return true; } } catch (e) {}
   try { const ta = document.createElement('textarea'); ta.value = t; ta.style.position = 'fixed'; ta.style.opacity = '0'; document.body.appendChild(ta); ta.select(); const ok = document.execCommand('copy'); ta.remove(); return ok; } catch (e) { return false; }
@@ -5092,6 +6154,7 @@ async function selbarAction(el) {
   if (act === 'close') { hideSelbar(); return; }
   if (!R.sel || !R.book) return;
   if (act === 'copy') { const ok = await copyText(R.sel.quote); hideSelbar(); toast(ok ? '已复制' : '复制失败，请长按选中的文字手动复制'); return; }
+  if (act === 'dict') { const q = (R.sel.quote || '').trim(); hideSelbar(); if (q) openDictLookup(q); return; }
   if (act === 'note') { if (!SC.featureOn('reader_annot')) return; openNotebox({ mode: 'new', sel: R.sel }); return; }
   if (COLORS.includes(act)) { try { const a = await saveAnnotationFromSel(act, ''); if (a) toast('已标记', { act: '撤销', fn: () => deleteAnnotation(a) }); } catch (e) { errToast(e, '保存失败：'); } }
 }
@@ -5374,7 +6437,7 @@ function openExtReader(b, msg) {
   const reason = msg ? esc(msg) : ('浏览器无法直接渲染 ' + b.ext.toUpperCase() + ' 格式。');
   $('#r-content').innerHTML = '<div class="r-ext"><h3>' + esc(b.title || b.name) + '</h3>' +
     '<p>' + reason + '</p>' +
-    '<p style="opacity:.75;font-size:13px">星流书阁已内置 EPUB / TXT / PDF / 漫画（CBZ/CBR/CB7/CBT）/ FB2 / DOCX / ODT / RTF / HTML / UMD / MOBI / AZW3 等格式的阅读；LIT / LRF / TCR / SNB 等格式在本机装有 Calibre（ebook-convert）或 LibreOffice 时可自动转换。也可以先用系统程序打开，或另存为 EPUB/TXT 后放入书库。</p>' +
+    '<p style="opacity:.75;font-size:13px">星流书阁全部工具随包自带：EPUB / TXT / PDF / 漫画（CBZ/CBR/CB7/CBT，含加密压缩包）/ FB2 / DOCX / ODT / RTF / HTML / UMD / MOBI / AZW3 等由内置解析器与随包 7-Zip 引擎直接处理；LIT / LRF / TCR / SNB / PML / PMLZ / RB / CHM / DjVu 文字层 / PDB 等冷门旧格式由随包 Eruditio、ebook-rs 引擎直接解析（源码级开源，离线运行）。不依赖本机安装 WinRAR、7-Zip、Calibre 或 LibreOffice。</p>' +
     '<button class="btn" id="r-ext-open">用系统程序打开</button><button class="btn" id="r-ext-reveal">在文件夹中显示</button></div>';
   const o = $('#r-ext-open'), rv = $('#r-ext-reveal');
   if (o) o.onclick = () => post('/api/book/' + b.id + '/open', {}).then(r => { if (r.error) toast(r.error); else toast('已交给系统打开'); }).catch(() => {});
@@ -5583,8 +6646,7 @@ function bindStatic() {
   $('#sort').addEventListener('change', e => { S.sort = e.target.value; if (!S.q && ['shelf', 'reading', 'fav', 'tag', 'custom', 'author', 'series'].includes(S.view)) reloadBooks(false, renderToken); });
   $('#layoutseg').addEventListener('click', e => {
     const b = e.target.closest('[data-layout]'); if (!b) return;
-    S.layout = b.dataset.layout; localStorage.setItem('shuge_layout', S.layout); syncSide();
-    if (['shelf', 'reading', 'fav', 'tag', 'custom', 'author', 'series'].includes(S.view)) renderBooks($('#view'));
+    switchLayout(b.dataset.layout);
   });
   // 自动加载下一页
   let viewScrollSave = 0;
@@ -5644,6 +6706,14 @@ function bindStatic() {
       const act = actEl.dataset.act, id = actEl.dataset.id;
       if (act === 'continue-read') { e.stopPropagation(); openReader(id); return; }
       if (act === 'clear-filters') { S.fmt = 'all'; S.status = 'all'; if (!S.q) reloadBooks(false, renderToken); else renderView(); return; }
+      if (act === 'toggle-filters') { S.filtersOpen = !S.filtersOpen; renderBooks($('#view')); return; }
+      if (act === 'empty-upload') { pickUpload(); return; }
+      if (act === 'empty-scan') { doScan(); return; }
+      if (act === 'goto-shelf') { S.view = 'shelf'; resetBrowseState(); renderView(); syncSide(); return; }
+      if (act === 'alias-mgr') { openAuthorAliasModal(); return; }
+      if (act === 'portable-export') { openPortableExportModal(); return; }
+      if (act === 'portable-import') { pickPortableImport(); return; }
+      if (act === 'portable-jobs') { openPortableJobsModal(); return; }
       if (act === 'search-clear-filters') { S.searchAuthor = ''; S.searchTag = ''; S.searchFmt = 'all'; S.searchStatus = 'all'; renderView(); return; }
       if (act === 'search-clear-history') { S.searchHistory = []; try { localStorage.setItem('shuge_search_hist', '[]'); } catch (err) {} renderView(); return; }
       if (act === 'detail') { e.stopPropagation(); openDetail(id); return; }
@@ -5661,6 +6731,7 @@ function bindStatic() {
       if (act === 'notes-open') { openReader(id, { chapter: +actEl.dataset.chapter || 0 }); return; }
       if (act === 'note-edit') { openNoteEditor(id); return; }
       if (act === 'note-del') { if (!confirm('删除这条批注？')) return; await post('/api/annotations/delete', { id: +id }); toast('已删除'); S.notes = null; renderView(true); return; }
+      if (act === 'arc-upload') { pickUpload(); return; }
       if (act === 'arc-toggle') { toggleArchive(id); return; }
       if (act === 'arc-extract') { extractArchive(id); return; }
       if (act === 'export-md') { downloadUrl('/api/export_list?fmt=md'); return; }
@@ -5669,10 +6740,10 @@ function bindStatic() {
       if (act === 'reveal') { const r = await post('/api/book/' + id + '/reveal', {}).catch(x => ({error: x.message})); if (r.error) toast(r.error); return; }
       if (act === 'pick-folder') { pickFolder(); return; }
       if (act === 'do-setup') { submitSetup(); return; }
-      if (['goal-set', 'fts-start', 'fts-force', 'fts-clear', 'dupe-keep', 'dupe-apply', 'dupe-compare', 'dupe-auto-content', 'dupe-ignore', 'dupe-unignore', 'logs-view', 'q-reveal', 'q-purge-open', 'q-restore', 'q-restore-all', 'forensics-export', 'rule-del', 'dict-edit', 'rule-import', 'rule-export', 'rule-export-all', 'tpl-new', 'tpl-edit', 'tpl-use', 'tpl-del', 'autotag-new', 'autotag-del', 'autotag-apply', 'pipe-browse', 'pipe-preview', 'pipe-apply', 'pipe-discard', 'pipe-undo', 'export-md2', 'export-csv2', 'batch-goto'].includes(act)) { sheetAction(act, actEl).catch(err => toast('操作失败：' + (err && err.message ? err.message : err))); return; }
+      if (['goal-set', 'fts-start', 'fts-force', 'fts-clear', 'dupe-keep', 'dupe-apply', 'dupe-compare', 'dupe-auto-content', 'dupe-ignore', 'dupe-unignore', 'logs-view', 'q-reveal', 'q-purge-open', 'q-restore', 'q-restore-all', 'forensics-export', 'rule-del', 'dict-edit', 'rule-import', 'rule-export', 'rule-export-all', 'tpl-new', 'tpl-edit', 'tpl-use', 'tpl-del', 'autotag-new', 'autotag-del', 'autotag-apply', 'pipe-browse', 'pipe-preview', 'pipe-apply', 'pipe-discard', 'pipe-undo', 'gather-browse', 'gather-clear', 'gather-preview', 'gather-apply', 'gather-undo', 'author-org-preview', 'author-org-apply', 'author-org-undo', 'export-md2', 'export-csv2', 'batch-goto'].includes(act)) { sheetAction(act, actEl).catch(err => toast('操作失败：' + (err && err.message ? err.message : err))); return; }
     }
     // 批量模式下点击卡片 = 勾选
-    const row = e.target.closest('.card,.row');
+    const row = e.target.closest('.card,.row,.s3d-book');
     if (row) {
       const id2 = row.dataset.id;
       if (S.batchMode) { if (S.selected.has(id2)) S.selected.delete(id2); else S.selected.add(id2); renderBooks($('#view')); return; }
@@ -5751,6 +6822,7 @@ function bindStatic() {
     else if (type === 'color') { SC.set(g, k, ctl.value); refreshScBadges(); flashScSaved(); }
   });
   $('#modal').addEventListener('change', e => {
+    if (e.target && e.target.closest && e.target.closest('#portable-list')) { updatePortableSelCount(); return; }
     const ctl = e.target.closest('[data-scctl]'); if (!ctl) return;
     const g = ctl.dataset.group, k = ctl.dataset.key, type = ctl.dataset.scctl;
     if (type === 'select') { SC.set(g, k, ctl.value); refreshScBadges(); flashScSaved(); }
@@ -5923,6 +6995,7 @@ function bindStatic() {
   }
   $('#r-pdfbar').addEventListener('click', e => { const t = e.target.closest('[data-pdf]'); if (t) pdfAction(t.dataset.pdf); });
   $('#r-selbar').addEventListener('click', e => { const t = e.target.closest('[data-sact]'); if (t) selbarAction(t); });
+  const dictClose = $('#r-dict-close'); if (dictClose) dictClose.addEventListener('click', closeDictLookup);
   // EPUB 安全内链：委托点击 a.epub-link；阻止默认跳转/冒泡，不翻页、不触发阅读手势
   $('#r-content').addEventListener('click', e => {
     if (!R.open) return;
@@ -6021,7 +7094,8 @@ function bindStatic() {
         $('#r-panel').classList.remove('open'); $('#r-set').classList.remove('open');
         return;
       }
-      toggleChrome();
+      // 普通阅读时保持顶栏常驻（返回书架随手可点）；只有沉浸全屏才轻点显隐工具栏
+      if ($('#reader').classList.contains('xl-immersive')) toggleChrome();
       return;
     }
     // 边缘翻章：必须从左右边缘起手、横向位移足够大且远大于纵向、时间短、去抖 650ms
@@ -6040,11 +7114,12 @@ function bindStatic() {
     markReaderActive();
     if (e.target && e.target.closest && e.target.closest('mark[data-ann],button,a,input,textarea,.r-end,img')) return;
     const sel = window.getSelection(); if (sel && !sel.isCollapsed) return;
+    if ($('#r-dictbox') && $('#r-dictbox').classList.contains('on')) { closeDictLookup(); return; }
     if ($('#r-panel').classList.contains('open')) { $('#r-panel').classList.remove('open'); return; }
     if ($('#r-set').classList.contains('open')) { $('#r-set').classList.remove('open'); return; }
     if (R.settings.autoHideChrome === false) return;
     if (e.pointerType === 'touch' || ('ontouchstart' in window)) { /* 触屏轻触已在 touchend 处理，避免双触发 */ return; }
-    toggleChrome();
+    if ($('#reader').classList.contains('xl-immersive')) toggleChrome();
   });
   // 阅读进度：页面隐藏/关闭/切后台强制落盘（keepalive），联网或回到前台补传失败队列
   window.addEventListener('pagehide', () => { try { sendProgressKeepalive(); } catch (e) {} });
@@ -6097,7 +7172,20 @@ function bindStatic() {
       if (S.cmdkOpen) return closeCmdk();
       if ($('#editor').classList.contains('on')) return closeEditor();
       if ($('#modal').classList.contains('on')) return closeModal();
-      if (R.open) { if ($('#r-notebox').classList.contains('on')) { hideNotebox(); return; } const had = $('#r-panel').classList.contains('open') || $('#r-set').classList.contains('open') || $('#r-selbar').classList.contains('on'); $('#r-panel').classList.remove('open'); $('#r-set').classList.remove('open'); hideSelbar(); if (!had) toggleChrome(false); return; }
+      if (R.open) {
+        if ($('#r-dictbox') && $('#r-dictbox').classList.contains('on')) { closeDictLookup(); return; }
+        if ($('#r-notebox').classList.contains('on')) { hideNotebox(); return; }
+        const panelOpen = $('#r-panel').classList.contains('open') || $('#r-set').classList.contains('open') || $('#r-selbar').classList.contains('on');
+        if (panelOpen) { $('#r-panel').classList.remove('open'); $('#r-set').classList.remove('open'); hideSelbar(); return; }
+        const rdEsc = $('#reader');
+        if (rdEsc && rdEsc.classList.contains('xl-immersive')) {
+          if (window.XL && typeof window.XL.toggleImmersive === 'function') window.XL.toggleImmersive(false);
+          else { rdEsc.classList.remove('xl-immersive', 'xl-cursor-hide'); toggleChrome(false); }
+          return;
+        }
+        if (rdEsc && rdEsc.classList.contains('chrome-off')) { toggleChrome(false); return; }
+        closeReader(); return;
+      }
     }
     if (e.key === '/' && !e.ctrlKey && !e.metaKey && !e.altKey && $('#modal').classList.contains('on') && $('#modal .sc-card')) {
       const ae = document.activeElement;
@@ -6230,6 +7318,7 @@ async function doScan() {
   restoreUiState();
   if (shelfPref('rememberPos') !== false) { try { const sc = localStorage.getItem('shuge_scroll_' + S.view); if (sc && +sc > 50 && !S.q) S._restoreScroll = +sc; } catch (e) {} }
   bindStatic();
+  bindContextMenu();
   if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost' || location.hostname === '127.0.0.1')) {
     try { navigator.serviceWorker.register('/sw.js').catch(() => {}); } catch (e) {}
   }

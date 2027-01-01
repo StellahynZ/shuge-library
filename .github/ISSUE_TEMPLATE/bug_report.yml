@@ -1,0 +1,67 @@
+name: 🐞 Bug 报告 / Bug report
+description: 报告可复现的问题（请先看 README、使用说明书与已有 Issue；不要贴真实书库路径或书籍内容）
+title: "[Bug] "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        感谢反馈！提交前请：
+        1. 确认使用的是最新版本（当前 V2.5.20270101.28）；
+        2. 已搜索过已有 Issue；
+        3. 已脱敏：不要包含真实姓名、书库绝对路径、令牌、密码、私人书籍内容。
+        安全问题请不要公开填表，按 SECURITY.md 私下报告。
+  - type: input
+    id: version
+    attributes:
+      label: 版本与环境
+      description: 版本号（页面/关于或文件名）+ 系统（Windows 11 / Ubuntu 等）+ 浏览器（Edge/Chrome 版本）
+      placeholder: "例如 V2.5.20270101.28 · Windows 11 · Edge 131"
+    validations:
+      required: true
+  - type: dropdown
+    id: area
+    attributes:
+      label: 问题涉及的功能
+      options:
+        - 书架 / 导入 / 整理 / 搜索
+        - 阅读器（TXT / EPUB / PDF / 漫画 / 多格式）
+        - 批注 / 书签 / 词典 / 朗读
+        - 瞬隐护读 / 老板键 / 轮盘 / 无痕 / 沉浸全屏
+        - 备份恢复 / 升级 / 局域网共享 / 投递箱
+        - 打包 / 安装 / 启动器
+        - 其他
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: 复现步骤
+      description: 一步一步写清楚：点了什么、在哪个页面、书库大约多大、书籍格式
+      placeholder: "1. 打开…\n2. 点击…\n3. 看到…"
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: 期望行为
+    validations:
+      required: true
+  - type: textarea
+    id: actual
+    attributes:
+      label: 实际行为
+      description: 如有报错提示/控制台错误/错误码（SH-…）请一并贴出（先脱敏）
+    validations:
+      required: true
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: 确认
+      options:
+        - label: 我使用的是最新版本，并已搜索过已有 Issue
+          required: true
+        - label: 我已经去掉书库绝对路径、用户名、令牌、密码与私人书籍内容
+          required: true
+        - label: 这不是需要私下报告的安全漏洞（安全漏洞请按 SECURITY.md 报告）
+          required: true

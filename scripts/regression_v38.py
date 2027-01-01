@@ -245,8 +245,9 @@ def main():
         srv_src = open(os.path.join(REPO, "server.py"), encoding="utf-8").read()
         app_src = open(os.path.join(REPO, "web", "app.js"), encoding="utf-8").read()
         ok("pick_folder 有防重复弹窗锁", "_PICK_FOLDER_BUSY" in srv_src and "_PICK_FOLDER_LOCK" in srv_src)
-        ok("pick_folder 使用屏幕外 TopMost owner 窗体", "$owner.TopMost = $true" in srv_src and "$f.ShowDialog($owner)" in srv_src and "-3000" in srv_src)
+        ok("pick_folder 使用屏幕中央 TopMost owner 窗体（不能放到屏幕外）", "$owner.TopMost = $true" in srv_src and "$f.ShowDialog($owner)" in srv_src and "PrimaryScreen.WorkingArea" in srv_src and "-3000" not in srv_src)
         ok("pickFolder 前端失败/取消非静默提示", "打开文件夹选择框失败" in app_src and "没有选择文件夹" in app_src and "setup-msg" in app_src)
+        ok("书籍详情/批量模式有移入回收站入口", 'data-mact="remove"' in app_src and 'data-batch="remove"' in app_src and "/api/ops/quarantine" in app_src)
     except Exception as e:
         ok("pick_folder 静态断言可读取", False, repr(e))
     os.makedirs(TMP_LIB, exist_ok=True)

@@ -40,7 +40,7 @@ jobs:
       - name: Compile Python sources
         shell: pwsh
         run: |
-          python -m py_compile server.py shuge_auth.py shuge_ext.py shuge_formats.py shuge_fts.py shuge_ops.py shuge_qr.py scripts/package_release.py
+          python -m py_compile server.py shuge_archive.py shuge_auth.py shuge_books.py shuge_engines.py shuge_errors.py shuge_ext.py shuge_extapi.py shuge_formats.py shuge_fts.py shuge_inbox.py shuge_isbn.py shuge_lab.py shuge_merge.py shuge_offline.py shuge_ops.py shuge_overview.py shuge_qr.py shuge_remote.py shuge_safety.py scripts/package_release.py
 
       - name: Build unsigned Windows portable staging folder
         shell: pwsh
@@ -123,7 +123,7 @@ jobs:
           - 签名状态：$env:SIGNED_STATUS
           - Code signing policy: Free code signing provided by [SignPath.io](https://signpath.io), certificate by [SignPath Foundation](https://signpath.org). See [SIGNING_POLICY.md](https://github.com/StellahynZ/shuge-library/blob/main/SIGNING_POLICY.md).
           - 下载后请核对 `SHA256SUMS.txt` 中的指纹。
-          - 详细变更见 `CHANGELOG.md`；使用说明见 `使用说明.md` / `首次使用说明.txt`。
+          - 详细变更见 `CHANGELOG.md`；完整手册见 `使用说明书.md`，快速上手见 `使用说明.md` / `首次使用说明.txt`。
           - 本构建由 GitHub Actions 从本仓库标签提交自动构建；源码与构建脚本全部公开。
           "@
           Set-Content -LiteralPath release-notes.md -Value $notes -Encoding utf8
