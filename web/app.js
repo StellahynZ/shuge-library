@@ -5283,6 +5283,21 @@ async function handleEpubLink(href) {
   const res = await resolveEpubLink(href);
   if (!res || res.kind === 'external' || res.blocked === true) { toast('外部链接已被安全拦截，不会打开或加载'); return; }
   if (res.kind === 'missing') { toast('没有找到这个链接对应的章节或注释'); return; }
+  if (res.kind === 'aux') {
+    // 非线性 spine（linear=no）的注释/尾注/附页：按需读取，在浮层中打开，不打断正文阅读顺序
+    let auxHtml = '';
+    try {
+      const d = await api('/api/book/' + R.book.id + '/aux?p=' + encodeURIComponent(res.path || ''));
+      if (d && !d.error) auxHtml = d.html || '';
+    } catch (e) { /* 读取失败按缺失提示 */ }
+    if (!auxHtml) { toast('没有找到这个链接对应的章节或注释'); return; }
+    const probe = probeElement(auxHtml, res.anchor);
+    if (probe && isFootnoteTarget(probe.el)) { openNoteOverlay(probe.el, '注释'); return; }
+    if (probe) { openNoteOverlay(probe.el, '附页'); return; }
+    const holder = document.createElement('div'); holder.innerHTML = auxHtml;
+    if ((holder.textContent || '').trim()) { openNoteOverlay(holder, '附页'); return; }
+    toast('没有找到这个链接对应的章节或注释'); return;
+  }
   const index = Number.isFinite(+res.index) ? +res.index : R.idx;
   const anchor = res.anchor || '';
   if (index === R.idx) {

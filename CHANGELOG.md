@@ -8,7 +8,8 @@
 - **工程守卫**：新增 `scripts/audit_dependencies.py`（运行时 import 白名单 + 前端入口外域资源检查），接入 Windows/Linux 两条 CI；`scripts/package_release.py` 必含清单补充 `shuge_epub_render.py` / `shuge_iteration.py`。
 - **CI 稳定性**：Service Worker 只缓存成功响应并在回退时忽略 query；前端 GET 单次 6s 超时并对本机连接瞬时抖动重试（避免坏连接让首屏 fetch 永久挂起），可安全重放的幂等写入（整份独立排版 POST/DELETE）同样重试，普通写操作不重放；首屏启动与书架加载失败会自动重拉一次；v32/v56/v57/v58 测试屏蔽 SW 并等待首扫/初始化就绪（v32/v56 重载偶发中断会再刷新一次确认，v58 打开阅读器超时放宽到 30s）；v34 屏蔽 SW 并轮询等待独立排版落库；v57 回收站调用校验结果并在失败时重试。
 - **阅读性能与排版兼容**：`EpubBook` 增加按文件签名（路径/mtime/ctime/大小）自动失效的 OPF 元数据缓存，以及章节 HTML/CSS 进程内有界热缓存（纯标准库 `TextLRU`，翻章/回看无需重复清洗与作用域化，不落盘）；CSS 作用域支持 `html body p` / `html > body > p` / `:root` 根链折叠并保留组合符；补充 `kbd/samp/var/dfn/address/bdo/menu/dir` 等语义标签与表格 `scope/border/cellpadding/cellspacing`、有序列表 `type`、列表项 `value` 属性保留。
-- **回归**：`regression_v58_epub_css.py` 扩充到 36 项（含 html/body 根链、语义/表格属性、渲染缓存命中与 TextLRU 淘汰）；v56 53/0、v32 163/0、v33 72/0、依赖审计 3/0。
+- **EPUB 真实生态兼容补齐**：识别并还原规范定义的 IDPF（前 1040 字节 / SHA-1 书标识）与 Adobe（前 1024 字节 / UUID）字体混淆，不再误判为 DRM；其它 `encryption.xml` 内容加密算法、`EncryptedKey` 与未知结构仍抛出 `DRMError` 拒绝。章节 HTML 统一包进 `.shuge-epub-body` 容器，保留原书 html/body 的 class/id/lang/dir/style（Calibre 的 `.calibre`、電書協的 `vrtl/hltr`、`:lang()` 与 body 级排版规则真正生效），根选择器作用域折叠到该容器；`-epub-writing-mode`、`-epub-text-emphasis*`、`-epub-text-orientation`、`-epub-text-combine`、`-epub-line-break`、`-epub-word-break`、`-epub-hyphens`、`-epub-text-align-last`、`-epub-ruby-position` 等旧前缀声明映射为标准 CSS。`linear="no"` 的非线性 spine 辅助页不再丢弃：保留在 `aux_paths`，`resolve-link` 返回 `kind:"aux"`，新增只读 `/api/book/<id>/aux?p=...` 供阅读器浮层打开注释/附页；`/toc` 返回 `page_progression`、`layout`、`orientation`、`spread`、`writing_mode` 元数据，为竖排/RTL/固定版式后续适配做准备（本轮暂未改变分页/滚动模型）。
+- **回归**：`regression_v58_epub_css.py` 扩充到 39 项（含字体混淆端到端还原、html/body 根属性与 `-epub-*` 实测、渲染缓存命中与 TextLRU 淘汰）；`regression_v33.py` 扩到 77 项（含 IDPF/Adobe 字体去混淆、AES 内容加密拒绝、`linear="no"` aux 链接与接口隔离）；v56 53/0、v32 163/0、依赖审计 3/0。
 
 ## V2.5.20270101.29（2027-01-01）· 新手教程 + Phase 1B–4 全量迭代 + 深度排障
 

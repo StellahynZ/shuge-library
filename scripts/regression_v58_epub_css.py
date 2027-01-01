@@ -10,6 +10,7 @@
        用户字号设置仍能覆盖容器字号并联动 em 子元素；翻章后样式仍存在；无外联请求、无 JS 报错。
 """
 import base64
+import hashlib
 import json
 import os
 import re
@@ -69,11 +70,24 @@ def main():
     # ---- 渲染层纯标准库单测（不依赖服务/浏览器）----
     scoped_chain = ER.scope_epub_css(
         'html body section.x{color:red}html > body > p{margin:0}html body{margin:1px}'
-        'html body.dark p{color:#111}', '#r-content')
-    ok("CSS html/body 根链折叠",
-       '#r-content section.x' in scoped_chain and '#r-content > p' in scoped_chain
-       and '#r-content{margin:1px' in scoped_chain and '#r-content.dark p' in scoped_chain,
+        'html body.dark p{color:#111}html.vrtl body.book{-epub-writing-mode:vertical-rl}'
+        '.vt{-epub-text-emphasis:dot;-epub-text-combine:horizontal}', '#r-content')
+    ok("CSS html/body 根链折叠到包装容器并映射 -epub-*",
+       '#r-content .shuge-epub-body section.x' in scoped_chain
+       and '#r-content .shuge-epub-body > p' in scoped_chain
+       and '#r-content .shuge-epub-body{margin:1px' in scoped_chain
+       and '#r-content .shuge-epub-body.dark p' in scoped_chain
+       and '#r-content .shuge-epub-body.vrtl.book{writing-mode:vertical-rl' in scoped_chain
+       and '#r-content .vt{text-emphasis:dot;text-combine-upright:all' in scoped_chain,
        scoped_chain)
+    body_open = ER.build_epub_body_open(
+        '<html class="vrtl" lang="ja" dir="rtl">',
+        '<body class="calibre" id="bd" style="--body-style-hit:1">',
+        lambda u: "/local")
+    ok("包装容器保留 html/body 根属性",
+       'class="shuge-epub-body vrtl calibre"' in body_open and 'id="bd"' in body_open
+       and 'lang="ja"' in body_open and 'dir="rtl"' in body_open
+       and '--body-style-hit:1' in body_open, body_open)
     lru = ER.TextLRU(max_entries=2, max_chars=100, max_entry_chars=60)
     lru.put("a", "x" * 40); lru.put("b", "y" * 40); lru.put("c", "z" * 40)
     ok("TextLRU 字符预算淘汰", lru.get("a") is None and lru.get("b") == "y" * 40
@@ -97,6 +111,9 @@ def main():
         '.dropcap-path{stroke:rgb(10, 20, 30)}'
         'html body .chain-a{color:rgb(1, 2, 3)}'
         'html > body > section.chapter .chain-b{color:rgb(4, 5, 6)}'
+        '.book-body{--body-class-hit:1}'
+        'html.vrtl body.book-body{--root-chain-hit:1}'
+        '.vt{-epub-writing-mode:vertical-rl}'
     )
     css_extra = (
         'aside.epub-note{border-left:3px solid #999;padding-left:0.6em}'
@@ -104,14 +121,15 @@ def main():
     )
     ch_html = (
         '<?xml version="1.0" encoding="utf-8"?>'
-        '<html xmlns="http://www.w3.org/1999/xhtml" xmlns:epub="http://www.idpf.org/2007/ops">'
+        '<html xmlns="http://www.w3.org/1999/xhtml" xmlns:epub="http://www.idpf.org/2007/ops" class="vrtl" lang="zh-CN">'
         '<head><title>第一章</title>'
         '<link rel="stylesheet" type="text/css" href="../styles/main.css"/>'
         '<style>.inline-class{color:red}</style></head>'
-        '<body class="book-body"><section class="chapter">'
+        '<body class="book-body" style="--body-style-hit:1"><section class="chapter">'
         '<h1 id="top">第一章</h1>'
         '<p class="big" style="background-color:#f5f5dc">正文段落 '
         '<ruby>汉字<rt>hàn zì</rt></ruby> <a class="footnote" href="#note1">[1]</a></p>'
+        '<div class="vt" id="vt-probe">竖排</div>'
         '<ol start="3" type="a"><li value="5">第三项</li></ol>'
         '<table border="1"><tr><th scope="col">头</th><td colspan="2">表格</td></tr></table>'
         '<p><span class="chain-a">链式A</span><span class="chain-b">链式B</span>'
@@ -174,7 +192,18 @@ def main():
         z.writestr("OEBPS/text/ch1.xhtml", ch_html)
         z.writestr("OEBPS/text/ch2.xhtml", ch2_html)
         z.writestr("OEBPS/images/pic.png", png)
-        z.writestr("OEBPS/fonts/book.woff2", b"wOF2" + b"\x00" * 20)
+        font_orig = b"wOF2" + bytes(range(20))
+        _fk = hashlib.sha1(b"urn:uuid:22222222-2222-5222-8222-222222222222").digest()
+        _fb = bytearray(font_orig)
+        for _i in range(len(_fb)):
+            _fb[_i] ^= _fk[_i % len(_fk)]
+        z.writestr("META-INF/encryption.xml",
+                   '<?xml version="1.0"?><encryption xmlns="urn:oasis:names:tc:opendocument:xmlns:container" '
+                   'xmlns:enc="http://www.w3.org/2001/04/xmlenc#"><enc:EncryptedData>'
+                   '<enc:EncryptionMethod Algorithm="http://www.idpf.org/2008/embedding"/>'
+                   '<enc:CipherData><enc:CipherReference URI="OEBPS/fonts/book.woff2"/></enc:CipherData>'
+                   '</enc:EncryptedData></encryption>')
+        z.writestr("OEBPS/fonts/book.woff2", bytes(_fb))
     with open(os.path.join(lib, "切换测试.txt"), "w", encoding="utf-8") as f:
         f.write("第一章 切换\n这是用于确认 EPUB 样式在切换 TXT 后已移除的正文段落。\n")
 
@@ -229,6 +258,9 @@ def main():
         css = d.get("css", "")
         ok("content 接口返回 css 字段", st == 200 and isinstance(css, str) and bool(css))
         ok("HTML 保留 section/class/id", '<section class="chapter">' in html and 'id="top"' in html, html[:200])
+        ok("HTML 包装容器保留 html/body 类名、语言与内联样式",
+           'class="shuge-epub-body vrtl book-body"' in html
+           and 'lang="zh-CN"' in html and '--body-style-hit:1' in html, html[:300])
         ok("HTML 保留内联 style", 'background-color:#f5f5dc' in html, html[:400])
         ok("HTML 保留 ruby/rt 与 colspan/start",
            '<ruby>' in html and '<rt>' in html and 'colspan="2"' in html
@@ -252,8 +284,8 @@ def main():
            '<math>' in html and '<mfrac>' in html and '<mi>x</mi>' in html, html[:900])
         ok("CSS 选择器作用域化",
            '#r-content section.chapter h1' in css and '#r-content p.big' in css
-           and '#r-content .chain-a' in css
-           and '#r-content > section.chapter .chain-b' in css, css[:400])
+           and '#r-content .shuge-epub-body .chain-a' in css
+           and '#r-content .shuge-epub-body > section.chapter .chain-b' in css, css[:400])
         st2, body2 = req("/api/book/%s/content/0" % bid)
         d2 = json.loads(body2.decode())
         ok("重复章节请求命中缓存且结果一致",
@@ -269,7 +301,7 @@ def main():
         ok("CSS 保持 link 在 style 之前的层叠顺序",
            css.find('#r-content aside.epub-note') < css.find('#r-content .inline-class'), css[:600])
         st, raw = req("/api/book/%s/asset?p=OEBPS/fonts/book.woff2" % bid)
-        ok("本地字体 asset 可读取", st == 200 and raw.startswith(b"wOF2"), (st, raw[:8]))
+        ok("字体混淆 EPUB 不被误判且本地字体 asset 已还原", st == 200 and raw == font_orig, (st, raw[:8]))
 
         # ---- 浏览器渲染 ----
         try:
@@ -301,15 +333,30 @@ def main():
             pg.wait_for_function("() => typeof S !== 'undefined' && Array.isArray(S.books)", timeout=20000)
             pg.evaluate("(id) => openReader(id)", bid)
             pg.wait_for_function("() => R.open && document.querySelector('#r-epub-css')", timeout=30000)
-            pg.wait_for_timeout(500)
+            pg.wait_for_timeout(300)
+            try:
+                pg.wait_for_function(
+                    "() => { const im = document.querySelector('#r-content img[alt=\"图\"]'); return im && im.complete; }",
+                    timeout=5000)
+            except Exception:
+                pass
             vals = pg.evaluate("""() => {
               const rc = document.getElementById('r-content');
+              const wrap = rc.querySelector(':scope > .shuge-epub-body');
               const p = rc.querySelector('p.big'); const h1 = rc.querySelector('h1');
+              const vt = document.getElementById('vt-probe');
               const rt = rc.querySelector('rt'); const td = rc.querySelector('td');
               const note = rc.querySelector('aside.epub-note');
               const img = rc.querySelector('img[alt="图"]');
               return {
                 hasStyle: !!document.getElementById('r-epub-css'),
+                wrapOk: !!wrap,
+                wrapClasses: wrap ? wrap.className : '',
+                wrapLang: wrap ? wrap.getAttribute('lang') : '',
+                bodyClassHit: wrap ? getComputedStyle(wrap).getPropertyValue('--body-class-hit').trim() : '',
+                rootChainHit: wrap ? getComputedStyle(wrap).getPropertyValue('--root-chain-hit').trim() : '',
+                bodyStyleHit: wrap ? getComputedStyle(wrap).getPropertyValue('--body-style-hit').trim() : '',
+                vtMode: vt ? getComputedStyle(vt).writingMode : '',
                 fs: getComputedStyle(rc).fontSize,
                 pfs: getComputedStyle(p).fontSize,
                 pff: getComputedStyle(p).fontFamily,
@@ -338,6 +385,11 @@ def main():
               };
             }""")
             ok("阅读器注入 #r-epub-css", vals["hasStyle"], vals)
+            ok("原书 html/body 根属性与 -epub-writing-mode 实际生效",
+               vals["wrapOk"] and "vrtl" in vals["wrapClasses"] and "book-body" in vals["wrapClasses"]
+               and vals["wrapLang"] == "zh-CN"
+               and vals["bodyClassHit"] == "1" and vals["rootChainHit"] == "1"
+               and vals["bodyStyleHit"] == "1" and vals["vtMode"] == "vertical-rl", vals)
             ok("原书正文规则生效（字号/字体/缩进/背景）",
                vals["pfs"] == "22px" and "Book Serif" in vals["pff"]
                and vals["pti"] == "44px" and vals["pbg"] == "rgb(245, 245, 220)", vals)

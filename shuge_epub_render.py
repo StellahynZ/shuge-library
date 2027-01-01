@@ -68,6 +68,11 @@ class TextLRU:
 URL_SCHEME_RE = re.compile(r"^[a-zA-Z][a-zA-Z0-9+.-]*:")
 DATA_BITMAP_RE = re.compile(r"^data:image/(png|jpe?g|gif|webp)\b", re.I)
 
+# 章节正文统一包在带原书 html/body 属性的容器里，既保留 body.class/style/lang/dir，
+# 也让作用域化后的 html/body 选择器有稳定落点。
+EPUB_BODY_CLASS = "shuge-epub-body"
+_SAFE_ID_RE = re.compile(r"^[\w\u4e00-\u9fff.\-:]{1,120}$")
+
 
 def is_blocked_resource(href):
     """判断图片/链接引用是否为外部、协议相对或脚本类 URL。
@@ -210,12 +215,50 @@ def rewrite_css_urls(css, resolver):
     return _CSS_URL_RE.sub(repl, str(css or ""))
 
 
+# EPUB 3.0 时代制作工具（電書協、AozoraEpub3 等）常用的 -epub-* 旧前缀属性，
+# 现代 Chromium 已不识别；在过滤声明前映射为标准 CSS Text / Writing Modes 属性。
+_EPUB_PROP_MAP = {
+    "-epub-writing-mode": "writing-mode",
+    "-epub-text-emphasis": "text-emphasis",
+    "-epub-text-emphasis-style": "text-emphasis-style",
+    "-epub-text-emphasis-color": "text-emphasis-color",
+    "-epub-text-orientation": "text-orientation",
+    "-epub-text-combine": "text-combine-upright",
+    "-epub-line-break": "line-break",
+    "-epub-word-break": "word-break",
+    "-epub-hyphens": "hyphens",
+    "-epub-text-align-last": "text-align-last",
+    "-epub-ruby-position": "ruby-position",
+    "-epub-text-justify": "text-justify",
+}
+
+
+def _map_epub_declaration(p):
+    """把旧式 -epub-* 声明映射为标准属性；未知声明原样返回。"""
+    m = re.match(r"^(-[A-Za-z0-9-]+)\s*:\s*(.*)$", p, re.S)
+    if not m:
+        return p
+    prop = m.group(1).lower()
+    target = _EPUB_PROP_MAP.get(prop)
+    if not target:
+        return p
+    val = m.group(2)
+    if prop == "-epub-text-combine":
+        low = val.strip().lower()
+        if low in ("horizontal", "all"):
+            val = " all" if val[:1].isspace() else "all"
+        elif low == "none":
+            val = " none" if val[:1].isspace() else "none"
+    return target + ":" + val
+
+
 def _sanitize_css_declarations(text):
     out = []
     for part in _split_top_level_css(str(text or ""), ";"):
         p = part.strip()
         if not p:
             continue
+        p = _map_epub_declaration(p)
         if _CSS_DANGER_RE.search(p):
             continue
         p = re.sub(r"(?i)(position\s*:\s*)(fixed|sticky)\b", r"\1static", p)
@@ -223,48 +266,80 @@ def _sanitize_css_declarations(text):
     return ";".join(out) + (";" if out else "")
 
 
+def _split_compound_selector(s):
+    """切出选择器首个 compound（尊重 [] 与 ()），返回 (compound, tail)。"""
+    depth = 0
+    quote = ""
+    i = 0
+    n = len(s)
+    while i < n:
+        ch = s[i]
+        if quote:
+            if ch == "\\" and i + 1 < n:
+                i += 2
+                continue
+            if ch == quote:
+                quote = ""
+        elif ch in "\"'":
+            quote = ch
+        elif ch in "([":
+            depth += 1
+        elif ch in ")]":
+            depth = max(0, depth - 1)
+        elif depth == 0 and (ch.isspace() or ch in ">+~"):
+            break
+        i += 1
+    return s[:i], s[i:]
+
+
+def _root_compound_qualifier(comp):
+    """compound 若以 html/body/:root 开头，返回限定部分字符串；否则 None。"""
+    low = comp.lower()
+    for tok in ("html", "body", ":root"):
+        if low.startswith(tok):
+            after = comp[len(tok):]
+            if not after or after[0] in ".#[:":
+                return after
+    return None
+
+
 def _scope_one_css_selector(sel, scope):
     s = re.sub(r"\s+", " ", str(sel or "").strip())
     if not s:
         return ""
-    # 原书常见 html body p / html > body > p / :root 链：折叠成单一阅读容器作用域，
-    # 保留最后一个组合符（body > p → #r-content > p），避免出现 "#r-content body p" 失效。
+    # 原书常见 html body p / html > body > p / :root / body.calibre 根链：
+    # 统一折叠到带原书根属性的 .shuge-epub-body 包装容器，保留最后一个组合符，
+    # 同时让 html.vrtl body.book 这类跨 html/body 的限定链合并命中同一包装元素。
     rest = s
     matched_root = False
-    last_sep = " "
+    quals = []
+    sep_after = " "
     while rest:
-        m = re.match(r"^(?:html|body|:root)(?=$|[\s>+~])", rest, re.I)
-        if not m:
+        comp, tail = _split_compound_selector(rest)
+        if not comp:
+            break
+        q = _root_compound_qualifier(comp)
+        if q is None:
             break
         matched_root = True
-        tail = rest[m.end():]
-        if not tail.strip():
-            rest = ""
-            break
-        if tail[0].isspace() or tail[0] in ">+~":
-            lead = tail.lstrip()
-            if lead and lead[0] in ">+~":
-                op = lead[0]
-                rest = lead[1:].lstrip()
-                last_sep = " " + op + " "
-            else:
-                rest = lead
-                last_sep = " "
-        else:
-            break
-    if matched_root:
+        if q:
+            quals.append(q)
+        rest = tail.lstrip()
         if not rest:
-            return scope
-        # html body.foo p → #r-content.foo p（保留 body 限定，行为与旧版一致）
-        mq = re.match(r"^body(?=[.#\[:])", rest, re.I)
-        if mq:
-            return scope + rest[4:]
-        return scope + last_sep + rest
-    # 兼容 html/body/:root 带限定或伪类开头的旧行为
-    s = re.sub(r"^(?:html\s+)?(?:html|body|:root)(?=$|[\s>+~.#\[:])", scope, s, flags=re.I)
-    if not s.startswith(scope):
-        s = scope + " " + s
-    return s
+            sep_after = ""
+            break
+        if rest[0] in ">+~":
+            op = rest[0]
+            rest = rest[1:].lstrip()
+            sep_after = " " + op + " "
+        else:
+            sep_after = " "
+    if matched_root:
+        head = scope + " ." + EPUB_BODY_CLASS + "".join(quals)
+        if not rest:
+            return head
+        return head + sep_after + rest
+    return scope + " " + s
 
 
 def scope_epub_css(css, scope="#r-content"):
@@ -355,6 +430,56 @@ def sanitize_inline_style(style, resolver):
     s = rewrite_css_urls(s, resolver)
     out = _sanitize_css_declarations(s).replace("</", "<\\/")
     return out[:4000]
+
+
+def _clean_ids(v):
+    v = str(v or "").strip()
+    return v if _SAFE_ID_RE.match(v) else ""
+
+
+def _clean_classes(v, limit=12):
+    s = re.sub(r"[^\w\-\u4e00-\u9fff]+", " ", str(v or "")).strip()
+    parts = s.split()[:limit]
+    return " ".join(parts)[:160]
+
+
+def _clean_lang(v):
+    return re.sub(r"[^\w\s\-]", "", str(v or "")).strip()[:40]
+
+
+def build_epub_body_open(html_tag, body_tag, resolver):
+    """根据原书 <html>/<body> 开标签生成章节包装容器开标签。
+
+    保留 body/html 的 class（Calibre 的 .calibre、電書協的 vrtl/hltr）、id、
+    lang/xml:lang、dir 与内联 style，使作用域化后的根选择器能真正命中。
+    """
+    ha = html_tag_attrs(html_tag) if html_tag else {}
+    ba = html_tag_attrs(body_tag) if body_tag else {}
+    classes = [EPUB_BODY_CLASS]
+    seen = {EPUB_BODY_CLASS.lower()}
+    for src in (ha, ba):
+        for c in _clean_classes(src.get("class") or "", limit=24).split():
+            if c.lower() not in seen:
+                seen.add(c.lower())
+                classes.append(c)
+    attrs = [' class="%s"' % htmlmod.escape(" ".join(classes[:32]), quote=True)]
+    sid = _clean_ids(ba.get("id")) or _clean_ids(ha.get("id"))
+    if sid:
+        attrs.append(' id="%s"' % htmlmod.escape(sid, quote=True))
+    lang = _clean_lang(ba.get("lang") or ba.get("xml:lang") or ha.get("lang") or ha.get("xml:lang"))
+    if lang:
+        attrs.append(' lang="%s"' % htmlmod.escape(lang, quote=True))
+    dr = str(ba.get("dir") or ha.get("dir") or "").strip().lower()
+    if dr in ("ltr", "rtl", "auto"):
+        attrs.append(' dir="%s"' % dr)
+    styles = []
+    for src in (ha, ba):
+        st = sanitize_inline_style(src.get("style"), resolver)
+        if st:
+            styles.append(st)
+    if styles:
+        attrs.append(' style="%s"' % htmlmod.escape(" ".join(styles)[:8000], quote=True))
+    return "<div%s>" % "".join(attrs)
 
 
 # --------------------------------------------------------------------------
@@ -449,7 +574,7 @@ class Sanitizer(HTMLParser):
         "handler", "listener", "cursor",
         "annotation", "annotation-xml",
     }
-    SAFE_ID_RE = re.compile(r"^[\w\u4e00-\u9fff.\-:]{1,120}$")
+    SAFE_ID_RE = _SAFE_ID_RE
     INTERNAL_LINK_EXT = (".xhtml", ".html", ".htm", ".xht")
 
     def __init__(self, resolver):
@@ -463,14 +588,11 @@ class Sanitizer(HTMLParser):
 
     # ---- HTML 属性 ----
     def _safe_id(self, d):
-        v = str(d.get("id") or "").strip()
-        return v if self.SAFE_ID_RE.match(v) else ""
+        return _clean_ids(d.get("id"))
 
     @staticmethod
     def _safe_class(v):
-        s = re.sub(r"[^\w\-\u4e00-\u9fff]+", " ", str(v or "")).strip()
-        parts = s.split()[:12]
-        return " ".join(parts)[:160]
+        return _clean_classes(v, limit=12)
 
     def _open_attrs(self, tag, d):
         """输出允许元素上的安全属性：id/class、清洗后的内联样式及少量无脚本语义属性。"""

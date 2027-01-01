@@ -141,14 +141,16 @@ def make_clean_epub(title="种子·归途"):
 
 
 def make_drm_epub():
-    """带 META-INF/encryption.xml + 混淆字体条目的加密 EPUB 样本。"""
+    """带 META-INF/encryption.xml + EncryptedKey/AES 内容加密的 DRM EPUB 样本。"""
     encryption_xml = (
         '<?xml version="1.0"?>'
-        '<encryption xmlns="urn:oasis:names:tc:opendocument:xmlns:container">'
-        '<EncryptedKey Algorithm="http://www.w3.org/2001/04/xmlenc#rsa-oaep-mgf1p">'
-        '<CipherData><CipherValue>AAAA</CipherValue></CipherData></EncryptedKey>'
-        '<EncryptionMethod Algorithm="http://www.idpf.org/2007/fonts" />'
-        '<CipherReference URI="OEBPS/fonts/obfuscated.otf" />'
+        '<encryption xmlns="urn:oasis:names:tc:opendocument:xmlns:container" '
+        'xmlns:enc="http://www.w3.org/2001/04/xmlenc#">'
+        '<enc:EncryptedKey Algorithm="http://www.w3.org/2001/04/xmlenc#rsa-oaep-mgf1p">'
+        '<enc:CipherData><enc:CipherValue>AAAA</enc:CipherValue></enc:CipherData></enc:EncryptedKey>'
+        '<enc:EncryptedData><enc:EncryptionMethod Algorithm="http://www.w3.org/2001/04/xmlenc#aes256-cbc"/>'
+        '<enc:CipherData><enc:CipherReference URI="OEBPS/ch1.xhtml"/></enc:CipherData>'
+        '</enc:EncryptedData>'
         "</encryption>").encode()
     return _epub_zip([
         ("mimetype", b"application/epub+zip"),
@@ -156,7 +158,6 @@ def make_drm_epub():
         ("META-INF/encryption.xml", encryption_xml),
         ("OEBPS/content.opf", OPF_TMPL.replace(b"{title}", "DRM·加密样本".encode())),
         ("OEBPS/ch1.xhtml", CH1),
-        ("OEBPS/fonts/obfuscated.otf", bytes(range(64))),
     ])
 
 
@@ -670,7 +671,7 @@ def run_drm(TMP):
     cli = loopback_client(PORT_MAIN)
 
     samples = [
-        ("drm.epub", make_drm_epub(), "EPUB encryption.xml + 混淆字体", "epub"),
+        ("drm.epub", make_drm_epub(), "EPUB encryption.xml + AES 内容加密", "epub"),
         ("drm.pdf", make_pdf(encrypted=True), "PDF /Encrypt 字典", "pdf"),
     ]
     detected = 0

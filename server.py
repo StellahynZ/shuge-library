@@ -63,6 +63,7 @@ from shuge_epub_render import (
     _CSS_COMMENT_RE, _CSS_IMPORT_RE,
     Sanitizer as _Sanitizer,
     TextLRU as _TextLRU,
+    build_epub_body_open as _build_epub_body_open,
     decode_css_bytes as _decode_css_bytes,
     html_tag_attrs as _html_tag_attrs,
     is_blocked_resource as _is_blocked_resource,
@@ -1641,19 +1642,34 @@ class EpubBook:
             "title": self.title, "author": self.author, "series": self.series,
             "publisher": self.publisher, "language": self.language,
             "description": self.description,
+            "identifier": self.identifier,
+            "obfuscated": dict(self.obfuscated),
             "manifest": {k: dict(v) for k, v in self.manifest.items()},
             "spine_paths": list(self.spine_paths),
+            "aux_paths": list(self.aux_paths),
+            "page_progression": self.page_progression,
+            "rendition_layout": self.rendition_layout,
+            "rendition_orientation": self.rendition_orientation,
+            "rendition_spread": self.rendition_spread,
+            "writing_mode": self.writing_mode,
             "nav_path": self.nav_path, "ncx_path": self.ncx_path,
             "cover_href": self.cover_href,
         }
 
     def _restore_meta(self, meta):
         for k, v in meta.items():
-            if k == "manifest":
-                v = {kk: dict(vv) for kk, vv in v.items()}
-            elif k == "spine_paths":
+            if k in ("manifest", "obfuscated"):
+                v = {kk: (dict(vv) if isinstance(vv, dict) else vv) for kk, vv in v.items()}
+            elif k in ("spine_paths", "aux_paths"):
                 v = list(v)
             setattr(self, k, v)
+        # 兼容旧版缓存快照（升级前写入的进程内缓存不会带新字段）
+        for k, v in (("identifier", ""), ("obfuscated", {}), ("aux_paths", []),
+                     ("page_progression", "ltr"), ("rendition_layout", "reflowable"),
+                     ("rendition_orientation", "auto"), ("rendition_spread", "auto"),
+                     ("writing_mode", "")):
+            if not hasattr(self, k):
+                setattr(self, k, v)
 
     def __init__(self, path):
         self.path = path
@@ -1671,8 +1687,16 @@ class EpubBook:
         self.publisher = ""
         self.language = ""
         self.description = ""
+        self.identifier = ""
+        self.obfuscated = {}
         self.manifest = {}
         self.spine_paths = []
+        self.aux_paths = []
+        self.page_progression = "ltr"
+        self.rendition_layout = "reflowable"
+        self.rendition_orientation = "auto"
+        self.rendition_spread = "auto"
+        self.writing_mode = ""
         self.nav_path = ""
         self.ncx_path = ""
         self.cover_href = ""
@@ -1743,18 +1767,66 @@ class EpubBook:
             for i, sp in enumerate(self.spine_paths):
                 if sp == target:
                     return {"kind": "anchor", "index": i, "anchor": frag}
+            for ap in self.aux_paths:
+                if ap == target:
+                    return {"kind": "aux", "path": target, "anchor": frag}
         return {"kind": "missing"}
+
+    _FONT_OBF_ALGOS = {
+        "http://www.idpf.org/2008/embedding": "idpf",
+        "http://ns.adobe.com/pdf/enc#rc": "adobe",
+    }
+
+    def _parse_encryption(self, data):
+        """解析 META-INF/encryption.xml：
+        仅放行规范定义的字体混淆（IDPF/Adobe，XOR 前若干字节，不是 DRM）；
+        其它内容加密算法、EncryptedKey 或不受支持的 XML 结构一律按 DRM 拒绝。"""
+        if not data or not data.strip():
+            self.obfuscated = {}
+            return
+        try:
+            root = SAFE.xml_fromstring(data)
+        except Exception:
+            raise DRMError("epub encryption.xml 无法解析，按受保护文件拒绝")
+        obf = {}
+        enc_data = []
+        seen = set()
+        for e in root.iter():
+            ln = _lname(e.tag).lower()
+            if ln == "encryptedkey":
+                raise DRMError("epub 含加密密钥，受 DRM 保护")
+            if ln == "encrypteddata":
+                enc_data.append(e)
+                for d in e.iter():
+                    seen.add(id(d))
+        for e in root.iter():
+            ln = _lname(e.tag).lower()
+            if ln in ("encryptionmethod", "cipherdata", "cipherreference") and id(e) not in seen:
+                raise DRMError("epub encryption.xml 结构不受支持，按受保护文件拒绝")
+        for ed in enc_data:
+            algo, uri = "", ""
+            for d in ed.iter():
+                ln = _lname(d.tag).lower()
+                if ln == "encryptionmethod":
+                    algo = (d.get("Algorithm") or "").strip()
+                elif ln == "cipherreference":
+                    uri = (d.get("URI") or "").strip()
+            kind = self._FONT_OBF_ALGOS.get(algo.lower())
+            if not kind:
+                raise DRMError("epub 内容受加密保护，本程序不破解 DRM")
+            if uri:
+                path = _norm_zip_path(urllib.parse.unquote(uri).lstrip("/"))
+                if path:
+                    obf[path.lower()] = kind
+        self.obfuscated = obf
 
     def _load(self):
         import shuge_safety as SAFE
-        # DRM / 加密资源识别：encryption.xml 存在即表示有标准混淆字体或整包资源加密；
-        # 本程序不破解、不解密，直接按受版权保护文件拒绝。
+        # DRM / 字体混淆识别：标准 IDPF/Adobe 字体混淆是规范要求的可读特性，放行并去混淆；
+        # 其它内容加密（encryption.xml 中未知算法、EncryptedKey 等）按 broken 明确拒绝。
         for n in self.z.namelist():
             if n.replace("\\", "/").lower() == "meta-inf/encryption.xml":
-                enc = self.read(n) or b""
-                if any(m in enc for m in (b"EncryptionMethod", b"EncryptedKey", b"CipherReference",
-                                          b"EncryptedData", b"CipherData", b"Encrypted")):
-                    raise DRMError("epub 带 encryption.xml，资源受加密保护")
+                self._parse_encryption(self.read(n) or b"")
                 break
         opf = ""
         c = self.read("META-INF/container.xml")
@@ -1804,6 +1876,8 @@ class EpubBook:
             elif ln == "guide":
                 guide = c
         cover_id = ""
+        unique_id_attr = (root.get("unique-identifier") or "").strip()
+        identifiers = []
         if meta is not None:
             titles, creators = [], []
             for e in meta:
@@ -1816,6 +1890,10 @@ class EpubBook:
                     t = "".join(e.itertext()).strip()
                     if t:
                         creators.append(t)
+                elif ln == "identifier":
+                    t = "".join(e.itertext()).strip()
+                    if t:
+                        identifiers.append((str(e.get("id") or ""), t))
                 elif ln == "publisher":
                     t = "".join(e.itertext()).strip()
                     if t:
@@ -1829,16 +1907,28 @@ class EpubBook:
                     if t:
                         self.description = t[:2000]
                 elif ln == "meta":
-                    nm = (e.get("name") or e.get("property") or "").lower()
-                    cont = e.get("content") or "".join(e.itertext()).strip()
+                    nm = (e.get("name") or e.get("property") or "").strip().lower()
+                    cont = (e.get("content") or "".join(e.itertext()).strip()).strip()
                     if "series" in nm and cont and not self.series:
-                        self.series = cont.strip()[:120]
+                        self.series = cont[:120]
                     if nm == "cover" and e.get("content"):
                         cover_id = e.get("content")
+                    elif nm == "rendition:layout" and cont:
+                        self.rendition_layout = cont.lower()[:30]
+                    elif nm == "rendition:orientation" and cont:
+                        self.rendition_orientation = cont.lower()[:30]
+                    elif nm == "rendition:spread" and cont:
+                        self.rendition_spread = cont.lower()[:30]
+                    elif nm == "primary-writing-mode" and cont:
+                        self.writing_mode = cont.lower()[:30]
                 elif ln == "collection":
                     pass
             self.title = " / ".join(dict.fromkeys(titles))[:200]
             self.author = " / ".join(dict.fromkeys(creators))[:160]
+            if identifiers:
+                chosen = next((t for i, t in identifiers if unique_id_attr and i == unique_id_attr),
+                              identifiers[0][1])
+                self.identifier = chosen[:500]
         if manifest is not None:
             for it in manifest:
                 if _lname(it.tag) != "item":
@@ -1859,15 +1949,19 @@ class EpubBook:
                 if self.manifest[iid]["mt"] == "application/x-dtbncx+xml" and not self.ncx_path:
                     self.ncx_path = self.manifest[iid]["path"]
         if spine is not None:
+            ppd = (spine.get("page-progression-direction") or "").strip().lower()
+            self.page_progression = "rtl" if ppd == "rtl" else "ltr"
             for it in spine:
                 if _lname(it.tag) != "itemref":
                     continue
-                if (it.get("linear") or "yes") == "no":
-                    continue
                 iid = it.get("idref") or ""
                 m = self.manifest.get(iid)
-                if m and m["path"]:
-                    self.spine_paths.append(m["path"])
+                if not (m and m["path"]):
+                    continue
+                if (it.get("linear") or "yes").strip().lower() == "no":
+                    self.aux_paths.append(m["path"])
+                    continue
+                self.spine_paths.append(m["path"])
         guide_cover = ""
         if guide is not None:
             for it in guide:
@@ -1890,9 +1984,17 @@ class EpubBook:
         if not cover and guide_cover:
             cover = guide_cover
         self.cover_href = cover
-        # 去掉 spine 里的 nav 文档
+        # 去掉 spine 里的 nav 文档；非线性的辅助文档保留在 aux_paths 供超链接/脚注访问，不进入顺读顺序
         navset = {self.nav_path} if self.nav_path else set()
         self.spine_paths = [p for p in self.spine_paths if p not in navset]
+        spine_set = set(self.spine_paths)
+        seen_aux = set()
+        aux = []
+        for p in self.aux_paths:
+            if p and p not in navset and p not in spine_set and p not in seen_aux:
+                seen_aux.add(p)
+                aux.append(p)
+        self.aux_paths = aux
         if not self.cover_href:
             self.cover_href = self._guess_cover()
 
@@ -2083,22 +2185,15 @@ class EpubBook:
         spine = self.spine_paths
         if idx < 0 or idx >= len(spine):
             raise IndexError("章节越界")
-        cache_key = ("html", self._sig, idx, str(bid)) if self._sig else None
+        return self.chapter_html_path(spine[idx], bid)
+
+    def chapter_html_path(self, p, bid):
+        """读取并净化指定 spine/aux 文档；原书 html/body 根属性保留在包装容器上。"""
+        cache_key = ("html", self._sig, str(bid), p.lower()) if self._sig else None
         if cache_key:
             hit = EpubBook._RENDER_CACHE.get(cache_key)
             if hit is not None:
                 return hit
-        p = spine[idx]
-        data = self.read(p)
-        if data is None:
-            return "<p>（本章内容为空）</p>"
-        txt = _decode_html_bytes(data)
-        m = re.search(r"<body[^>]*>(.*)</body>", txt, re.S | re.I)
-        body = m.group(1) if m else txt
-        body = re.sub(r"<!--.*?-->", "", body, flags=re.S)
-        body = re.sub(r"<script\b[^>]*>.*?</script>", "", body, flags=re.S | re.I)
-        body = re.sub(r"<style\b[^>]*>.*?</style>", "", body, flags=re.S | re.I)
-        body = re.sub(r"<noscript\b[^>]*>.*?</noscript>", "", body, flags=re.S | re.I)
         ch_dir = posixpath.dirname(p)
 
         def resolver(src):
@@ -2113,15 +2208,29 @@ class EpubBook:
             fp = _resolve(ch_dir, s)
             return "/api/book/%s/asset?p=%s" % (bid, urllib.parse.quote(fp))
 
-        san = _Sanitizer(resolver)
-        try:
-            san.feed(body)
-            san.close()
-        except Exception:
-            pass
-        out = "".join(san.out)
-        if not out.strip():
-            out = "<p>（本章内容为空）</p>"
+        data = self.read(p)
+        if data is None:
+            out = _build_epub_body_open("", "", resolver) + "<p>（本章内容为空）</p></div>"
+        else:
+            txt = _decode_html_bytes(data)
+            hm = re.search(r"<html\b[^>]*>", txt, re.I)
+            bm = re.search(r"<body\b[^>]*>", txt, re.I)
+            body_m = re.search(r"<body[^>]*>(.*)</body>", txt, re.S | re.I)
+            body = body_m.group(1) if body_m else txt
+            body = re.sub(r"<!--.*?-->", "", body, flags=re.S)
+            body = re.sub(r"<script\b[^>]*>.*?</script>", "", body, flags=re.S | re.I)
+            body = re.sub(r"<style\b[^>]*>.*?</style>", "", body, flags=re.S | re.I)
+            body = re.sub(r"<noscript\b[^>]*>.*?</noscript>", "", body, flags=re.S | re.I)
+            san = _Sanitizer(resolver)
+            try:
+                san.feed(body)
+                san.close()
+            except Exception:
+                pass
+            inner = "".join(san.out)
+            if not inner.strip():
+                inner = "<p>（本章内容为空）</p>"
+            out = _build_epub_body_open(hm.group(0) if hm else "", bm.group(0) if bm else "", resolver) + inner + "</div>"
         if cache_key:
             EpubBook._RENDER_CACHE.put(cache_key, out)
         return out
@@ -2175,7 +2284,9 @@ class EpubBook:
         spine = self.spine_paths
         if idx < 0 or idx >= len(spine):
             return ""
-        p = spine[idx]
+        return self.chapter_css_path(spine[idx], bid)
+
+    def chapter_css_path(self, p, bid):
         data = self.read(p)
         if not data:
             return ""
@@ -2233,10 +2344,55 @@ class EpubBook:
             EpubBook._RENDER_CACHE.put(css_key, scoped)
         return scoped
 
+    def _adobe_uuid_key(self):
+        """Adobe 字体混淆密钥：dc:identifier 中的 UUID 16 字节。"""
+        ident = re.sub(r"^urn:uuid:", "", (self.identifier or "").strip(), flags=re.I)
+        m = re.search(
+            r"[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}",
+            ident)
+        if m:
+            hx = m.group(0).replace("-", "")
+        else:
+            hx = re.sub(r"[^0-9a-fA-F]", "", ident)[:32]
+        if len(hx) != 32:
+            return b""
+        try:
+            return bytes.fromhex(hx)
+        except ValueError:
+            return b""
+
+    def _obf_key(self, kind):
+        if kind == "idpf":
+            if not self.identifier:
+                return b""
+            ident = re.sub(r"[\u0020\u0009\u000d\u000a]", "", self.identifier)
+            return hashlib.sha1(ident.encode("utf-8")).digest()
+        if kind == "adobe":
+            return self._adobe_uuid_key()
+        return b""
+
+    def _deobfuscate(self, p, data):
+        """按 OCF 规范还原 IDPF/Adobe 字体混淆前 1040/1024 字节；非字体混淆资源原样返回。"""
+        if not data or not self.obfuscated:
+            return data
+        kind = self.obfuscated.get(_norm_zip_path(p).lower())
+        if not kind:
+            return data
+        key = self._obf_key(kind)
+        if not key:
+            return data
+        limit = 1040 if kind == "idpf" else 1024
+        buf = bytearray(data)
+        klen = len(key)
+        for i in range(min(limit, len(buf))):
+            buf[i] ^= key[i % klen]
+        return bytes(buf)
+
     def asset(self, p):
         data = self.read(p)
         if data is None:
             return None, ""
+        data = self._deobfuscate(p, data)
         ext = os.path.splitext(p)[1].lower().lstrip(".")
         mt = {
             "jpg": "image/jpeg", "jpeg": "image/jpeg", "png": "image/png", "gif": "image/gif",
@@ -6032,6 +6188,9 @@ class Handler(BaseHTTPRequestHandler):
                 m = re.match(r"^/api/book/([0-9a-f]{6,16})/content/(\d+)$", path)
                 if m:
                     return self.api_book_content(m.group(1), int(m.group(2)), qs)
+                m = re.match(r"^/api/book/([0-9a-f]{6,16})/aux$", path)
+                if m:
+                    return self.api_book_aux(m.group(1), qs)
                 m = re.match(r"^/api/book/([0-9a-f]{6,16})/asset$", path)
                 if m:
                     return self.api_book_asset(m.group(1), qs.get("p", [""])[0])
@@ -7046,12 +7205,20 @@ class Handler(BaseHTTPRequestHandler):
                 eb = EpubBook(full)
                 try:
                     chs = eb.chapters()
+                    ppd = getattr(eb, "page_progression", "ltr")
+                    layout = getattr(eb, "rendition_layout", "reflowable")
+                    orientation = getattr(eb, "rendition_orientation", "auto")
+                    spread = getattr(eb, "rendition_spread", "auto")
+                    writing_mode = getattr(eb, "writing_mode", "")
                 finally:
                     eb.close()
                 for c in chs:
                     if isinstance(c, dict) and c.get("t"):
                         c["t"], _m = self._purify_text_safe(self.uid, bid, enc, c["t"], target="toc", qs=qs)
-                return self.send_json({"kind": "epub", "total": len(chs), "chapters": chs})
+                return self.send_json({"kind": "epub", "total": len(chs), "chapters": chs,
+                                       "page_progression": ppd, "layout": layout,
+                                       "orientation": orientation, "spread": spread,
+                                       "writing_mode": writing_mode})
             except Exception as e:
                 log("SH-BOOK-003 toc epub failed: %s" % type(e).__name__)
                 return self.send_json({"kind": "error", "error": "这本书的文件不完整或已损坏", "code": "SH-BOOK-003", "total": 0, "chapters": []}, 400)
@@ -7329,6 +7496,46 @@ class Handler(BaseHTTPRequestHandler):
             return self.send_json({"layout": None})
         finally:
             conn.close()
+
+    def api_book_aux(self, bid, qs):
+        """非线性 spine（linear=no）辅助页：仅允许读取本书 aux_paths 内文档，供脚注/尾注/附页浮层访问。"""
+        conn = db()
+        try:
+            b = get_book(conn, bid, self.uid)
+            enc = self._requested_encoding(conn, bid, qs)
+        finally:
+            conn.close()
+        if not b:
+            return self.send_404("书籍不存在")
+        if _book_drm(b):
+            return self.send_json({"code": "SH-BOOK-004", "error": "这本书带有版权保护（加密），不能转换或缓存"}, 400)
+        if enc is None:
+            return self.send_json({"code": "SH-VALIDATION-003", "error": "不支持的文本编码（auto/utf-8/gb18030/big5/utf-16）"}, 400)
+        p = (qs.get("p", [""])[0] if qs else "") or ""
+        if not p:
+            return self.send_json({"error": "缺少辅助页路径"}, 400)
+        if not FORMATS.is_epub_container(b["ext"]):
+            return self.send_json({"error": "不是 EPUB"}, 400)
+        full = os.path.join(LIB_DIR, b["relpath"])
+        try:
+            target = _norm_zip_path(urllib.parse.unquote(p))
+            eb = EpubBook(full)
+            try:
+                allowed = {_norm_zip_path(x).lower() for x in eb.aux_paths}
+                if target.lower() not in allowed:
+                    return self.send_json({"error": "辅助页不存在"}, 404)
+                html_out = eb.chapter_html_path(target, bid)
+                css_out = eb.chapter_css_path(target, bid)
+            finally:
+                eb.close()
+            html_out, fmeta = self._purify_html_safe(self.uid, bid, enc, html_out, target="body", qs=qs)
+            resp = {"path": target, "html": html_out, "filter": fmeta}
+            if css_out:
+                resp["css"] = css_out
+            return self.send_json(resp)
+        except Exception as e:
+            log("SH-BOOK-003 aux epub failed: %s" % type(e).__name__)
+            return self.send_json({"error": "辅助页读取失败", "code": "SH-BOOK-003"}, 400)
 
     # ---------- EPUB 阅读内链解析（供前端 B 消费，严格按契约） ----------
     def api_book_resolve_link(self, bid, qs):

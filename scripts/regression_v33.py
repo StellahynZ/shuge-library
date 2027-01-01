@@ -77,23 +77,29 @@ def _epub_bytes():
         z.writestr("META-INF/container.xml",
                    '<?xml version="1.0"?><container version="1.0" xmlns="urn:oasis:names:tc:opendocument:xmlns:container">'
                    '<rootfiles><rootfile full-path="OEBPS/content.opf" media-type="application/oebps-package+xml"/></rootfiles></container>')
-        opf = ('<?xml version="1.0"?><package xmlns="http://www.idpf.org/2007/opf">'
+        opf = ('<?xml version="1.0"?><package xmlns="http://www.idpf.org/2007/opf" version="3.0">'
                '<metadata><title>内链测试</title><creator>t</creator></metadata>'
                '<manifest><item id="c1" href="ch1.xhtml" media-type="application/xhtml+xml"/>'
-               '<item id="c2" href="ch2.xhtml" media-type="application/xhtml+xml"/></manifest>'
-               '<spine><itemref idref="c1"/><itemref idref="c2"/></spine></package>')
+               '<item id="c2" href="ch2.xhtml" media-type="application/xhtml+xml"/>'
+               '<item id="c3" href="notes.xhtml" media-type="application/xhtml+xml"/></manifest>'
+               '<spine><itemref idref="c1"/><itemref idref="c2"/><itemref idref="c3" linear="no"/></spine></package>')
         z.writestr("OEBPS/content.opf", opf)
         ch1 = ('<?xml version="1.0"?><html xmlns="http://www.w3.org/1999/xhtml"><body>'
                '<p id="note1">本章注记一。</p>'
                '<p>跳转 <a href="#note1">本章锚点</a>，'
                '跨章 <a href="ch2.xhtml#note2">下一章</a>，'
+               '辅助注释 <a href="notes.xhtml#note-aux">注释页</a>，'
                '外链 <a href="https://evil.example/x">evil</a>，'
                '脚本 <a href="javascript:alert(1)">js</a>，'
                'data <a href="data:text/html,<script>alert(1)</script>">d</a>。</p></body></html>')
         ch2 = ('<?xml version="1.0"?><html xmlns="http://www.w3.org/1999/xhtml"><body>'
                '<p id="note2">第二章注记二。</p><p><a href="ch1.xhtml">回第一章</a></p></body></html>')
+        ch3 = ('<?xml version="1.0"?><html xmlns="http://www.w3.org/1999/xhtml"><body>'
+               '<p id="note-aux" epub:type="footnote" xmlns:epub="http://www.idpf.org/2007/ops">辅助注释正文。</p>'
+               '</body></html>')
         z.writestr("OEBPS/ch1.xhtml", ch1)
         z.writestr("OEBPS/ch2.xhtml", ch2)
+        z.writestr("OEBPS/notes.xhtml", ch3)
     return buf.getvalue()
 
 with open(os.path.join(LIB, "种子·内链.epub"), "wb") as f:
@@ -517,6 +523,21 @@ def run_epub_links(epub_bid):
        and d.get("anchor") == "note2", d)
 
     st, body, _ = req("GET", "/api/book/%s/resolve-link?from=0&href=%s" %
+                      (epub_bid, urllib.parse.quote("notes.xhtml#note-aux")))
+    d = jget(st, body)
+    ok("D resolve 非线性辅助注释返回 aux",
+       d.get("kind") == "aux" and d.get("path") == "OEBPS/notes.xhtml"
+       and d.get("anchor") == "note-aux", d)
+
+    st, body, _ = req("GET", "/api/book/%s/aux?p=OEBPS/notes.xhtml" % epub_bid)
+    d = jget(st, body)
+    ok("D 辅助注释页可通过 aux 接口读取并带根容器",
+       st == 200 and 'id="note-aux"' in d.get("html", "")
+       and "辅助注释正文" in d.get("html", "") and "shuge-epub-body" in d.get("html", ""), d)
+    st, body, _ = req("GET", "/api/book/%s/aux?p=OEBPS/ch1.xhtml" % epub_bid)
+    ok("D aux 接口拒绝非辅助 spine 文档", st == 404, (st, body[:120]))
+
+    st, body, _ = req("GET", "/api/book/%s/resolve-link?from=0&href=%s" %
                       (epub_bid, urllib.parse.quote("https://evil.example/x")))
     d = jget(st, body)
     ok("D resolve 外链 external blocked", d.get("kind") == "external" and d.get("blocked") is True, d)
@@ -552,7 +573,58 @@ def run_drm():
     except Exception as e:
         ok("F 普通 EPUB 不被误判 DRM", False, repr(e))
 
-    # DRM EPUB：encryption.xml + EncryptionMethod → DRMError
+    # 字体混淆（IDPF/Adobe 标准算法）：应正常打开，并在 asset() 中还原字体字节
+    import hashlib
+    ident = "urn:uuid:11111111-2222-3333-4444-555555555555"
+    orig_font = b"FONT" + bytes(range(256)) * 12
+
+    def _mangle(data, key, n):
+        b = bytearray(data)
+        for i in range(min(n, len(b))):
+            b[i] ^= key[i % len(key)]
+        return bytes(b)
+
+    def _font_epub(name, algo, enc_data, key):
+        buf = io.BytesIO()
+        with _zf.ZipFile(buf, "w") as z:
+            z.writestr("mimetype", "application/epub+zip")
+            z.writestr("META-INF/container.xml",
+                       '<?xml version="1.0"?><container version="1.0" xmlns="urn:oasis:names:tc:opendocument:xmlns:container">'
+                       '<rootfiles><rootfile full-path="OEBPS/content.opf"/></rootfiles></container>')
+            z.writestr("META-INF/encryption.xml",
+                       '<?xml version="1.0"?><encryption xmlns="urn:oasis:names:tc:opendocument:xmlns:container" '
+                       'xmlns:enc="http://www.w3.org/2001/04/xmlenc#"><enc:EncryptedData>'
+                       '<enc:EncryptionMethod Algorithm="%s"/>'
+                       '<enc:CipherData><enc:CipherReference URI="OEBPS/fonts/book.ttf"/></enc:CipherData>'
+                       '</enc:EncryptedData></encryption>' % algo)
+            z.writestr("OEBPS/content.opf",
+                       '<?xml version="1.0"?><package xmlns="http://www.idpf.org/2007/opf" unique-identifier="bid">'
+                       '<metadata xmlns:dc="http://purl.org/dc/elements/1.1/">'
+                       '<dc:identifier id="bid">%s</dc:identifier><dc:title>字体混淆</dc:title></metadata>'
+                       '<manifest><item id="f" href="fonts/book.ttf" media-type="font/ttf"/></manifest><spine/></package>' % ident)
+            z.writestr("OEBPS/fonts/book.ttf", _mangle(orig_font, key, enc_data))
+        path = os.path.join(TMP, name)
+        open(path, "wb").write(buf.getvalue())
+        return path
+
+    idpf_key = hashlib.sha1(ident.encode("utf-8")).digest()
+    adobe_key = bytes.fromhex("11111111222233334444555555555555")
+    for fname, algo, nbytes, key, kind in (
+            ("font_idpf.epub", "http://www.idpf.org/2008/embedding", 1040, idpf_key, "idpf"),
+            ("font_adobe.epub", "http://ns.adobe.com/pdf/enc#RC", 1024, adobe_key, "adobe")):
+        fpath = _font_epub(fname, algo, nbytes, key)
+        try:
+            eb = S.EpubBook(fpath)
+            data, mt = eb.asset("OEBPS/fonts/book.ttf")
+            ok("F 字体混淆 %s 不误判 DRM 且还原字体" % kind,
+               data == orig_font and mt == "font/ttf" and eb.identifier == ident
+               and eb.obfuscated.get("oebps/fonts/book.ttf") == kind,
+               (data[:8] if data else None, eb.obfuscated))
+            eb.close()
+        except Exception as e:
+            ok("F 字体混淆 %s 不误判 DRM 且还原字体" % kind, False, repr(e))
+
+    # 真正的内容加密（AES）仍必须抛 DRMError
     drm = io.BytesIO()
     with _zf.ZipFile(drm, "w") as z:
         z.writestr("mimetype", "application/epub+zip")
@@ -560,8 +632,11 @@ def run_drm():
                    '<?xml version="1.0"?><container version="1.0" xmlns="urn:oasis:names:tc:opendocument:xmlns:container">'
                    '<rootfiles><rootfile full-path="OEBPS/content.opf"/></rootfiles></container>')
         z.writestr("META-INF/encryption.xml",
-                   '<?xml version="1.0"?><encryption xmlns="urn:oasis:names:tc:opendocument:xmlns:container">'
-                   '<EncryptionMethod Algorithm="http://www.idpf.org/2007/fonts" /></encryption>')
+                   '<?xml version="1.0"?><encryption xmlns="urn:oasis:names:tc:opendocument:xmlns:container" '
+                   'xmlns:enc="http://www.w3.org/2001/04/xmlenc#"><enc:EncryptedData>'
+                   '<enc:EncryptionMethod Algorithm="http://www.w3.org/2001/04/xmlenc#aes256-cbc"/>'
+                   '<enc:CipherData><enc:CipherReference URI="OEBPS/ch1.xhtml"/></enc:CipherData>'
+                   '</enc:EncryptedData></encryption>')
         z.writestr("OEBPS/content.opf",
                    '<?xml version="1.0"?><package xmlns="http://www.idpf.org/2007/opf"></package>')
     drm_path = os.path.join(TMP, "drm.epub")
@@ -569,11 +644,11 @@ def run_drm():
         f.write(drm.getvalue())
     try:
         S.EpubBook(drm_path)
-        ok("F 加密 EPUB 抛 DRMError", False, "未抛异常")
+        ok("F 内容加密 EPUB 抛 DRMError", False, "未抛异常")
     except S.DRMError:
-        ok("F 加密 EPUB 抛 DRMError", True)
+        ok("F 内容加密 EPUB 抛 DRMError", True)
     except Exception as e:
-        ok("F 加密 EPUB 抛 DRMError", False, repr(e))
+        ok("F 内容加密 EPUB 抛 DRMError", False, repr(e))
 
     # PDF 加密识别
     plain_pdf = b"%PDF-1.4\n1 0 obj << /Type /Catalog >> endobj\ntrailer << /Root 1 0 R >>\nstartxref\n9\n%%EOF\n"
