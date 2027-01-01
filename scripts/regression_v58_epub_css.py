@@ -72,6 +72,7 @@ def main():
         'p{text-indent:2em;margin:0.2em 0}'
         'p.big{font-size:1.1em;font-family:"Book Serif",serif;color:#333}'
         'section.chapter h1{letter-spacing:0.1em}'
+        'section.chapter > h1:first-child{color:rgb(12, 34, 56)}'
         'ruby rt{font-size:0.6em}'
         'table td{border:1px solid #999;padding:4px}'
         '.hero{background:url("../images/pic.png") no-repeat}'
@@ -142,6 +143,8 @@ def main():
         z.writestr("OEBPS/text/ch2.xhtml", ch2_html)
         z.writestr("OEBPS/images/pic.png", png)
         z.writestr("OEBPS/fonts/book.woff2", b"wOF2" + b"\x00" * 20)
+    with open(os.path.join(lib, "切换测试.txt"), "w", encoding="utf-8") as f:
+        f.write("第一章 切换\n这是用于确认 EPUB 样式在切换 TXT 后已移除的正文段落。\n")
 
     proc = subprocess.Popen(
         [sys.executable, "server.py", "--port", str(PORT), "--library", lib,
@@ -169,6 +172,7 @@ def main():
                 return -1, str(e).encode()
 
         bid = None
+        txt_id = None
         for _ in range(80):
             st, body = req("/api/books?limit=100")
             try:
@@ -176,13 +180,14 @@ def main():
             except Exception:
                 items = []
             for it in items:
-                if it.get("ext") == "epub" and not it.get("broken"):
+                if it.get("ext") == "epub" and not it.get("broken") and not bid:
                     bid = it["id"]
-                    break
-            if bid:
+                if it.get("ext") == "txt" and not it.get("broken") and not txt_id:
+                    txt_id = it["id"]
+            if bid and txt_id:
                 break
             time.sleep(0.25)
-        ok("EPUB 入库", bool(bid))
+        ok("EPUB/TXT 入库", bool(bid) and bool(txt_id), (bid, txt_id))
         if not bid:
             return
 
@@ -257,6 +262,7 @@ def main():
                 pti: getComputedStyle(p).textIndent,
                 pbg: getComputedStyle(p).backgroundColor,
                 hls: getComputedStyle(h1).letterSpacing,
+                h1c: getComputedStyle(h1).color,
                 rtfs: getComputedStyle(rt).fontSize,
                 tdb: getComputedStyle(td).borderTopWidth,
                 nbl: getComputedStyle(note).borderLeftWidth,
@@ -270,8 +276,8 @@ def main():
                vals["pfs"] == "22px" and "Book Serif" in vals["pff"]
                and vals["pti"] == "44px" and vals["pbg"] == "rgb(245, 245, 220)", vals)
             ok("原书标题/注音/表格/旁注规则生效",
-               vals["hls"] == "2.2px" and vals["rtfs"] == "13.2px"
-               and vals["tdb"] == "1px" and vals["nbl"] == "3px", vals)
+               vals["hls"] == "2.2px" and vals["h1c"] == "rgb(12, 34, 56)"
+               and vals["rtfs"] == "13.2px" and vals["tdb"] == "1px" and vals["nbl"] == "3px", vals)
             ok("脚注属性与本地图片正常", vals["dtp"] == "footnote" and vals["imgOk"] and vals["extImgs"] == 0, vals)
             ok("未产生外联请求", not outbound, outbound[:5])
             ok("无 JS 报错", not perr, perr[:3])
@@ -293,6 +299,11 @@ def main():
             })""")
             ok("翻章后注入样式仍存在且生效", chk["has"] and "第二章" in chk["txt"]
                and chk["pfs"] == "30.8px", chk)
+            # 切到 TXT 书后应移除 EPUB 注入样式，避免污染其它格式
+            pg.evaluate("(id) => openReader(id)", txt_id)
+            pg.wait_for_function("() => R.open && R.kind === 'txt' && document.querySelector('#r-content').innerText.trim().length > 5", timeout=15000)
+            pg.wait_for_timeout(250)
+            ok("切换 TXT 后移除 EPUB 样式", pg.evaluate("() => !document.getElementById('r-epub-css')"))
             browser.close()
     finally:
         try:

@@ -5580,14 +5580,14 @@ const EPUB_BASE_CSS = [
   'line-height:var(--rlh)!important;font-family:var(--rff)!important;}'
 ].join('');
 function setEpubBookCss(el, css) {
-  if (!el) return;
-  const old = el.querySelector('#r-epub-css');
+  const old = document.getElementById('r-epub-css');
   if (old) old.remove();
   if (!css) return;
   const st = document.createElement('style');
   st.id = 'r-epub-css';
   st.textContent = css + '\n' + EPUB_BASE_CSS;
-  el.insertBefore(st, el.firstChild);
+  // 注入 head 而非 #r-content 内部：避免破坏 :first-child / :nth-child 等原书结构选择器
+  (document.head || document.documentElement).appendChild(st);
 }
 function contentUrl(i) {
   let url = '/api/book/' + R.book.id + '/content/' + i;
@@ -5629,6 +5629,7 @@ async function loadChapter(i, frac, first) {
   const req = ++chapterReq;
   const el = $('#r-content');
   if (R.kind === 'cbz') {
+    setEpubBookCss(el, '');
     el.innerHTML = '<div style="text-align:center"><img src="/api/book/' + b.id + '/cbz/' + i + '" style="max-width:100%;display:inline-block" alt=""></div>';
     pulseChapterMotion(el);
     $('#r-chsub').textContent = (R.chapters[i] ? R.chapters[i].t : '') + '  ·  ' + (i + 1) + ' / ' + R.total;
@@ -5648,6 +5649,7 @@ async function loadChapter(i, frac, first) {
       el.innerHTML = data.html || '<p>（本章无内容）</p>';
       setEpubBookCss(el, data.css || '');
     } else {
+      setEpubBookCss(el, '');
       const raw = (data.text || '').replace(/\r/g, '');
       const paras = raw.split(/\n+/).map(p => p.trim()).filter(Boolean);
       el.innerHTML = paras.length ? paras.map(p => '<p>' + esc(p) + '</p>').join('') : '<p>（本章无内容）</p>';
@@ -5671,7 +5673,7 @@ async function loadChapter(i, frac, first) {
     highlightToc();
     if (R.panelTab === 'ann' && $('#r-panel').classList.contains('open')) renderPanelList();
     setTimeout(() => { if (req === chapterReq) prefetchChapters(i); }, 120);
-  } catch (e) { if (req === chapterReq) el.innerHTML = '<div class="r-loading">章节加载失败：' + esc(e.message) + '</div>'; }
+  } catch (e) { if (req === chapterReq) { setEpubBookCss(el, ''); el.innerHTML = '<div class="r-loading">章节加载失败：' + esc(e.message) + '</div>'; } }
 }
 
 function updatePct() {
