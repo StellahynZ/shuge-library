@@ -158,6 +158,12 @@ def main():
         ok("bootstrap 取到 CSRF", bool(csrf))
         st, bl = http_json("/api/books?limit=50")
         items = bl.get("items") or []
+        # 首扫可能异步完成：短暂轮询等待两本样书入库
+        deadline = time.time() + 20
+        while len(items) < 2 and time.time() < deadline:
+            time.sleep(0.3)
+            st, bl = http_json("/api/books?limit=50")
+            items = bl.get("items") or []
         ok("临时实例两本书入库", st == 200 and len(items) == 2, len(items))
         if len(items) < 2:
             return 1
@@ -277,7 +283,7 @@ def main():
                 brw = launch_browser(pw)
             except Exception as e:
                 skip("浏览器用例", str(e)[:180]); return report()
-            ctx = brw.new_context(viewport={"width": 1440, "height": 900}); pg = ctx.new_page()
+            ctx = brw.new_context(viewport={"width": 1440, "height": 900}, service_workers="block"); pg = ctx.new_page()
             errs = []
             pg.on("pageerror", lambda e: errs.append(str(e)))
             pg.on("dialog", lambda d: d.accept())
