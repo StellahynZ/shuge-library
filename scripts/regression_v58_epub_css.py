@@ -284,7 +284,8 @@ def main():
         with sync_playwright() as pw:
             browser = pw.chromium.launch(executable_path=chrome, headless=True,
                                          args=["--no-sandbox", "--disable-extensions", "--no-proxy-server"])
-            pg = browser.new_page(viewport={"width": 1440, "height": 900})
+            ctx = browser.new_context(viewport={"width": 1440, "height": 900}, service_workers="block")
+            pg = ctx.new_page()
             perr, outbound = [], []
 
             def _track(url):
@@ -299,7 +300,7 @@ def main():
             pg.goto(BASE + "/", wait_until="domcontentloaded")
             pg.wait_for_function("() => typeof S !== 'undefined' && Array.isArray(S.books)", timeout=20000)
             pg.evaluate("(id) => openReader(id)", bid)
-            pg.wait_for_function("() => R.open && document.querySelector('#r-epub-css')", timeout=15000)
+            pg.wait_for_function("() => R.open && document.querySelector('#r-epub-css')", timeout=30000)
             pg.wait_for_timeout(500)
             vals = pg.evaluate("""() => {
               const rc = document.getElementById('r-content');

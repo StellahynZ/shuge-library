@@ -6,7 +6,7 @@
 - **复杂 EPUB 排版**：章节支持安全内联 SVG（`svg/g/path/rect/text/linearGradient/image/use#id/...`，保留 `viewBox`、渐变、原书 class/CSS 命中与本地图片资源改写）与 MathML（`math/mrow/mi/mo/mfrac/...`，Chromium 原生排版）；`script/foreignObject/animate/set/use 外链/外域 href/javascript:` 等危险内容一并清除。
 - **真正零第三方运行依赖**：`shuge_maint._placeholder_cover` 改为标准库 zlib/struct 生成 600×800 占位 PNG（不再可选 import Pillow）；`shuge_purify.detect_encoding_candidates` 改为纯标准库启发式评分（不再可选 import charset_normalizer），并增强日/韩编码候选排序。
 - **工程守卫**：新增 `scripts/audit_dependencies.py`（运行时 import 白名单 + 前端入口外域资源检查），接入 Windows/Linux 两条 CI；`scripts/package_release.py` 必含清单补充 `shuge_epub_render.py` / `shuge_iteration.py`。
-- **CI 稳定性**：Service Worker 只缓存成功响应并在回退时忽略 query；前端 GET 与可安全重放的幂等写入（整份独立排版 POST/DELETE）对本机连接瞬时抖动重试（普通写操作不重放）；v32/v56/v57 测试屏蔽 SW 并等待首扫/初始化就绪；v34 屏蔽 SW 并轮询等待独立排版落库；v57 回收站调用校验结果并在失败时重试。
+- **CI 稳定性**：Service Worker 只缓存成功响应并在回退时忽略 query；前端 GET 单次 12s 超时并对本机连接瞬时抖动重试（避免坏连接让首屏 fetch 永久挂起），可安全重放的幂等写入（整份独立排版 POST/DELETE）同样重试，普通写操作不重放；v32/v56/v57/v58 测试屏蔽 SW 并等待首扫/初始化就绪（v56 首屏偶发中断会再刷新一次确认，v58 打开阅读器超时放宽到 30s）；v34 屏蔽 SW 并轮询等待独立排版落库；v57 回收站调用校验结果并在失败时重试。
 - **阅读性能与排版兼容**：`EpubBook` 增加按文件签名（路径/mtime/ctime/大小）自动失效的 OPF 元数据缓存，以及章节 HTML/CSS 进程内有界热缓存（纯标准库 `TextLRU`，翻章/回看无需重复清洗与作用域化，不落盘）；CSS 作用域支持 `html body p` / `html > body > p` / `:root` 根链折叠并保留组合符；补充 `kbd/samp/var/dfn/address/bdo/menu/dir` 等语义标签与表格 `scope/border/cellpadding/cellspacing`、有序列表 `type`、列表项 `value` 属性保留。
 - **回归**：`regression_v58_epub_css.py` 扩充到 36 项（含 html/body 根链、语义/表格属性、渲染缓存命中与 TextLRU 淘汰）；v56 53/0、v32 163/0、v33 72/0、依赖审计 3/0。
 

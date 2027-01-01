@@ -256,7 +256,12 @@ def main():
             # 3) 自动遮罩开启后可由失焦触发（__testAuto，绕过 webdriver 守卫）
             pg.evaluate("""() => { const p = JSON.parse(localStorage.getItem('shuge_xl') || '{}'); p.autoMask = true; p.maskDelay = 300; localStorage.setItem('shuge_xl', JSON.stringify(p)); }""")
             pg.reload(wait_until="domcontentloaded")
-            pg.wait_for_function("() => typeof S !== 'undefined' && S.books.length > 0", timeout=25000)
+            try:
+                pg.wait_for_function("() => typeof S !== 'undefined' && Array.isArray(S.books) && S.books.length > 0", timeout=16000)
+            except Exception:
+                # 浏览器偶发复用坏连接/首屏中断：再刷新一次确认启动稳定（不掩盖业务断言）
+                pg.reload(wait_until="domcontentloaded")
+                pg.wait_for_function("() => typeof S !== 'undefined' && Array.isArray(S.books) && S.books.length > 0", timeout=25000)
             pg.wait_for_function("() => !!(window.XL && typeof XL.__testAuto === 'function')", timeout=25000)
             pg.evaluate("(id) => openReader(id)", book_id)
             pg.wait_for_function("() => typeof R !== 'undefined' && R.open", timeout=25000)

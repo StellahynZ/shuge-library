@@ -586,13 +586,23 @@ async function api(path, opt) {
   const maxAttempts = isGet ? 2 : (1 + retryWrites);
   let r = null, netErr = null;
   // GET 与显式标记可安全重放的幂等写入（如整份排版覆盖）遇到本机连接瞬时抖动时自动重试；普通写操作绝不重放
+  // GET 单次 12s 超时：避免浏览器复用坏连接时 fetch 永久挂起，超时后换新连接重试一次
+  const GET_TIMEOUT_MS = 12000;
   for (let attempt = 0; attempt < maxAttempts; attempt++) {
-    try { r = await fetch(path, opt); netErr = null; break; }
+    let timer = null, fopt = opt;
+    if (isGet && !opt.signal && typeof AbortController !== 'undefined') {
+      const ac = new AbortController();
+      fopt = Object.assign({}, opt, { signal: ac.signal });
+      timer = setTimeout(() => { try { ac.abort(); } catch (e) {} }, GET_TIMEOUT_MS);
+    }
+    try { r = await fetch(path, fopt); netErr = null; break; }
     catch (e) {
       netErr = e;
       if (attempt < maxAttempts - 1 && !(opt.signal && opt.signal.aborted)) {
         await new Promise(res => setTimeout(res, 180));
       } else break;
+    } finally {
+      if (timer) clearTimeout(timer);
     }
   }
   if (!r) {
