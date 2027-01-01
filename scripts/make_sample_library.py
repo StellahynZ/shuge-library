@@ -5,9 +5,9 @@
     python scripts/make_sample_library.py [输出目录]
 默认输出到 docs/示例书库/；包含 TXT 与简易 EPUB，供截图、演示、回归和首次体验使用。
 """
-import hashlib
 import os
 import sys
+import uuid
 import zipfile
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -50,7 +50,7 @@ BOOKS = [
 
 
 def build_epub(path, title, author, chapters):
-    book_id = "urn:uuid:shuge-sample-" + hashlib.md5(title.encode("utf-8")).hexdigest()[:8]
+    book_id = "urn:uuid:" + str(uuid.uuid5(uuid.NAMESPACE_URL, "https://github.com/StellahynZ/shuge-library/sample/" + title))
     with zipfile.ZipFile(path, "w") as z:
         zi = zipfile.ZipInfo("mimetype"); zi.compress_type = zipfile.ZIP_STORED
         z.writestr(zi, "application/epub+zip")
