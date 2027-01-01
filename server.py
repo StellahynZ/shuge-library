@@ -5024,9 +5024,13 @@ class Handler(BaseHTTPRequestHandler):
         if etag and code == 200 and inm and (inm == etag or etag in [x.strip() for x in inm.split(",")]):
             self.send_response(304)
             self.send_header("ETag", etag)
+            self.send_header("Content-Type", ctype)
+            if gzip_ok:
+                # 304 必须带上与 200 相同的编码元数据，否则浏览器会拿旧的压缩字节按未压缩处理
+                self.send_header("Content-Encoding", "gzip")
             self.send_header("Cache-Control", cache)
             self.send_header("Vary", "Accept-Encoding")
-            self.send_header("Content-Length", "0")
+            # RFC 9110：304 不得带消息体，也不应发送 Content-Length: 0（部分 Chromium 会误判缓存条目为空）
             self._sec_headers()
             self.end_headers()
             return
