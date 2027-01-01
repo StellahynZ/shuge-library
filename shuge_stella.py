@@ -22,7 +22,12 @@
        GET /api/engine/report、GET /api/engine/books、POST /api/engine/inspect、
        POST /api/engine/inspect_book，以及 scripts/stella.py 命令行诊断；
     7. 面板能力直达：工具箱 STELLA 面板对已核实落点的能力提供「直达」按钮
-       （跳转到对应工具箱面板），书籍详情提供「STELLA 体检」只读快捷入口。
+       （跳转到对应工具箱面板），书籍详情提供「STELLA 体检」只读快捷入口；
+    8. 自由顺手的工作台：面板现场在当前标签页内保留（关闭重开 / 刷新不丢，
+       仅 sessionStorage、本机、关标签即清）；可筛选书单、选中即体检、
+       上一本 / 下一本连续只读体检并记住每次结果；Ctrl+Shift+E 随时进出
+       STELLA，面板内 / 检索能力、Ctrl+Enter 体检；体检结果后直接给出
+       通往已核实落点的「下一步」。
 
 红线：
   - 纯标准库；零外联、零遥测；
@@ -45,9 +50,9 @@ CORE = None
 ENGINE_ID = "stella"
 ENGINE_CODE = "STELLA"
 ENGINE_NAME = "星流引擎"
-ENGINE_VERSION = "1.2.0"
+ENGINE_VERSION = "1.3.0"
 ENGINE_TAGLINE = "解析 · 净化 · 检索 · 整理 · 守护 · 联通"
-ENGINE_BOUNDARY = ("总成层：统一清单、如实自检、只读体检、目录检索、能力直达、总成报告与统一入口；底层能力仍由各 shuge_* 模块实现，"
+ENGINE_BOUNDARY = ("总成层：统一清单、如实自检、只读体检、目录检索、能力直达、工作现场延续、总成报告与统一入口；底层能力仍由各 shuge_* 模块实现，"
                    "不改原书、不改配置、不联网。")
 
 MAX_INSPECT_RAW = 1_000_000       # 单次最多接收的字符数（超过直接 413）

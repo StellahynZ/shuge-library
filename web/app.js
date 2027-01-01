@@ -2800,6 +2800,7 @@ async function openDetail(id) {
     overviewSeq++;
     _pairRelease();
     S.modalId = id; S.modalData = d; S.modalTool = null; S.reviewDraft = null; S.lastFocus = document.activeElement;
+    if (window.ShugeToolbox && typeof window.ShugeToolbox.onOtherModal === 'function') { try { window.ShugeToolbox.onOtherModal(); } catch (e) {} }
     renderModal();
     $('#modal').classList.add('on');
     setTimeout(() => { const f = $('#modal .mact button'); if (f) { try { f.focus(); } catch (e) {} } }, 30);
@@ -2809,6 +2810,7 @@ function closeModal() {
   overviewSeq++;
   _pairRelease();
   $('#modal').classList.remove('on'); S.modalId = null; S.modalData = null; S.modalTool = null;
+  if (window.ShugeToolbox && typeof window.ShugeToolbox.onModalClose === 'function') { try { window.ShugeToolbox.onModalClose(); } catch (e) {} }
   if (S.lastFocus && S.lastFocus.focus) { try { S.lastFocus.focus(); } catch (e) {} }
   S.lastFocus = null;
 }
@@ -3095,11 +3097,19 @@ async function openChapterHealth(id) {
 function modalCard(inner, cls) {
   overviewSeq++;
   _pairRelease();
+  if (window.ShugeToolbox && typeof window.ShugeToolbox.onOtherModal === 'function') { try { window.ShugeToolbox.onOtherModal(); } catch (e) {} }
   S.lastFocus = document.activeElement;
   $('#modal').innerHTML = '<div class="v2-card' + (cls ? ' ' + cls : '') + '"><button class="mclose" data-toolact="close">✕</button>' + inner + '</div>';
   S.modalId = null; S.modalData = null;
   $('#modal').classList.add('on');
-  setTimeout(() => { const f = $('#modal .v2-card input, #modal .v2-card select, #modal .v2-card textarea, #modal .v2-card button:not(.mclose)'); if (f) { try { f.focus(); } catch (e) {} } }, 30);
+  setTimeout(() => {
+    const card = $('#modal .v2-card'); if (!card) return;
+    const ae = document.activeElement;
+    // 弹窗内已有控件拿到焦点（例如 STELLA 自动聚焦检索框）就不再抢焦点
+    if (ae && ae !== card && card.contains(ae)) return;
+    const f = card.querySelector('input, select, textarea, button:not(.mclose)');
+    if (f) { try { f.focus(); } catch (e) {} }
+  }, 30);
 }
 
 function showShortcutsHelp() {
@@ -3107,6 +3117,8 @@ function showShortcutsHelp() {
     '<div class="v2-msg">星流书阁界面完全本地运行，支持键盘操作与屏幕阅读器语义；弹窗带焦点循环，Esc 关闭。</div>' +
     '<div class="v2-list" style="margin-top:10px">' +
       '<div class="v2-item"><span class="nm"><b>Ctrl+K / ⌘K</b> 打开「快速操作」面板（搜操作或书名，回车执行）</span></div>' +
+      '<div class="v2-item"><span class="nm"><b>Ctrl+Shift+E / ⌘⇧E</b> 随时打开 / 收起「星流引擎 · STELLA」（在别的面板里按一下就直接切回，工作现场不丢）</span></div>' +
+      '<div class="v2-item"><span class="nm"><b>STELLA 面板内</b> <b>/</b> 检索能力 · <b>Ctrl+Enter</b> 体检粘贴文本 · 选中书籍 / 上一本 / 下一本 自动只读体检</span></div>' +
       '<div class="v2-item"><span class="nm"><b>/</b> 聚焦顶部搜索框</span></div>' +
       '<div class="v2-item"><span class="nm"><b>Alt + 1 ~ 9</b> 切换侧栏页面（书架 / 在读 / 收藏 / 批注笔记 / 阅读统计 / 作者 / 系列 / 整理中心 / 压缩包）</span></div>' +
       '<div class="v2-item"><span class="nm"><b>Tab / Shift+Tab</b> 在按钮、输入框、书架卡片、作者卡片间移动焦点（弹窗内循环）</span></div>' +
@@ -3124,6 +3136,8 @@ function showShortcutsHelp() {
 function cmdkStaticList() {
   const N = (label, hint, nav, feat) => ({ kind: 'act', icon: '▤', label: label, hint: hint || '', feat: feat, run: () => { const el = document.querySelector('.nav-item[data-nav="' + nav + '"]'); if (el) el.click(); } });
   const list = [
+    { kind: 'act', icon: '✦', label: '星流引擎 STELLA：打开总成与体检面板', hint: 'Ctrl+Shift+E', keywords: '星流引擎 stella 总成 体检 自检 报告 目录 能力 引擎 净化 疫苗 检查', run: () => { if (window.ShugeToolbox && typeof window.ShugeToolbox.open === 'function') window.ShugeToolbox.open('stella'); } },
+    { kind: 'act', icon: '✚', label: '星流引擎：体检当前正在读的书', hint: '只读', keywords: '星流引擎 stella 体检 当前 这本书 在读 正文 只读', when: () => R.open && R.book && R.kind !== 'pdf' && R.kind !== 'cbz' && R.kind !== 'ext' && R.book.kind !== 'comic' && !R.book.broken, run: () => { if (window.ShugeToolbox && typeof window.ShugeToolbox.openStellaForBook === 'function') window.ShugeToolbox.openStellaForBook({ id: R.book.id, title: R.book.title || R.book.name || '', author: R.book.author || '', format: (R.book.ext || '').toUpperCase() }); } },
     { kind: 'act', icon: '▦', label: '打开书库分类总览', hint: '统计', keywords: '总览 分类 统计 数字 overview stats', feat: 'organizer', run: openLibraryOverview },
     { kind: 'act', icon: '⌕', label: '聚焦顶部搜索框', hint: '/', keywords: '搜索 查找 search', run: () => { const q = $('#q'); if (q) q.focus(); } },
     { kind: 'act', icon: '⇄', label: '切换书架视图（封面墙 / 列表 / 立体书架）', hint: '', keywords: '封面 列表 立体 视图 layout grid list shelf3d 3d', run: () => { const order = ['grid', 'list', 'shelf3d']; switchLayout(order[(order.indexOf(S.layout) + 1 + order.length) % order.length]); } },
@@ -7219,6 +7233,20 @@ function bindStatic() {
     // 中文输入法组合输入中（isComposing / 229）不响应任何全局快捷键，避免选字回车误触命令
     if (e.isComposing || e.keyCode === 229) return;
     if (R.open) markReaderActive();
+    // 星流引擎 STELLA 全局入口：Ctrl+Shift+E / ⌘⇧E 打开或收起；从别的面板按一下直接切回（工作现场保留）
+    if ((e.ctrlKey || e.metaKey) && e.shiftKey && !e.altKey && (e.key === 'e' || e.key === 'E')) {
+      const loginEl = $('#login'), setupEl = $('#setup'), editorEl = $('#editor');
+      const modalBusy = document.getElementById('cmdk').classList.contains('on');
+      if (!(loginEl && loginEl.classList.contains('on')) && !(setupEl && setupEl.classList.contains('on')) &&
+          !(editorEl && editorEl.classList.contains('on')) && !modalBusy) {
+        e.preventDefault();
+        if (window.ShugeToolbox && typeof window.ShugeToolbox.open === 'function') {
+          const onStella = $('#modal').classList.contains('on') && !!document.getElementById('tb-st-body');
+          if (onStella) closeModal(); else window.ShugeToolbox.open('stella');
+        }
+        return;
+      }
+    }
     // 快速操作面板 Ctrl+K / ⌘K 与面板内导航（先于输入框守卫处理）
     if ((e.ctrlKey || e.metaKey) && !e.altKey && (e.key === 'k' || e.key === 'K')) {
       if (!$('#login').classList.contains('on')) { e.preventDefault(); openCmdk(); }
@@ -7400,6 +7428,7 @@ async function doScan() {
   async function bootLoad() {
     try {
       await refreshData();
+      window.__SHUGE_READY__ = Date.now();
       if (S.scan && S.scan.running) { showScan(); pollScan(); }
     } catch (e) {
       if (bootRetry < 1) {

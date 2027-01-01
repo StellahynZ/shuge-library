@@ -143,3 +143,6 @@ jobs:
 
       - name: Regression v63 (STELLA actions: capability deep links / book-detail shortcut / JSON report / 15-item self-check)
         run: python3 scripts/regression_v63_stella_actions.py
+
+      - name: Regression v64 (STELLA free-flow: workspace persistence / shortcuts / book picker / next steps / reset)
+        run: python3 scripts/regression_v64_stella_flow.py

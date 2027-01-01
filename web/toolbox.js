@@ -95,7 +95,10 @@
     stellaBookInspect: null, // /api/engine/inspect_book 书籍体检结果
     stellaReport: null, // 上次导出的报告元信息
     stellaBookJump: null, // 从书籍详情带进来的待体检书籍 {id,title,author,format}
-    stellaAutoInspect: false // 从书籍详情进入时自动跑一次只读体检
+    stellaAutoInspect: false, // 从书籍详情进入时自动跑一次只读体检
+    stellaBookCache: {}, // 第11波 v1.3：本次会话已体检过的书 {book_id: 体检结果}
+    stellaBookFilter: '', // 第11波 v1.3：书单筛选关键词（书名 / 作者 / 格式）
+    stellaErr: ''       // 第11波 v1.3：上次刷新失败提示（仍显示上次实测，不空白）
   };
 
   const KIND_LABEL = {
@@ -261,7 +264,17 @@
       /* 第10波 STELLA v1.2：能力直达 */
       '.tb-st-jumps{display:flex;flex-wrap:wrap;gap:5px;margin-top:5px}',
       '.tb-st-jump{font:inherit;font-size:11.5px;color:var(--gold2);background:transparent;border:1px solid var(--line);border-radius:999px;padding:1px 9px;cursor:pointer;line-height:1.7}',
-      '.tb-st-jump:hover,.tb-st-jump:focus{border-color:var(--gold);outline:none}'
+      '.tb-st-jump:hover,.tb-st-jump:focus{border-color:var(--gold);outline:none}',
+      /* 第11波 STELLA v1.3：自由流（快捷键提示 / 下一步 / 重置确认） */
+      '.tb-st-keys{font-size:11.5px;color:var(--tx3);line-height:1.8;margin:4px 0 8px;padding:6px 10px;background:var(--bg);border:1px dashed var(--line);border-radius:8px}',
+      '.tb-st-keys b{color:var(--gold2);font-weight:600}',
+      '.tb-st-bq{margin:4px 0 6px}',
+      '.tb-st-step{flex:0 0 auto}',
+      '.tb-st-next{margin-top:8px;padding:8px 10px;border:1px solid var(--line);border-radius:8px;background:var(--bg)}',
+      '.tb-st-next-t{font-size:12px;color:var(--tx2);line-height:1.8}',
+      '.tb-st-next-ok{font-size:12px;color:var(--tx2);line-height:1.8}',
+      '.tb-st-next-btns{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px;align-items:center}',
+      '.tb-st-reset-btn.armed{color:var(--red);border-color:var(--red)}'
     ].join('\n');
     document.head.appendChild(st);
   }
@@ -2220,6 +2233,9 @@
     if (act === 'stella-inspect-book') return stellaInspectBookRun();
     if (act === 'stella-report') return stellaReport(el && el.dataset ? el.dataset.fmt : 'md');
     if (act === 'stella-goto') return stellaGotoCap(el);
+    if (act === 'stella-reset') return stellaResetClick();
+    if (act === 'stella-book-step') return stellaBookStep(el && el.dataset ? el.dataset.step : '1');
+    if (act === 'stella-open-book') return stellaOpenBook(el && el.dataset ? el.dataset.mode : 'read');
     if (act === 'lan-refresh') return loadLan();
     if (act === 'pair') return pairAction();
     if (act === 'inbox-toggle') return inboxToggle();
@@ -2293,6 +2309,11 @@
 
   function openModal(which) {
     stopTasksTimer();
+    // 第11波 v1.3：从 STELLA 切去别的面板时把工作现场存好（open=false），回来时不丢
+    if (which !== 'stella' && (stellaOpen || stellaRestoreWanted)) {
+      stellaOpen = false; stellaRestoreWanted = false;
+      try { stellaSave(false); } catch (e) {}
+    }
     if (which === 'stella') openStellaModal();
     else if (which === 'lan') openLanModal();
     else if (which === 'inbox') openInboxModal();
@@ -2319,6 +2340,21 @@
   });
 
   document.addEventListener('keydown', function (e) {
+    if (e.isComposing || e.keyCode === 229) return;
+    if (g$('#tb-st-body')) {
+      const t = e.target;
+      const tag = t && t.tagName ? t.tagName : '';
+      const typing = /^(INPUT|TEXTAREA|SELECT)$/.test(tag) || !!(t && t.isContentEditable);
+      if (e.key === '/' && !e.ctrlKey && !e.metaKey && !e.altKey && !typing) {
+        const q = g$('#tb-st-q');
+        if (q) { e.preventDefault(); q.focus(); if (q.select) { try { q.select(); } catch (err) {} } return; }
+      }
+      if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && e.key === 'Enter' && t && t.id === 'tb-st-text') {
+        e.preventDefault();
+        stellaInspectRun();
+        return;
+      }
+    }
     if (e.key !== 'Enter') return;
     const t = e.target;
     if (t && t.id === 'tb-inbox-dir') { e.preventDefault(); inboxSaveDir(); }
@@ -2754,48 +2790,195 @@
     "multidevice": [{ panel: "multi", label: "局域网多设备" }]
   };
 
+  /* 第11波 v1.3：自由流 —— 工作现场在当前标签页内保留（仅 sessionStorage，本机、关标签页即清，零外发） */
+  const STELLA_WS_KEY = 'shuge_stella_ws_v1';
+  const STELLA_TEXT_KEEP = 20000;   // 超过 2 万字符的草稿只留在内存，不写入 sessionStorage
+  const STELLA_CACHE_MAX = 20;      // 本次会话最多记住 20 本书的体检结果
+  let stellaLoadSeq = 0, stellaTextSeq = 0, stellaBookSeq = 0, stellaSelfSeq = 0;
+  let stellaOpen = false;           // 当前展示的是否是 STELLA 面板
+  let stellaRestoreWanted = false;  // 刷新页面后是否自动回到 STELLA
+  let stellaNeedsRestore = true;    // 本次页面加载是否还需要从 sessionStorage 取回现场
+  let stellaResetArmed = false;
+  let stellaResetTimer = null;
+  let stellaSaveTimer = null;
+
+  function stellaOwnerKey() {
+    try {
+      const s = window.S;
+      if (s && s.auth && s.auth.share_mode) {
+        const u = s.auth.user || {};
+        return 'user-' + String(u.id || u.name || u.username || 'guest');
+      }
+    } catch (e) {}
+    return 'local';
+  }
+  function stellaWsKey() { return STELLA_WS_KEY + ':' + stellaOwnerKey(); }
+
+  function stellaWsSnapshot(openFlag) {
+    const text = String(TB.stellaText || '');
+    return {
+      v: 1, open: !!openFlag,
+      q: TB.stellaQuery || '', layer: TB.stellaLayer || '', state: TB.stellaState || '',
+      bookId: TB.stellaBookId || '', bookFilter: TB.stellaBookFilter || '',
+      bookJump: TB.stellaBookJump || null,
+      bookInspect: TB.stellaBookInspect || null,
+      inspect: TB.stellaInspect || null,
+      text: text.length <= STELLA_TEXT_KEEP ? text : '',
+      cache: TB.stellaBookCache || {},
+      report: TB.stellaReport || null,
+      selfcheck: TB.stellaSelf || null
+    };
+  }
+
+  function stellaSave(openFlag) {
+    try {
+      if (typeof openFlag === 'boolean') stellaOpen = openFlag;
+      const snap = stellaWsSnapshot(stellaOpen);
+      let raw = JSON.stringify(snap);
+      if (raw.length > 900000) {
+        // 现场太大时只舍弃体检缓存，草稿与筛选照常保留（不静默改草稿）
+        snap.cache = {};
+        raw = JSON.stringify(snap);
+      }
+      sessionStorage.setItem(stellaWsKey(), raw);
+    } catch (e) { /* 隐私模式 / 配额满：不影响当前面板继续使用 */ }
+  }
+
+  function stellaSaveSoon() {
+    if (stellaSaveTimer) clearTimeout(stellaSaveTimer);
+    stellaSaveTimer = setTimeout(function () { stellaSaveTimer = null; stellaSave(); }, 180);
+  }
+
+  function stellaRestoreWorkspace() {
+    stellaNeedsRestore = false;
+    try {
+      const raw = sessionStorage.getItem(stellaWsKey());
+      if (!raw) return;
+      const s = JSON.parse(raw);
+      if (!s || s.v !== 1) return;
+      if (typeof s.q === 'string') TB.stellaQuery = s.q;
+      if (typeof s.layer === 'string') TB.stellaLayer = s.layer;
+      if (typeof s.state === 'string') TB.stellaState = s.state;
+      if (typeof s.bookId === 'string') TB.stellaBookId = s.bookId;
+      if (typeof s.bookFilter === 'string') TB.stellaBookFilter = s.bookFilter;
+      if (s.bookJump && typeof s.bookJump === 'object' && s.bookJump.id) TB.stellaBookJump = s.bookJump;
+      if (s.bookInspect && typeof s.bookInspect === 'object') TB.stellaBookInspect = s.bookInspect;
+      if (s.inspect && typeof s.inspect === 'object') TB.stellaInspect = s.inspect;
+      if (typeof s.text === 'string') TB.stellaText = s.text;
+      if (s.cache && typeof s.cache === 'object' && !Array.isArray(s.cache)) {
+        const out = {};
+        Object.keys(s.cache).slice(-STELLA_CACHE_MAX).forEach(function (k) {
+          if (s.cache[k] && typeof s.cache[k] === 'object') out[k] = s.cache[k];
+        });
+        TB.stellaBookCache = out;
+      }
+      if (s.report && typeof s.report === 'object') TB.stellaReport = s.report;
+      if (s.selfcheck && typeof s.selfcheck === 'object') TB.stellaSelf = s.selfcheck;
+      if (TB.stellaBookInspect && TB.stellaBookId && TB.stellaBookCache && !TB.stellaBookCache[TB.stellaBookId]) {
+        TB.stellaBookCache[TB.stellaBookId] = TB.stellaBookInspect;
+      }
+      stellaRestoreWanted = !!s.open;
+    } catch (e) { /* 数据损坏就当作首次打开，不影响使用 */ }
+  }
+
   function stellaBadge(state, text) {
     const cls = state === 'ready' ? 'ok' : (state === 'degraded' ? 'warn' : 'err');
     return '<span class="tb-badge ' + cls + '">' + escP(text || state || '') + '</span>';
   }
 
+  function stellaFocusKey(el) {
+    if (!el || !el.getAttribute) return '';
+    if (el.id) return '#' + el.id;
+    const act = el.getAttribute('data-tb-act');
+    if (act) {
+      const cap = el.getAttribute('data-cap');
+      if (cap) {
+        return '[data-tb-act="' + act + '"][data-cap="' + cap + '"]' +
+          (el.getAttribute('data-panel') ? '[data-panel="' + el.getAttribute('data-panel') + '"]' : '');
+      }
+      return '[data-tb-act="' + act + '"]';
+    }
+    return '';
+  }
+
   function openStellaModal(book) {
     injectStyle();
-    TB.stella = null; TB.stellaSelf = null; TB.stellaInspect = null; TB.stellaText = '';
-    TB.stellaQuery = ''; TB.stellaLayer = ''; TB.stellaState = '';
-    TB.stellaBooks = null; TB.stellaBookId = ''; TB.stellaBookInspect = null; TB.stellaReport = null;
-    TB.stellaBookJump = null; TB.stellaAutoInspect = false;
-    if (book && book.id) {
-      TB.stellaBookId = String(book.id);
-      TB.stellaBookJump = {
-        id: String(book.id), title: book.title || '', author: book.author || '', format: book.format || ''
-      };
-      TB.stellaAutoInspect = true;
+    if (stellaNeedsRestore) stellaRestoreWorkspace();
+    stellaRestoreWanted = false;
+    const bid = book && book.id ? String(book.id) : '';
+    if (bid) {
+      TB.stellaBookId = bid;
+      TB.stellaBookJump = { id: bid, title: book.title || '', author: book.author || '', format: book.format || '' };
+      if (TB.stellaBookCache && TB.stellaBookCache[bid]) {
+        TB.stellaBookInspect = TB.stellaBookCache[bid];
+        TB.stellaAutoInspect = false;
+      } else {
+        TB.stellaBookInspect = null;
+        TB.stellaAutoInspect = true;
+      }
     }
-    modalCardP('<div id="tb-st-body"><div class="v2-msg">正在读取星流引擎总成…</div></div>', 'tb-st-card');
+    const had = !!TB.stella;
+    modalCardP(had ? '<div id="tb-st-body"></div>' :
+      '<div id="tb-st-body"><div class="v2-msg">正在读取星流引擎总成…</div></div>', 'tb-st-card');
+    stellaOpen = true; // modalCardP 内会先通知 onOtherModal，所以必须在它之后置位
+    if (had) renderStella();
+    stellaSave();
     stellaLoad();
   }
 
   async function stellaLoad() {
-    const body = g$('#tb-st-body');
-    if (!body) return;
+    const body0 = g$('#tb-st-body');
+    if (!body0) return;
     const cur = g$('#tb-st-text');
     if (cur) TB.stellaText = cur.value || '';
+    const seq = ++stellaLoadSeq;
+    body0.setAttribute('data-stella-busy', '1');
+    let res;
     try {
-      const res = await Promise.all([
+      res = await Promise.all([
         apiP('/api/engine'),
         apiP('/api/engine/books').catch(function () { return null; })
       ]);
-      TB.stella = res[0] || {};
-      TB.stellaBooks = res[1] || null;
-      renderStella();
-      if (TB.stellaAutoInspect) {
-        TB.stellaAutoInspect = false;
-        stellaInspectBookRun();
-      }
     } catch (e) {
-      body.innerHTML = '<div class="tb-warn">读取星流引擎总成失败：' + escP(errText(e)) + '</div>' +
-        '<div class="tb-act-row"><button type="button" class="btn ghost" data-tb-act="close">关闭</button></div>';
+      if (seq !== stellaLoadSeq) return;
+      TB.stellaErr = errText(e);
+      if (!g$('#tb-st-body')) { stellaSave(); return; }
+      if (TB.stella) {
+        renderStella();
+        const br = g$('#tb-st-body'); if (br) br.removeAttribute('data-stella-busy');
+        toastP('刷新引擎状态失败，先显示上次实测：' + TB.stellaErr);
+      } else {
+        const bb = g$('#tb-st-body');
+        if (bb) {
+          bb.removeAttribute('data-stella-busy');
+          bb.innerHTML = '<div class="tb-warn">读取星流引擎总成失败：' + escP(TB.stellaErr) + '</div>' +
+            '<div class="tb-act-row"><button type="button" class="btn" data-tb-act="stella-refresh">重试</button>' +
+            '<button type="button" class="btn ghost" data-tb-act="close">关闭</button></div>';
+        }
+      }
+      stellaSave();
+      return;
+    }
+    if (seq !== stellaLoadSeq) return;
+    TB.stella = res[0] || {};
+    if (res[1]) TB.stellaBooks = res[1];
+    TB.stellaErr = '';
+    if (!g$('#tb-st-body')) { stellaSave(); return; }
+    renderStella();
+    const b2 = g$('#tb-st-body'); if (b2) b2.removeAttribute('data-stella-busy');
+    // 首次打开 / 快捷入口进入时把焦点放到能力检索框，键盘用户可直接打字或按 Tab
+    try {
+      const ae = document.activeElement;
+      const bb2 = g$('#tb-st-body');
+      if (bb2 && (!ae || !bb2.contains(ae))) {
+        const q = g$('#tb-st-q');
+        if (q) q.focus({ preventScroll: true });
+      }
+    } catch (e) {}
+    stellaSave();
+    if (TB.stellaAutoInspect) {
+      TB.stellaAutoInspect = false;
+      stellaInspectBookRun();
     }
   }
 
@@ -2923,12 +3106,25 @@
   }
 
   function stellaApplyFilter() {
+    const ae = document.activeElement;
+    let chipFocus = null;
+    if (ae && ae.closest) {
+      if (ae.closest('#tb-st-layer-chips')) {
+        chipFocus = ['#tb-st-layer-chips', Array.prototype.indexOf.call(document.querySelectorAll('#tb-st-layer-chips .tb-chip'), ae)];
+      } else if (ae.closest('#tb-st-state-chips')) {
+        chipFocus = ['#tb-st-state-chips', Array.prototype.indexOf.call(document.querySelectorAll('#tb-st-state-chips .tb-chip'), ae)];
+      }
+    }
     const f = stellaFilterState();
     const lay = g$('#tb-st-layers'); if (lay) lay.innerHTML = stellaLayersInner();
     const m = g$('#tb-st-match'); if (m) m.textContent = stellaMatchText();
     const lc = g$('#tb-st-layer-chips'); if (lc) lc.innerHTML = stellaLayerChipsInner();
     const sc = g$('#tb-st-state-chips'); if (sc) sc.innerHTML = stellaStateChipsInner();
     const rst = g$('#tb-st-filter-reset'); if (rst) rst.style.display = f.active ? '' : 'none';
+    if (chipFocus && chipFocus[1] >= 0) {
+      const list = document.querySelectorAll(chipFocus[0] + ' .tb-chip');
+      if (list[chipFocus[1]]) { try { list[chipFocus[1]].focus(); } catch (e) {} }
+    }
   }
 
   function stellaFilterSet(kind, val) {
@@ -2936,45 +3132,169 @@
     if (kind === 'layer') TB.stellaLayer = (TB.stellaLayer === v) ? '' : v;
     else if (kind === 'state') TB.stellaState = (TB.stellaState === v) ? '' : v;
     stellaApplyFilter();
+    stellaSave();
   }
 
   function stellaFilterReset() {
     TB.stellaQuery = ''; TB.stellaLayer = ''; TB.stellaState = '';
     const q = g$('#tb-st-q'); if (q) q.value = '';
     stellaApplyFilter();
+    stellaSave();
   }
 
-  /* ---- 第9波：书籍一键体检 / 可体检书单 / 总成报告 ---- */
+  /* ---- 第11波 v1.3：选书更自由（筛选 / 选择即体检 / 上一本下一本 / 结果记忆）---- */
+  function stellaBookFilterTokens() {
+    const q = String(TB.stellaBookFilter || '').trim().toLowerCase();
+    return q ? q.split(/\s+/).filter(Boolean) : [];
+  }
+  function stellaBookHay(b) {
+    return [b.id, b.title, b.author, b.format].join(' ').toLowerCase();
+  }
+  function stellaBookMatched() {
+    const all = (TB.stellaBooks && TB.stellaBooks.books) || [];
+    const tokens = stellaBookFilterTokens();
+    if (!tokens.length) return all.slice();
+    return all.filter(function (b) {
+      const hay = stellaBookHay(b);
+      return tokens.every(function (t) { return hay.indexOf(t) >= 0; });
+    });
+  }
+  function stellaBookCacheCount() { return Object.keys(TB.stellaBookCache || {}).length; }
+  function stellaBookLabel(b, extra) {
+    let label = (b.title || b.id || '') + (b.author ? ' · ' + b.author : '') +
+      ' [' + String(b.format || '').toUpperCase() + ']';
+    if (TB.stellaBookCache && TB.stellaBookCache[b.id]) label += ' · 已体检';
+    if (extra) label += extra;
+    return label;
+  }
+  function stellaCachePut(bid, r) {
+    if (!bid || !r) return;
+    if (!TB.stellaBookCache || typeof TB.stellaBookCache !== 'object') TB.stellaBookCache = {};
+    if (TB.stellaBookCache[bid]) delete TB.stellaBookCache[bid];
+    TB.stellaBookCache[bid] = r;
+    const keys = Object.keys(TB.stellaBookCache);
+    while (keys.length > STELLA_CACHE_MAX) { delete TB.stellaBookCache[keys.shift()]; }
+  }
+
   function stellaBookOptionsInner() {
     const bk = TB.stellaBooks;
-    const books = (bk && bk.books) || [];
+    const all = (bk && bk.books) || [];
+    const tokens = stellaBookFilterTokens();
+    const matched = stellaBookMatched();
     const jb = TB.stellaBookJump;
-    let jump = '';
-    if (jb && jb.id && !books.some(function (b) { return b.id === jb.id; })) {
-      const label = (jb.title || jb.id) + (jb.author ? ' · ' + jb.author : '') +
-        (jb.format ? ' [' + String(jb.format).toUpperCase() + ']' : '') + '（来自书籍详情）';
-      jump = '<option value="' + escP(jb.id) + '"' + (TB.stellaBookId === jb.id ? ' selected' : '') + '>' + escP(label) + '</option>';
+    const cur = TB.stellaBookId || '';
+    const shown = {};
+    let h = '';
+    // 正在看的书被筛选排除时，仍保留一条「当前」选项，不把手上的书丢掉
+    if (tokens.length && cur && !matched.some(function (b) { return b.id === cur; })) {
+      let cb = all.find(function (b) { return b.id === cur; });
+      if (!cb && jb && jb.id === cur) cb = { id: jb.id, title: jb.title, author: jb.author, format: jb.format };
+      if (!cb && TB.stellaBookInspect && TB.stellaBookInspect.input && TB.stellaBookInspect.input.book) {
+        cb = TB.stellaBookInspect.input.book;
+      }
+      if (cb) {
+        h += '<option value="' + escP(cb.id) + '" selected>' + escP('当前：' + stellaBookLabel(cb, '')) + '</option>';
+        shown[cb.id] = 1;
+      }
     }
-    let h = '<option value="">' + ((books.length || jump) ? '选择一本书…' : '暂无可体检的书籍') + '</option>' + jump;
-    books.forEach(function (b) {
-      const label = (b.title || b.id || '') + (b.author ? ' · ' + b.author : '') +
-        ' [' + String(b.format || '').toUpperCase() + ']';
-      h += '<option value="' + escP(b.id || '') + '"' + (TB.stellaBookId === b.id ? ' selected' : '') + '>' +
-        escP(label) + '</option>';
+    if (jb && jb.id && !all.some(function (b) { return b.id === jb.id; }) && !shown[jb.id]) {
+      h += '<option value="' + escP(jb.id) + '"' + (cur === jb.id ? ' selected' : '') + '>' +
+        escP(stellaBookLabel(jb, '（来自书籍详情）')) + '</option>';
+      shown[jb.id] = 1;
+    }
+    matched.forEach(function (b) {
+      if (shown[b.id]) return;
+      h += '<option value="' + escP(b.id || '') + '"' + (cur === b.id ? ' selected' : '') + '>' +
+        escP(stellaBookLabel(b, '')) + '</option>';
+      shown[b.id] = 1;
     });
-    return h;
+    let head;
+    if (tokens.length) {
+      head = matched.length ? ('筛选结果 ' + matched.length + ' 本（回车直接体检第一本）') : '没有匹配的书，换个关键词或清空筛选';
+    } else {
+      head = (all.length || (jb && jb.id)) ? '选择一本书…' : '暂无可体检的书籍';
+    }
+    return '<option value="">' + escP(head) + '</option>' + h;
   }
 
   function stellaBookMetaText() {
     const bk = TB.stellaBooks;
+    const tokens = stellaBookFilterTokens();
+    const matched = bk ? stellaBookMatched().length : 0;
+    const cacheN = stellaBookCacheCount();
     if (!bk) return '可体检书籍清单暂不可用（刷新状态可重试）。';
     const n = (bk.books || []).length;
     let s = '书库共 ' + String(bk.total_books || 0) + ' 本，可用于总成体检的文字类书籍 ' +
       String(bk.total_inspectable || 0) + ' 本';
     if (bk.truncated) s += '（当前列出前 ' + String(n) + ' 本）';
+    if (tokens.length) s += ' · 当前筛选命中 ' + String(matched) + ' 本';
+    if (cacheN) s += ' · 本次已体检 ' + String(cacheN) + ' 本（带「已体检」标记，选中即回看）';
     return s + '。';
   }
 
+  function stellaRefreshBookSelect() {
+    const sel = g$('#tb-st-book'); if (!sel) return;
+    sel.innerHTML = stellaBookOptionsInner();
+    const cur = TB.stellaBookId || '';
+    sel.value = cur;
+    if (sel.value !== cur) sel.value = '';
+    const m = g$('#tb-st-book-meta'); if (m) m.textContent = stellaBookMetaText();
+  }
+
+  function stellaPickBook(bid, opts) {
+    bid = String(bid || '');
+    if (!bid) return;
+    opts = opts || {};
+    TB.stellaBookId = bid;
+    stellaBookSeq++;
+    const sel = g$('#tb-st-book');
+    if (sel && sel.value !== bid) sel.value = bid;
+    const cached = TB.stellaBookCache && TB.stellaBookCache[bid];
+    const out = g$('#tb-st-book-out');
+    if (cached) {
+      TB.stellaBookInspect = cached;
+      if (out) out.innerHTML = stellaInspectInner(cached);
+      const btn = g$('#tb-st-book-run'); if (btn) { btn.disabled = false; btn.textContent = '体检这本书'; }
+      stellaRefreshBookSelect();
+      stellaSave();
+      if (opts.toast) toastP('已回看上次体检结果（只读）');
+      return;
+    }
+    TB.stellaBookInspect = null;
+    if (out) out.innerHTML = opts.inspect ? '<div class="v2-msg">星流引擎正在读书体检…</div>' : '';
+    stellaRefreshBookSelect();
+    stellaSave();
+    if (opts.inspect) stellaInspectBookRun();
+  }
+
+  function stellaBookStep(step) {
+    const dir = Number(step) < 0 ? -1 : 1;
+    const all = (TB.stellaBooks && TB.stellaBooks.books) || [];
+    if (!all.length) { toastP('暂无可体检的书籍'); return; }
+    const tokens = stellaBookFilterTokens();
+    const pool = tokens.length ? stellaBookMatched() : all;
+    if (!pool.length) { toastP('当前筛选没有匹配的书，清空筛选后再翻'); return; }
+    if (pool.length === 1) {
+      if (pool[0].id === TB.stellaBookId) { toastP(tokens.length ? '筛选结果只有这一本' : '书库里只有这一本可体检的书'); return; }
+      stellaPickBook(pool[0].id, { inspect: true });
+      return;
+    }
+    let idx = -1;
+    for (let i = 0; i < pool.length; i++) if (pool[i].id === TB.stellaBookId) { idx = i; break; }
+    const ni = idx < 0 ? (dir > 0 ? 0 : pool.length - 1) : (idx + dir + pool.length) % pool.length;
+    stellaPickBook(pool[ni].id, { inspect: true });
+  }
+
+  function stellaBookFilterEnter() {
+    const tokens = stellaBookFilterTokens();
+    const all = (TB.stellaBooks && TB.stellaBooks.books) || [];
+    if (!all.length) { toastP('暂无可体检的书籍'); return; }
+    const matched = tokens.length ? stellaBookMatched() : all;
+    if (!matched.length) { toastP('没有匹配的书，换个关键词或清空筛选'); return; }
+    stellaPickBook(matched[0].id, { inspect: true });
+  }
+
+  /* ---- 第9波：书籍一键体检 / 总成报告 ---- */
   function stellaReportText() {
     const r = TB.stellaReport;
     if (!r) return '';
@@ -2983,7 +3303,6 @@
 
   async function stellaReport(fmt) {
     fmt = (fmt === 'json') ? 'json' : 'md';
-    const msg = g$('#tb-st-report');
     const btn = g$('#tb-st-report-btn');
     const btnj = g$('#tb-st-report-json-btn');
     if (btn) btn.disabled = true;
@@ -2999,6 +3318,7 @@
       document.body.appendChild(a); a.click(); a.remove();
       setTimeout(function () { URL.revokeObjectURL(obj); }, 1500);
       TB.stellaReport = { filename: r.filename || '', bytes: r.bytes || 0, format: r.format || fmt };
+      stellaSave();
       const m2 = g$('#tb-st-report');
       if (m2) m2.textContent = stellaReportText();
       toastP('已导出 ' + (r.filename || '报告') + '（' + String(r.bytes || 0) + ' 字节）');
@@ -3036,6 +3356,14 @@
   function renderStella() {
     const body = g$('#tb-st-body');
     if (!body) return;
+    const card = body.closest ? body.closest('.v2-card') : null;
+    const keepScroll = card ? card.scrollTop : 0;
+    let keepFocus = '', keepSelStart = null, keepSelEnd = null;
+    const ae = document.activeElement;
+    if (ae && body.contains(ae)) {
+      keepFocus = stellaFocusKey(ae);
+      if (typeof ae.selectionStart === 'number') { keepSelStart = ae.selectionStart; keepSelEnd = ae.selectionEnd; }
+    }
     const info = (TB.stella && TB.stella.engine) || {};
     const sm = (TB.stella && TB.stella.summary) || {};
     let h = '';
@@ -3043,6 +3371,10 @@
       (info.app_version ? ' <span class="tb-badge">星流书阁 ' + escP(info.app_version) + '</span>' : '') + '</div>' +
       '<div class="tb-tip">' + escP(info.tagline || '') + '</div>' +
       '<div class="tb-tip">' + escP(info.boundary || '') + '</div>';
+    h += '<div class="tb-st-keys">快捷键：按 <b>/</b> 检索能力 · <b>Ctrl+Enter</b> 体检粘贴文本 · <b>Ctrl+Shift+E</b> 随时打开 / 收起 STELLA · <b>Esc</b> 关闭</div>';
+    if (TB.stellaErr) {
+      h += '<div class="tb-warn">上次刷新没有成功，当前显示的是上次实测：' + escP(TB.stellaErr) + '</div>';
+    }
     h += '<div class="tb-st-kv">' +
       '<div><b>' + escP(String(sm.capabilities || 0)) + '</b><span>核心能力 · ' + escP(String(sm.layers || 0)) + ' 个舱</span></div>' +
       '<div><b>' + escP(String(sm.ready || 0)) + '</b><span>就绪</span></div>' +
@@ -3050,10 +3382,12 @@
       '<div><b>' + escP(String(sm.unavailable || 0)) + '</b><span>不可用</span></div>' +
       '</div>';
     h += '<div class="tb-act-row">' +
-      '<button type="button" class="btn" data-tb-act="stella-refresh">刷新状态</button>' +
-      '<button type="button" class="btn" data-tb-act="stella-selfcheck">运行引擎自检</button>' +
+      '<button type="button" class="btn" data-tb-act="stella-refresh" id="tb-st-refresh-btn">刷新状态</button>' +
+      '<button type="button" class="btn" data-tb-act="stella-selfcheck" id="tb-st-selfcheck-btn">运行引擎自检</button>' +
       '<button type="button" class="btn" data-tb-act="stella-report" id="tb-st-report-btn">导出总成报告（Markdown）</button>' +
       '<button type="button" class="btn ghost" data-tb-act="stella-report" data-fmt="json" id="tb-st-report-json-btn">导出 JSON</button>' +
+      '<button type="button" class="btn ghost tb-st-reset-btn' + (stellaResetArmed ? ' armed' : '') + '" data-tb-act="stella-reset" id="tb-st-reset-btn" title="清空筛选、选书、草稿与本次体检缓存；不改动书库">' +
+      (stellaResetArmed ? '再点一次确认重置' : '重置面板') + '</button>' +
       '</div>';
     h += '<div id="tb-st-report" class="tb-st-report-msg">' + escP(stellaReportText()) + '</div>';
     h += '<div id="tb-st-self">' + stellaSelfInner() + '</div>';
@@ -3067,16 +3401,21 @@
       '</div>';
     h += '<div class="tb-st-layers" id="tb-st-layers">' + stellaLayersInner() + '</div>';
     h += '<h4 style="margin-top:12px">书籍一键体检（只读）</h4>' +
-      '<div class="tb-tip">从书库里选一本文字类书籍（TXT / EPUB / FB2 / DOCX 等），星流引擎只读提取正文后体检；最多体检前 12 万字符并如实显示原文长度，不改原书、不写进度与批注。</div>' +
-      '<div class="tb-act-row"><select id="tb-st-book" class="tb-st-sel" aria-label="选择要体检的书籍">' + stellaBookOptionsInner() + '</select>' +
-      '<button type="button" class="btn" data-tb-act="stella-inspect-book" id="tb-st-book-run">体检这本书</button></div>' +
+      '<div class="tb-tip">从书库里选一本文字类书籍（TXT / EPUB / FB2 / DOCX 等），星流引擎只读提取正文后体检；最多体检前 12 万字符并如实显示原文长度，不改原书、不写进度与批注。选择即体检，也可筛选书名后按回车；每次结果会记到本次会话里，选中可直接回看。</div>' +
+      '<input id="tb-st-book-filter" class="tb-st-q tb-st-bq" type="search" autocomplete="off" aria-label="筛选可体检书籍" placeholder="筛选书单：书名 / 作者 / 格式（空格分隔多个词，回车直接体检第一本）" value="' + escP(TB.stellaBookFilter || '') + '">' +
+      '<div class="tb-act-row">' +
+      '<button type="button" class="btn ghost tb-st-step" data-tb-act="stella-book-step" data-step="-1" id="tb-st-prev-btn" title="切换到筛选结果里的上一本并自动体检（首尾循环）">‹ 上一本</button>' +
+      '<select id="tb-st-book" class="tb-st-sel" aria-label="选择要体检的书籍">' + stellaBookOptionsInner() + '</select>' +
+      '<button type="button" class="btn" data-tb-act="stella-inspect-book" id="tb-st-book-run">体检这本书</button>' +
+      '<button type="button" class="btn ghost tb-st-step" data-tb-act="stella-book-step" data-step="1" id="tb-st-next-btn" title="切换到筛选结果里的下一本并自动体检（首尾循环）">下一本 ›</button>' +
+      '</div>' +
       '<div class="tb-st-book-meta" id="tb-st-book-meta">' + escP(stellaBookMetaText()) + '</div>' +
       '<div id="tb-st-book-out">' + stellaInspectInner(TB.stellaBookInspect) + '</div>';
     h += '<h4 style="margin-top:12px">总成体检（粘贴文本 · 只读）</h4>' +
-      '<div class="tb-tip">粘贴一段正文，星流引擎把编码诊断、不可见字符、净化试算、乱码修复预览与 TXT 排版诊所串成一条只读管线；不改原文、不写书库。</div>' +
-      '<textarea id="tb-st-text" class="tb-st-ta" placeholder="把要体检的文本粘贴到这里…"></textarea>' +
+      '<div class="tb-tip">粘贴一段正文，星流引擎把编码诊断、不可见字符、净化试算、乱码修复预览与 TXT 排版诊所串成一条只读管线；不改原文、不写书库。按 Ctrl+Enter 可直接体检。</div>' +
+      '<textarea id="tb-st-text" class="tb-st-ta" placeholder="把要体检的文本粘贴到这里…（Ctrl+Enter 直接体检）"></textarea>' +
       '<div class="tb-act-row"><button type="button" class="btn gold" data-tb-act="stella-inspect" id="tb-st-run">开始体检</button>' +
-      '<button type="button" class="btn ghost" data-tb-act="stella-clear">清空结果</button></div>' +
+      '<button type="button" class="btn ghost" data-tb-act="stella-clear" id="tb-st-clear-btn">清空结果</button></div>' +
       '<div id="tb-st-inspect">' + stellaInspectInner(TB.stellaInspect) + '</div>';
     body.innerHTML = h;
     const ta = g$('#tb-st-text');
@@ -3084,13 +3423,96 @@
     const q = g$('#tb-st-q');
     if (q) {
       q.value = TB.stellaQuery || '';
-      q.addEventListener('input', function () { TB.stellaQuery = q.value || ''; stellaApplyFilter(); });
+      q.addEventListener('input', function () { TB.stellaQuery = q.value || ''; stellaApplyFilter(); stellaSaveSoon(); });
+    }
+    const bf = g$('#tb-st-book-filter');
+    if (bf) {
+      bf.addEventListener('input', function () { TB.stellaBookFilter = bf.value || ''; stellaRefreshBookSelect(); stellaSaveSoon(); });
+      bf.addEventListener('keydown', function (e) {
+        if (e.key === 'Enter' && !e.isComposing && e.keyCode !== 229) { e.preventDefault(); stellaBookFilterEnter(); }
+      });
     }
     const sel = g$('#tb-st-book');
     if (sel) {
       if (TB.stellaBookId) sel.value = TB.stellaBookId;
-      sel.addEventListener('change', function () { TB.stellaBookId = sel.value || ''; });
+      sel.addEventListener('change', function () {
+        const v = sel.value || '';
+        if (!v) {
+          TB.stellaBookId = ''; stellaBookSeq++; TB.stellaBookInspect = null;
+          const o = g$('#tb-st-book-out'); if (o) o.innerHTML = '';
+          stellaSave(); return;
+        }
+        stellaPickBook(v, { inspect: true });
+      });
     }
+    if (card) card.scrollTop = keepScroll;
+    if (keepFocus) {
+      let el2 = null;
+      try { el2 = g$(keepFocus); } catch (e) {}
+      if (el2 && body.contains(el2)) {
+        try { el2.focus({ preventScroll: true }); } catch (e) { try { el2.focus(); } catch (e2) {} }
+        if (keepSelStart != null && el2.setSelectionRange) {
+          try { el2.setSelectionRange(keepSelStart, keepSelEnd == null ? keepSelStart : keepSelEnd); } catch (e3) {}
+        }
+      }
+    }
+  }
+
+  /* 第11波 v1.3：体检结果之后给一条「下一步」——只通往已核实落点的入口，不画假按钮 */
+  function stellaIsGuest() {
+    try {
+      const s = (typeof S !== 'undefined') ? S : window.S;
+      return !!(s && s.auth && s.auth.share_mode && s.auth.user && s.auth.user.role === 'guest');
+    } catch (e) { return false; }
+  }
+
+  function stellaNextHtml(r) {
+    if (!r || !r.ok) return '';
+    const inp = r.input || {}, enc = r.encoding || {}, inv = r.invisible || {}, pf = r.purify || {};
+    const mj = r.mojibake || {}, cl = r.clinic || {}, ch = cl.changes || {};
+    const bk = inp.book || null;
+    const issues = [];
+    let cleanNeed = false, clinicNeed = false;
+    const moji = enc.mojibake || {};
+    if (enc.level === 'warn' || Number(moji.count || 0) > 0 || enc.kind === 'mojibake') {
+      issues.push('编码诊断需留意'); cleanNeed = true;
+    }
+    if (Number(inv.removed_total || 0) > 0) {
+      issues.push('可清理 ' + String(inv.removed_total) + ' 个不可见字符'); cleanNeed = true;
+    }
+    if (pf.changed || Number(pf.hits_total || 0) > 0) {
+      issues.push('净化命中 ' + String(pf.hits_total || 0) + ' 处'); cleanNeed = true;
+    }
+    if (mj.changed) { issues.push('乱码修复有候选'); cleanNeed = true; }
+    if (cl.changed) {
+      clinicNeed = true;
+      const n = Number(ch.glued || 0) + Number(ch.hardwrap || 0) + Number(ch.repeat_headers || 0) +
+        Number(ch.blank_lines || 0) + Number(ch.ads || 0);
+      issues.push('TXT 排版可优化' + (n > 0 ? ' ' + String(n) + ' 处' : ''));
+    }
+    let h = '<div class="tb-st-next">';
+    if (issues.length) {
+      h += '<div class="tb-st-next-t">下一步参考：' + escP(issues.join(' · ')) + '（体检只读，原文未改）</div>';
+    } else {
+      h += '<div class="tb-st-next-ok">没有发现需要处理的问题，可以放心继续。</div>';
+    }
+    let btns = '';
+    if (bk) {
+      btns += '<button type="button" class="btn' + (issues.length ? ' ghost' : ' gold') + '" data-tb-act="stella-open-book" data-mode="read">打开这本书 →</button>';
+      const fmt = String(bk.format || '').toLowerCase();
+      if (clinicNeed && fmt === 'txt' && !stellaIsGuest()) {
+        btns += '<button type="button" class="btn' + (cleanNeed ? ' ghost' : '') + '" data-tb-act="stella-open-book" data-mode="detail">去书籍详情用排版诊所 →</button>';
+      } else {
+        btns += '<button type="button" class="btn ghost" data-tb-act="stella-open-book" data-mode="detail">查看书籍详情</button>';
+      }
+    }
+    if (cleanNeed) {
+      btns += '<button type="button" class="btn gold" data-tb-act="stella-goto" data-panel="purify">去净化与防乱码 →</button>';
+    } else if (!bk && issues.length) {
+      btns += '<span class="tb-tip" style="margin:0">粘贴文本的排版预览就在上方；想把处理后的结果存成文件，可到书库选一本 TXT 书用排版诊所。</span>';
+    }
+    h += '<div class="tb-st-next-btns">' + btns + '</div></div>';
+    return h;
   }
 
   function stellaInspectInner(r) {
@@ -3144,18 +3566,39 @@
     if (inp.truncated) {
       h += '<div class="tb-tip">输入 ' + escP(String(inp.chars || 0)) + ' 字符，实际体检前 ' + escP(String(inp.inspected_chars || 0)) + ' 字符。</div>';
     }
+    h += stellaNextHtml(r);
     return h;
   }
 
+  function stellaOpenBook(mode) {
+    const bid = TB.stellaBookId || '';
+    if (!bid) { toastP('请先选择一本书'); return; }
+    stellaOpen = false;
+    stellaRestoreWanted = false;
+    stellaSave(false);
+    if (typeof window.closeModal === 'function') { try { window.closeModal(); } catch (e) {} }
+    if (mode === 'detail') {
+      if (typeof window.openDetail === 'function') window.openDetail(bid);
+      else toastP('书籍详情暂时打不开，请从书架进入');
+      return;
+    }
+    if (typeof window.openReader === 'function') window.openReader(bid);
+    else toastP('阅读器暂时打不开，请从书架打开这本书');
+  }
+
   async function stellaSelfcheck() {
+    const seq = ++stellaSelfSeq;
     const box = g$('#tb-st-self');
     if (box) box.innerHTML = '<div class="v2-msg">星流引擎正在自检…</div>';
     try {
       const r = await apiP('/api/engine/selfcheck');
+      if (seq !== stellaSelfSeq) return;
       TB.stellaSelf = r || {};
       const b2 = g$('#tb-st-self');
       if (b2) b2.innerHTML = stellaSelfInner();
+      stellaSave();
     } catch (e) {
+      if (seq !== stellaSelfSeq) return;
       const b2 = g$('#tb-st-self');
       if (b2) b2.innerHTML = '<div class="tb-warn">自检失败：' + escP(errText(e)) + '</div>';
     }
@@ -3163,63 +3606,170 @@
 
   async function stellaInspectRun() {
     const ta = g$('#tb-st-text');
-    const out = g$('#tb-st-inspect');
-    if (!ta || !out) return;
+    if (!ta) return;
     const text = ta.value || '';
     TB.stellaText = text;
+    stellaSaveSoon();
     if (!text.trim()) { toastP('请先粘贴要体检的文本'); return; }
+    const seq = ++stellaTextSeq;
     const btn = g$('#tb-st-run');
     if (btn) { btn.disabled = true; btn.textContent = '体检中…'; }
-    out.innerHTML = '<div class="v2-msg">星流引擎正在体检…</div>';
+    const out = g$('#tb-st-inspect');
+    if (out) out.innerHTML = '<div class="v2-msg">星流引擎正在体检…</div>';
     try {
       const r = await postP('/api/engine/inspect', { text: text });
+      if (seq !== stellaTextSeq) return;
       TB.stellaInspect = r || {};
-      out.innerHTML = stellaInspectInner();
+      const o2 = g$('#tb-st-inspect');
+      if (o2) o2.innerHTML = stellaInspectInner();
+      stellaSave();
     } catch (e) {
+      if (seq !== stellaTextSeq) return;
       TB.stellaInspect = null;
-      out.innerHTML = '<div class="tb-warn">体检失败：' + escP(errText(e)) + '</div>';
+      const o2 = g$('#tb-st-inspect');
+      if (o2) o2.innerHTML = '<div class="tb-warn">体检失败：' + escP(errText(e)) + '</div>';
     }
-    const b2 = g$('#tb-st-run');
-    if (b2) { b2.disabled = false; b2.textContent = '开始体检'; }
+    if (seq === stellaTextSeq) {
+      const b2 = g$('#tb-st-run');
+      if (b2) { b2.disabled = false; b2.textContent = '开始体检'; }
+    }
   }
 
   function stellaInspectClear() {
+    stellaTextSeq++;
     TB.stellaInspect = null;
     const out = g$('#tb-st-inspect');
     if (out) out.innerHTML = '';
+    stellaSave();
   }
 
   async function stellaInspectBookRun() {
     const sel = g$('#tb-st-book');
-    const out = g$('#tb-st-book-out');
-    const btn = g$('#tb-st-book-run');
     const bid = (sel && sel.value) || TB.stellaBookId || '';
     if (!bid) { toastP('请先选择一本要体检的书'); return; }
     TB.stellaBookId = bid;
+    const seq = ++stellaBookSeq;
+    TB.stellaBookInspect = null;
+    const btn = g$('#tb-st-book-run');
     if (btn) { btn.disabled = true; btn.textContent = '体检中…'; }
+    const out = g$('#tb-st-book-out');
     if (out) out.innerHTML = '<div class="v2-msg">星流引擎正在读书体检…</div>';
     try {
       const r = await postP('/api/engine/inspect_book', { book_id: bid });
+      stellaCachePut(bid, r || {});
+      if (seq !== stellaBookSeq || TB.stellaBookId !== bid) { stellaSave(); return; }
       TB.stellaBookInspect = r || {};
-      if (out) out.innerHTML = stellaInspectInner(r || {});
+      const o2 = g$('#tb-st-book-out');
+      if (o2) o2.innerHTML = stellaInspectInner(r || {});
+      stellaRefreshBookSelect();
     } catch (e) {
+      if (seq !== stellaBookSeq || TB.stellaBookId !== bid) return;
       TB.stellaBookInspect = null;
-      if (out) out.innerHTML = '<div class="tb-warn">书籍体检失败：' + escP(errText(e)) + '</div>';
+      const o2 = g$('#tb-st-book-out');
+      if (o2) o2.innerHTML = '<div class="tb-warn">书籍体检失败：' + escP(errText(e)) + '</div>';
     }
-    const b2 = g$('#tb-st-book-run');
-    if (b2) { b2.disabled = false; b2.textContent = '体检这本书'; }
+    if (seq === stellaBookSeq) {
+      const b2 = g$('#tb-st-book-run');
+      if (b2) { b2.disabled = false; b2.textContent = '体检这本书'; }
+      stellaSave();
+    }
+  }
+
+  /* ---- 第11波 v1.3：重置面板（两步确认，只清 UI 现场，不动书库）---- */
+  function stellaResetBtnPaint() {
+    const btn = g$('#tb-st-reset-btn');
+    if (!btn) return;
+    btn.textContent = stellaResetArmed ? '再点一次确认重置' : '重置面板';
+    btn.classList.toggle('armed', !!stellaResetArmed);
+  }
+
+  function stellaResetWorkspace() {
+    stellaLoadSeq++; stellaTextSeq++; stellaBookSeq++; stellaSelfSeq++;
+    TB.stellaQuery = ''; TB.stellaLayer = ''; TB.stellaState = '';
+    TB.stellaBookFilter = ''; TB.stellaBookJump = null; TB.stellaAutoInspect = false;
+    TB.stellaBookId = ''; TB.stellaBookInspect = null; TB.stellaBookCache = {};
+    TB.stellaText = ''; TB.stellaInspect = null; TB.stellaSelf = null; TB.stellaReport = null;
+    TB.stellaErr = '';
+    try { sessionStorage.removeItem(stellaWsKey()); } catch (e) {}
+    if (g$('#tb-st-body')) {
+      renderStella();
+      if (TB.stella) stellaLoad();
+      stellaSave();
+    }
+    toastP('已重置 STELLA 面板（书库未改动）');
+  }
+
+  function stellaResetClick() {
+    if (!stellaResetArmed) {
+      stellaResetArmed = true;
+      if (stellaResetTimer) clearTimeout(stellaResetTimer);
+      stellaResetTimer = setTimeout(function () {
+        stellaResetTimer = null; stellaResetArmed = false; stellaResetBtnPaint();
+      }, 4000);
+      stellaResetBtnPaint();
+      toastP('再点一次「确认重置」将清空筛选、选书、草稿与本次体检缓存（不影响书库）');
+      return;
+    }
+    if (stellaResetTimer) { clearTimeout(stellaResetTimer); stellaResetTimer = null; }
+    stellaResetArmed = false;
+    stellaResetWorkspace();
   }
 
   /* 第10波 v1.2：对其他模块（书籍详情）暴露只读入口，用于一键打开 STELLA 体检 */
   window.ShugeToolbox = {
     open: function (which) { openModal(which); },
-    openStellaForBook: function (book) { openStellaModal(book || null); }
+    openStellaForBook: function (book) { openStellaModal(book || null); },
+    onModalClose: function () {
+      if (stellaRestoreWanted) stellaRestoreWanted = false;
+      if (stellaOpen) { stellaOpen = false; stellaSave(false); }
+    },
+    onOtherModal: function () {
+      if (stellaOpen || stellaRestoreWanted) { stellaOpen = false; stellaRestoreWanted = false; stellaSave(false); }
+    },
+    stellaIdle: function () {
+      const b = g$('#tb-st-body');
+      return !b || !b.hasAttribute('data-stella-busy');
+    }
   };
+
+  /* 第11波 v1.3：刷新页面后等应用就绪，再按需回到 STELLA 工作现场 */
+  function maybeRestoreStella() {
+    let tries = 0;
+    const tick = function () {
+      tries++;
+      const ready = !!window.__SHUGE_READY__;
+      if (!ready) {
+        if (tries < 60) setTimeout(tick, 200);
+        else if (stellaRestoreWanted) { stellaRestoreWanted = false; }
+        return;
+      }
+      if (stellaNeedsRestore) stellaRestoreWorkspace();
+      const modal = g$('#modal');
+      if (modal && modal.classList.contains('on')) {
+        if (stellaRestoreWanted) { stellaRestoreWanted = false; stellaSave(false); }
+        return;
+      }
+      const login = g$('#login'), setup = g$('#setup'), editor = g$('#editor');
+      const blocked = (login && login.classList.contains('on')) || (setup && setup.classList.contains('on')) ||
+        (editor && editor.classList.contains('on'));
+      if (blocked) {
+        if (tries < 60) { setTimeout(tick, 200); return; }
+        if (stellaRestoreWanted) { stellaRestoreWanted = false; stellaSave(false); }
+        return;
+      }
+      if (stellaRestoreWanted) {
+        stellaRestoreWanted = false;
+        openStellaModal();
+      }
+    };
+    setTimeout(tick, 300);
+  }
 
   /* ================= 启动 ================= */
   function boot() {
     injectStyle();
     bootObserver();
+    maybeRestoreStella();
   }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot);
   else boot();

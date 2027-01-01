@@ -71,9 +71,9 @@ def ok(name, cond, detail=""):
 # ---------------------------------------------------------------------------
 def run_unit(tmp):
     # ---------- 1. 声明式清单 ----------
-    ok("引擎标识常量一致（STELLA / 星流引擎 / 1.2.0）",
+    ok("引擎标识常量一致（STELLA / 星流引擎 / 1.3.0）",
        STELLA.ENGINE_ID == "stella" and STELLA.ENGINE_CODE == "STELLA"
-       and STELLA.ENGINE_NAME == "星流引擎" and STELLA.ENGINE_VERSION == "1.2.0",
+       and STELLA.ENGINE_NAME == "星流引擎" and STELLA.ENGINE_VERSION == "1.3.0",
        (STELLA.ENGINE_ID, STELLA.ENGINE_CODE, STELLA.ENGINE_NAME, STELLA.ENGINE_VERSION))
     layer_ids = [l["id"] for l in STELLA.LAYERS]
     ok("六大舱 id 与顺序固定（解析/净化/检索/整理/守护/联通）",
@@ -651,8 +651,8 @@ def run_http_e2e(tmp):
            and "which === 'stella'" in tb, "")
         st, body, _ = c.req("GET", "/sw.js")
         sw = body.decode("utf-8", "replace")
-        ok("GET /sw.js 缓存名已升 shell-29",
-           st == 200 and "shuge-v29-20270101-shell-29" in sw, st)
+        ok("GET /sw.js 缓存名已升 shell-30",
+           st == 200 and "shuge-v30-20270101-shell-30" in sw, st)
         st, body, _ = c.req("GET", "/index.html")
         idx = body.decode("utf-8", "replace")
         ok("GET /index.html 引用 toolbox.js 且无外域资源",
@@ -712,8 +712,8 @@ def run_http_e2e(tmp):
               layerHeads: Array.from(document.querySelectorAll('.tb-st-layer > summary')).map(x => x.textContent.replace(/\\s+/g, ' ').trim()),
               badges: Array.from(document.querySelectorAll('.tb-st-cap .tb-badge')).map(x => x.textContent.trim())
             })""")
-            ok("STELLA 面板渲染：标题含 v1.2.0、6 舱展开、30 项能力卡片",
-               v["card"] and "星流引擎 · STELLA" in v["title"] and "v1.2.0" in v["title"]
+            ok("STELLA 面板渲染：标题含 v1.3.0、6 舱展开、30 项能力卡片",
+               v["card"] and "星流引擎 · STELLA" in v["title"] and "v1.3.0" in v["title"]
                and v["layers"] == 6 and v["caps"] == 30 and v["ta"] and v["run"], v)
             ok("六舱标题含徽标与舱名（解析/净化/检索/整理/守护/联通）",
                all(x.startswith(b + " ") or b in x for x, b in

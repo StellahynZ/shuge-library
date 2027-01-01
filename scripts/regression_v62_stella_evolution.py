@@ -2,8 +2,8 @@
 # -*- coding: utf-8 -*-
 r"""星流书阁 v62 回归：星流引擎 · STELLA v1.1 演化（目录检索 / 书籍一键体检 / 总成报告 / 自检扩到 14→15 项）。
 
-（当前被测版本随主线升级到 v1.2.0：自检 15 项（新增 catalog 能力清单完整性）、SW 缓存 shell-29，
-版本号断言同步为 1.2.0；v1.2 新增的能力直达 / 书籍详情快捷入口 / JSON 导出由 v63 回归覆盖。）
+（当前被测版本随主线升级到 v1.3.0：自检 15 项（新增 catalog 能力清单完整性）、SW 缓存 shell-30，
+版本号断言同步为 1.3.0；v1.2 新增的能力直达 / 书籍详情快捷入口 / JSON 导出由 v63 回归覆盖。）
 
 覆盖:
   1) 目录检索 filter_overview：按关键词（多词 AND，英文不区分大小写）/ 舱 / 状态筛选，
@@ -76,8 +76,8 @@ def _cjk(s):
 # ---------------------------------------------------------------------------
 def run_unit(tmp):
     # ---------- 1. 版本与错误码定义 ----------
-    ok("STELLA 引擎版本已到 1.2.0+（当前 1.2.0）",
-       STELLA.ENGINE_VERSION == "1.2.0" and STELLA.health_brief()["version"] == "1.2.0",
+    ok("STELLA 引擎版本已到 1.3.0+（当前 1.3.0）",
+       STELLA.ENGINE_VERSION == "1.3.0" and STELLA.health_brief()["version"] == "1.3.0",
        STELLA.ENGINE_VERSION)
     errs = {e[0]: e for e in STELLA._STELLA_ERRORS}
     ok("新增错误码 SH-STELLA-003(400) / SH-STELLA-004(400)",
@@ -186,8 +186,8 @@ def run_unit(tmp):
     ok("manual 自检：离线说明书 43 节 · 3 份来源（ok）",
        byid["manual"]["level"] == "ok" and "43 节" in byid["manual"]["detail"]
        and "3 份来源" in byid["manual"]["detail"], byid["manual"])
-    ok("sw 自检：离线外壳缓存 shell-29（ok）",
-       byid["sw"]["level"] == "ok" and "shuge-v29-20270101-shell-29" in byid["sw"]["detail"], byid["sw"])
+    ok("sw 自检：离线外壳缓存 shell-30（ok）",
+       byid["sw"]["level"] == "ok" and "shuge-v30-20270101-shell-30" in byid["sw"]["detail"], byid["sw"])
     ok("自检汇总无异常", sc["summary"]["fail"] == 0 and sc["summary"]["warn"] == 0, sc["summary"])
 
     # ---------- 4. 书籍只读体检 inspect_book（DummyCore） ----------
@@ -306,7 +306,7 @@ def run_unit(tmp):
        (rep.get("filename"), rep.get("bytes")))
     ok("Markdown 报告抬头与三章齐全",
        c.startswith("# 星流书阁 · 星流引擎 STELLA 总成报告\n")
-       and "- 引擎：星流引擎 · STELLA v1.2.0" in c
+       and "- 引擎：星流引擎 · STELLA v1.3.0" in c
        and "## 一、能力总览" in c and "## 二、能力明细" in c and "## 三、引擎自检" in c
        and "30 项能力 · 6 个舱：" in c, c[:240])
     ok("Markdown 报告含六舱明细表与 15 项自检行",
@@ -325,7 +325,7 @@ def run_unit(tmp):
        rj.get("format") == "json" and (rj.get("filename") or "").endswith(".json")
        and rj.get("mime") == "application/json; charset=utf-8"
        and rj.get("bytes") == len((rj.get("content") or "").encode("utf-8"))
-       and jo.get("ok") is True and (jo.get("engine") or {}).get("version") == "1.2.0"
+       and jo.get("ok") is True and (jo.get("engine") or {}).get("version") == "1.3.0"
        and (jo.get("overview") or {}).get("summary", {}).get("capabilities") == 30
        and (jo.get("selfcheck") or {}).get("summary", {}).get("total") == 15, (rj.get("filename"), list(jo)))
     bad_fmt = False
@@ -396,7 +396,7 @@ def run_cli(tmp):
     ok("CLI report --json：返回 Markdown 报告信封",
        rc == 0 and rj.get("format") == "md" and rj.get("bytes", 0) > 3000
        and (rj.get("content") or "").startswith("# 星流书阁 · 星流引擎 STELLA 总成报告")
-       and (rj.get("content") or "").find("v1.2.0") >= 0, (rc, out[:160], err[:200]))
+       and (rj.get("content") or "").find("v1.3.0") >= 0, (rc, out[:160], err[:200]))
     fp = os.path.join(tmp, "stella-report.md")
     rc, out, err = _run_cli(["report", "--out", fp])
     ok("CLI report --out：写出 Markdown 文件并打印字节数",
@@ -602,10 +602,10 @@ def run_http_e2e(tmp):
         # ---------- GET /api/engine/report ----------
         st, rep = c.get_json("/api/engine/report?format=md")
         rc_ = rep.get("content") or ""
-        ok("GET /api/engine/report?format=md：200，抬头/v1.2.0/三章/字节数自洽",
+        ok("GET /api/engine/report?format=md：200，抬头/v1.3.0/三章/字节数自洽",
            st == 200 and rep.get("ok") is True and rep.get("format") == "md"
            and rc_.startswith("# 星流书阁 · 星流引擎 STELLA 总成报告")
-           and "STELLA v1.2.0" in rc_ and "## 一、能力总览" in rc_ and "## 二、能力明细" in rc_
+           and "STELLA v1.3.0" in rc_ and "## 一、能力总览" in rc_ and "## 二、能力明细" in rc_
            and "## 三、引擎自检" in rc_ and "离线说明书" in rc_
            and rep.get("bytes") == len(rc_.encode("utf-8"))
            and re.match(r"^stella-report-\d{8}-\d{6}\.md$", rep.get("filename") or ""),
@@ -705,7 +705,7 @@ def run_http_e2e(tmp):
                "stella-inspect-book", "stella-report")), st)
         st, body, _ = c.req("GET", "/sw.js")
         sw = body.decode("utf-8", "replace")
-        ok("GET /sw.js 缓存名已升 shell-29", st == 200 and "shuge-v29-20270101-shell-29" in sw, st)
+        ok("GET /sw.js 缓存名已升 shell-30", st == 200 and "shuge-v30-20270101-shell-30" in sw, st)
 
         # ---------- 浏览器 UI ----------
         try:
@@ -755,8 +755,8 @@ def run_http_e2e(tmp):
               reportBtn: !!document.querySelector('[data-tb-act="stella-report"]'),
               caps: document.querySelectorAll('.tb-st-cap').length
             })""")
-            ok("STELLA v1.2 面板：标题含 v1.2.0，检索框 / 7 个舱筛选 / 4 个状态筛选 / 导出报告按钮就位",
-               "v1.2.0" in v["title"] and v["q"] and len(v["layerChips"]) == 7
+            ok("STELLA v1.2 面板：标题含 v1.3.0，检索框 / 7 个舱筛选 / 4 个状态筛选 / 导出报告按钮就位",
+               "v1.3.0" in v["title"] and v["q"] and len(v["layerChips"]) == 7
                and len(v["stateChips"]) == 4 and v["reportBtn"] and v["caps"] == 30
                and "共 30 项能力" in v["match"] and "6 个舱" in v["match"], v)
             ok("可体检书单：含样书且标明 TXT 格式，元信息写明可体检数量",
@@ -868,9 +868,9 @@ def run_http_e2e(tmp):
               msg: (document.getElementById('tb-st-report') || {}).textContent || '',
               toast: (document.getElementById('toast') || {}).textContent || ''
             })""")
-            ok("点「导出总成报告」：请求 /api/engine/report 200 且报告内容含 v1.2.0 与自检章节",
+            ok("点「导出总成报告」：请求 /api/engine/report 200 且报告内容含 v1.3.0 与自检章节",
                rep_resp.status == 200 and str(rep_json.get("content", "")).startswith("# 星流书阁 · 星流引擎 STELLA 总成报告")
-               and "STELLA v1.2.0" in str(rep_json.get("content", "")) and "## 三、引擎自检" in str(rep_json.get("content", "")),
+               and "STELLA v1.3.0" in str(rep_json.get("content", "")) and "## 三、引擎自检" in str(rep_json.get("content", "")),
                (rep_resp.status, str(rep_json)[:160]))
             ok("导出后面板显示上次导出文件名 / 字节数 / 格式并弹出提示",
                "stella-report-" in rp["msg"] and "字节" in rp["msg"] and "格式 md" in rp["msg"]

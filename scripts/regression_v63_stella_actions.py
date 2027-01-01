@@ -5,10 +5,10 @@ r"""星流书阁 v63 回归：星流引擎 · STELLA v1.2（能力直达 / 书�
 覆盖:
   1) 自检新增第 15 项 catalog（能力清单完整性）：6 舱 30 项、id 无重复、探测覆盖 30/30、
      顺序固定在 errors 之后 / static 之前；破坏清单时能如实报出问题（重复 id / 未知舱 / 未登记探测 / 缺字段）；
-  2) 报告与 CLI：Markdown / JSON 报告含 v1.2.0 与 15 项自检（含 catalog 行）；
+  2) 报告与 CLI：Markdown / JSON 报告含 v1.3.0 与 15 项自检（含 catalog 行）；
   3) 前端接线（静态）：toolbox.js 的 STELLA_GOTO 映射（10 项能力 / 13 个直达按钮，只连已核实面板）、
      stellaGotoCap / ShugeToolbox.openStellaForBook / 导出 JSON 按钮；app.js 书籍详情「STELLA 体检」按钮与动作；
-     sw.js 缓存 shell-29；
+     sw.js 缓存 shell-30；
   4) HTTP 端到端（隔离临时实例）：/api/engine 与 /api/engine/selfcheck（15 项）/report（md/json）
      带 catalog；/api/engine/books 只列文字类（PDF 不出现）；
   5) 浏览器 UI（Playwright）：STELLA 面板 30 项里恰好 10 项带 13 个直达按钮；
@@ -106,8 +106,8 @@ def ok(name, cond, detail=""):
 # 单元用例
 # ---------------------------------------------------------------------------
 def run_unit(tmp):
-    ok("STELLA 引擎版本升到 1.2.0",
-       STELLA.ENGINE_VERSION == "1.2.0" and STELLA.health_brief()["version"] == "1.2.0",
+    ok("STELLA 引擎版本升到 1.3.0",
+       STELLA.ENGINE_VERSION == "1.3.0" and STELLA.health_brief()["version"] == "1.3.0",
        STELLA.ENGINE_VERSION)
     ok("引擎边界文案包含「能力直达」",
        "能力直达" in STELLA.ENGINE_BOUNDARY and "总成层" in STELLA.ENGINE_BOUNDARY,
@@ -146,11 +146,11 @@ def run_unit(tmp):
     ok("恢复清单后 _catalog_issues 重新为空（不污染模块状态）",
        STELLA._catalog_issues() == [] and len(STELLA.CAPABILITIES) == 30, len(STELLA.CAPABILITIES))
 
-    # ---------- 2. 报告含 15 项自检与 v1.2.0 ----------
+    # ---------- 2. 报告含 15 项自检与 v1.3.0 ----------
     rep = STELLA.build_report(None, "md")
     rc = rep.get("content") or ""
-    ok("Markdown 报告抬头为 STELLA v1.2.0 且边界含能力直达",
-       "- 引擎：星流引擎 · STELLA v1.2.0" in rc and "能力直达" in rc, rc[:220])
+    ok("Markdown 报告抬头为 STELLA v1.3.0 且边界含能力直达",
+       "- 引擎：星流引擎 · STELLA v1.3.0" in rc and "能力直达" in rc, rc[:220])
     sec = rc.split("## 三、引擎自检", 1)[1].split("\n---", 1)[0] if "## 三、引擎自检" in rc else ""
     rows = [ln for ln in sec.splitlines()
             if ln.startswith("| ") and not ln.startswith("| 检查项") and not ln.startswith("|---")]
@@ -182,7 +182,7 @@ def run_unit(tmp):
     ok("app.js 书籍详情含「STELLA 体检」按钮与只读动作",
        'data-mact="stella"' in appjs and "STELLA 体检" in appjs
        and "act === 'stella'" in appjs and "openStellaForBook" in appjs, "")
-    ok("sw.js 缓存名已升 shell-29", "shuge-v29-20270101-shell-29" in swjs, "")
+    ok("sw.js 缓存名已升 shell-30", "shuge-v30-20270101-shell-30" in swjs, "")
 
 
 # ---------------------------------------------------------------------------
@@ -218,8 +218,8 @@ def run_cli(tmp):
     rc, out, err = _run_cli(["report", "--json"])
     rj = _json_of(out)
     rc_ = rj.get("content") or ""
-    ok("CLI report --json：Markdown 内容含 v1.2.0 与「能力清单完整性」自检行",
-       rc == 0 and rj.get("format") == "md" and "STELLA v1.2.0" in rc_
+    ok("CLI report --json：Markdown 内容含 v1.3.0 与「能力清单完整性」自检行",
+       rc == 0 and rj.get("format") == "md" and "STELLA v1.3.0" in rc_
        and "| 能力清单完整性 | 通过 |" in rc_, (rc, rj.get("format"), len(rc_)))
     fpj = os.path.join(tmp, "v63-report.json")
     rc, out, err = _run_cli(["report", "--format", "json", "--out", fpj, "--json"])
@@ -352,8 +352,8 @@ def run_http_e2e(tmp):
 
         # ---------- 引擎总览 / 自检 / 报告 ----------
         st, ov = c.get_json("/api/engine")
-        ok("GET /api/engine：版本 1.2.0、6 舱 30 项、边界含能力直达",
-           st == 200 and (ov.get("engine") or {}).get("version") == "1.2.0"
+        ok("GET /api/engine：版本 1.3.0、6 舱 30 项、边界含能力直达",
+           st == 200 and (ov.get("engine") or {}).get("version") == "1.3.0"
            and (ov.get("summary") or {}).get("capabilities") == 30
            and (ov.get("summary") or {}).get("layers") == 6
            and "能力直达" in ((ov.get("engine") or {}).get("boundary") or ""), (st, (ov.get("engine") or {})))
@@ -372,8 +372,8 @@ def run_http_e2e(tmp):
         sec = rc_.split("## 三、引擎自检", 1)[1].split("\n---", 1)[0] if "## 三、引擎自检" in rc_ else ""
         rows = [ln for ln in sec.splitlines()
                 if ln.startswith("| ") and not ln.startswith("| 检查项") and not ln.startswith("|---")]
-        ok("GET /api/engine/report?format=md：v1.2.0、15 行自检、含能力清单完整性",
-           st == 200 and rep.get("ok") is True and "STELLA v1.2.0" in rc_ and len(rows) == 15
+        ok("GET /api/engine/report?format=md：v1.3.0、15 行自检、含能力清单完整性",
+           st == 200 and rep.get("ok") is True and "STELLA v1.3.0" in rc_ and len(rows) == 15
            and any("| 能力清单完整性 | 通过 |" in r for r in rows)
            and rep.get("bytes") == len(rc_.encode("utf-8"))
            and re.match(r"^stella-report-\d{8}-\d{6}\.md$", rep.get("filename") or ""),
@@ -390,8 +390,8 @@ def run_http_e2e(tmp):
                    for x in (rjo.get("selfcheck") or {}).get("checks") or []), (st, repj.get("filename")))
         st, hh = c.get_json("/api/health")
         eng = hh.get("engine") if isinstance(hh, dict) else None
-        ok("GET /api/health 的 engine 标识版本为 1.2.0",
-           st == 200 and isinstance(eng, dict) and eng.get("version") == "1.2.0", (st, eng))
+        ok("GET /api/health 的 engine 标识版本为 1.3.0",
+           st == 200 and isinstance(eng, dict) and eng.get("version") == "1.3.0", (st, eng))
 
         # ---------- 可体检书单只列文字类 ----------
         st, bk = c.get_json("/api/engine/books")
@@ -416,7 +416,7 @@ def run_http_e2e(tmp):
            and "act === 'stella'" in appjs and "openStellaForBook" in appjs, st)
         st, body, _ = c.req("GET", "/sw.js")
         sw = body.decode("utf-8", "replace")
-        ok("GET /sw.js 缓存名已升 shell-29", st == 200 and "shuge-v29-20270101-shell-29" in sw, st)
+        ok("GET /sw.js 缓存名已升 shell-30", st == 200 and "shuge-v30-20270101-shell-30" in sw, st)
 
         # ---------- 浏览器 UI ----------
         try:
@@ -439,7 +439,8 @@ def run_http_e2e(tmp):
             pg.click('#tb-entry [data-tb-open="stella"]')
             pg.wait_for_function(
                 "() => { const b = document.getElementById('tb-st-body');"
-                " return !!b && document.querySelectorAll('.tb-st-layer').length === 6"
+                " return !!b && !b.hasAttribute('data-stella-busy')"
+                " && document.querySelectorAll('.tb-st-layer').length === 6"
                 " && document.querySelectorAll('.tb-st-cap').length === 30; }", timeout=15000)
 
         with sync_playwright() as pw:
@@ -483,8 +484,8 @@ def run_http_e2e(tmp):
                 maintCount: document.querySelectorAll('.tb-st-jump[data-cap="maint"]').length
               };
             }""")
-            ok("STELLA v1.2 面板：标题含 v1.2.0，30 项里 10 项带 13 个直达按钮且映射与预期一致",
-               "v1.2.0" in gv["title"] and gv["total"] == EXPECTED_GOTO_BUTTONS
+            ok("STELLA v1.2 面板：标题含 v1.3.0，30 项里 10 项带 13 个直达按钮且映射与预期一致",
+               "v1.3.0" in gv["title"] and gv["total"] == EXPECTED_GOTO_BUTTONS
                and gv["capCount"] == len(EXPECTED_GOTO) and gv["map"] == EXPECTED_GOTO,
                (gv["title"], gv["total"], gv["capCount"], gv["map"]))
             ok("直达按钮样式文案与快捷入口 / 双导出按钮就位",
@@ -593,7 +594,7 @@ def run_http_e2e(tmp):
               dis: (document.getElementById('tb-st-book-run') || {}).disabled || false
             })""")
             ok("书籍详情点「STELLA 体检」：打开 STELLA 面板并自动只读体检该样书",
-               "v1.2.0" in au["title"] and au["sel"] == bid and "TXT" in au["tip"]
+               "v1.3.0" in au["title"] and au["sel"] == bid and "TXT" in au["tip"]
                and "只读提取" in au["tip"] and ("原文 %d 字符" % len(SAMPLE)) in au["tip"]
                and au["chks"] == 5 and au["prevs"] == 1 and au["prevTxt"].startswith("第一章 标题\n")
                and au["btn"] == "体检这本书" and au["dis"] is False, au)
