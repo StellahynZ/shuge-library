@@ -493,7 +493,7 @@ def run_icons():
         ok("%s 尺寸 %dx%d" % (path, size, size), dims == (size, size), dims)
     st, body, h = req("GET", "/sw.js")
     sw = body.decode("utf-8", "ignore") if isinstance(body, bytes) else str(body)
-    ok("SW 缓存名已升 shell-25", st == 200 and "shuge-v29-20270101-shell-25" in sw, "HTTP %s" % st)
+    ok("SW 缓存名已升 shell-26", st == 200 and "shuge-v29-20270101-shell-26" in sw, "HTTP %s" % st)
     st, body, h = req("GET", "/manifest.webmanifest")
     mf = body.decode("utf-8", "ignore") if isinstance(body, bytes) else str(body)
     ok("manifest 引用三枚图标", st == 200 and all(x in mf for x in expect.keys()), "HTTP %s" % st)
@@ -589,7 +589,10 @@ def run_ui(book_id):
         ok("Playwright 可用", False, repr(e))
         return
 
-    CHROME = "/usr/local/bin/chromium"
+    CHROME = os.environ.get("CHROME_PATH", "")
+    if not CHROME:
+        CHROME = (r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe" if os.name == "nt"
+                  else "/usr/local/bin/chromium")
     results = []
 
     with sync_playwright() as pw:
@@ -631,8 +634,8 @@ def run_ui(book_id):
             results.append((tag + " 笔记入口隐藏", hidden))
 
             # 刷新保持
-            pg.reload()
-            pg.wait_for_function("() => typeof S !== 'undefined'", timeout=15000)
+            pg.reload(wait_until="domcontentloaded")
+            pg.wait_for_function("() => typeof S !== 'undefined'", timeout=30000)
             pg.wait_for_timeout(300)
             dismiss()
             fo2 = pg.evaluate("() => document.body.classList.contains('fo-sidebar_notes')")
