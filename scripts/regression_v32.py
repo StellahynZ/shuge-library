@@ -172,7 +172,7 @@ def main():
     proc = subprocess.Popen(
         [sys.executable, "server.py", "--port", str(PORT), "--library", LIB,
          "--data-dir", DATA, "--config", CFG, "--host", "127.0.0.1", "--no-browser"],
-        cwd=REPO, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+        cwd=REPO, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     if not _wait_ready():
         ok("临时实例启动", False, "超时未就绪")
         _cleanup()
@@ -635,7 +635,7 @@ def run_ui(book_id):
 
             # 刷新保持
             pg.reload(wait_until="domcontentloaded")
-            pg.wait_for_function("() => typeof S !== 'undefined'", timeout=30000)
+            pg.wait_for_function("() => typeof S !== 'undefined' && Array.isArray(S.books) && S.books.length > 0", timeout=30000)
             pg.wait_for_timeout(300)
             dismiss()
             fo2 = pg.evaluate("() => document.body.classList.contains('fo-sidebar_notes')")
