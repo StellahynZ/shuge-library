@@ -22,7 +22,7 @@ MEDIA = {
     "docm": "application/vnd.ms-word.document.macroEnabled.12", "doc": "application/msword",
     "odt": "application/vnd.oasis.opendocument.text", "rtf": "application/rtf",
     "umd": "application/octet-stream", "lit": "application/x-ms-reader", "lrf": "application/octet-stream",
-    "cbz": "application/vnd.comicbook+zip", "cbr": "application/vnd.comicbook-rar",
+    "cbz": "application/vnd.comicbook+zip", "cbc": "application/vnd.comicbook+zip", "cbr": "application/vnd.comicbook-rar",
     "cb7": "application/octet-stream", "cbt": "application/x-cbt",
 }
 

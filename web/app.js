@@ -1027,7 +1027,7 @@ function renderSetup(changing) {
     '<div class="setup-row"><input id="setup-path" placeholder="例如：D:\\小说" value="' + esc(cur) + '" autocomplete="off"><button class="setup-btn" data-act="pick-folder">浏览…</button></div>' +
     '<div class="setup-row"><button class="setup-btn primary" data-act="do-setup" style="flex:1">' + (changing ? '使用这个文件夹' : '开始整理我的书架') + '</button></div>' +
     '<div class="setup-msg" id="setup-msg"></div>' +
-    '<div class="setup-tips"><b>支持</b>：EPUB · KEPUB · PDF · TXT/TXTZ/MD · FB2/FBZ · HTML/HTMLZ · DOCX · ODT · RTF · UMD · MOBI/AZW/AZW3/AZW8/KF8/KFX · LIT · LRF · TCR · SNB · PML/PMLZ · RB · CHM · DjVu · PDB · OEB · LRS · XPS/OXPS · 漫画 CBZ/CBR/CB7/CBT，以及 ZIP/RAR/7Z/TAR/GZ/BZ2/XZ 压缩包（解压入库）<br><b>整理</b>：解压、修复 EPUB、TXT 转 EPUB、合并/拆分、去重、批量替换、全文搜索<br><b>隐私</b>：默认只监听本机 127.0.0.1，不联网；进度、标签、书签、批注都存在 data\\library.db</div>' +
+    '<div class="setup-tips"><b>支持</b>：EPUB · KEPUB · PDF · TXT/TXTZ/MD · FB2/FBZ · HTML/HTMLZ · DOCX · ODT · RTF · UMD · MOBI/AZW/AZW3/AZW8/KF8/KFX · LIT · LRF · TCR · SNB · PML/PMLZ · RB · CHM · DjVu · PDB · OEB · LRS · XPS/OXPS · 漫画 CBZ/CBC/CBR/CB7/CBT，以及 ZIP/RAR/7Z/TAR/GZ/BZ2/XZ 压缩包（解压入库）<br><b>整理</b>：解压、修复 EPUB、TXT 转 EPUB、合并/拆分、去重、批量替换、全文搜索<br><b>隐私</b>：默认只监听本机 127.0.0.1，不联网；进度、标签、书签、批注都存在 data\\library.db</div>' +
     '</div>';
   const el = $('#setup-path'); if (el) el.focus();
 }
@@ -1211,9 +1211,9 @@ const FMT_LABELS = {
   rb: 'RB', chm: 'CHM', djvu: 'DJVU', djv: 'DJVU', txtz: 'TXTZ', htmlz: 'HTMLZ', oeb: 'OEB',
   fbz: 'FBZ', kfx: 'KFX', azw4: 'AZW4', xps: 'XPS', oxps: 'OXPS',
   lrs: 'LRS', kepub: 'KEPUB', azw8: 'AZW8', kf8: 'KF8', mobi8: 'MOBI8', ibooks: 'IBOOKS', oebzip: 'OEBZIP',
-  cbz: 'CBZ', cbr: 'CBR', cb7: 'CB7', cbt: 'CBT',
+  cbz: 'CBZ', cbc: 'CBC', cbr: 'CBR', cb7: 'CB7', cbt: 'CBT',
 };
-const COMIC_EXT_LIST = ['cbz', 'cbr', 'cb7', 'cbt'];
+const COMIC_EXT_LIST = ['cbz', 'cbc', 'cbr', 'cb7', 'cbt'];
 const TEXT_EXT_LIST = ['txt', 'fb2', 'fbz', 'html', 'htm', 'xhtml', 'htmlz', 'txtz', 'docx', 'docm', 'odt', 'rtf', 'md', 'markdown', 'umd', 'mobi', 'prc', 'pdb', 'azw', 'azw3', 'azw8', 'kf8', 'mobi8', 'azw4', 'kfx', 'doc', 'lit', 'lrf', 'tcr', 'snb', 'pml', 'pmlz', 'rb', 'oeb', 'lrs', 'chm', 'djvu', 'djv', 'xps', 'oxps'];
 // 冷门文档格式（PML/PMLZ、FBZ、TXTZ、HTMLZ、OEB、LRS、TCR 等）由内置标准库解析；保留空列表兼容旧逻辑。
 const UNSUPPORTED_TEXT_EXT_LIST = [];
@@ -1224,18 +1224,18 @@ const FMT_GROUP_DEFS = [
   { key: 'ebook', label: '电子书', exts: ['epub', 'ibooks', 'oebzip', 'kepub', 'mobi', 'azw', 'azw3', 'azw4', 'azw8', 'kf8', 'mobi8', 'kfx', 'prc', 'pdb', 'fb2', 'fbz', 'umd', 'lit', 'lrf', 'lrs', 'tcr', 'snb', 'pml', 'pmlz', 'rb', 'oeb', 'chm', 'djvu', 'djv'] },
   { key: 'pdf', label: 'PDF 文档', exts: ['pdf'] },
   { key: 'doc', label: '文档 / 文本', exts: ['txt', 'txtz', 'md', 'markdown', 'html', 'htm', 'xhtml', 'htmlz', 'docx', 'docm', 'odt', 'rtf', 'doc', 'xps', 'oxps'] },
-  { key: 'comic', label: '漫画', exts: ['cbz', 'cbr', 'cb7', 'cbt'] },
+  { key: 'comic', label: '漫画', exts: ['cbz', 'cbc', 'cbr', 'cb7', 'cbt'] },
 ];
 const FMT_COLORS = {
   epub: '#c9a15f', mobi: '#d5b273', azw: '#b88f57', azw3: '#c49a5e', pdf: '#c9715c',
   txt: '#7f9bb3', docx: '#93aac2', doc: '#93aac2', odt: '#93aac2', rtf: '#93aac2',
   html: '#86a7be', htm: '#86a7be', xhtml: '#86a7be', md: '#9fb3c6', markdown: '#9fb3c6',
-  fb2: '#b08fb0', fbz: '#b08fb0', umd: '#a58bb8', lit: '#a58bb8', lrf: '#a58bb8', lrs: '#a58bb8', snb: '#a58bb8', pml: '#a58bb8', pmlz: '#a58bb8', rb: '#a58bb8', chm: '#b08fb0', djvu: '#b08fb0', djv: '#b08fb0', cbz: '#8aa791', cbr: '#79a08a', cb7: '#88a58f', cbt: '#88a58f',
+  fb2: '#b08fb0', fbz: '#b08fb0', umd: '#a58bb8', lit: '#a58bb8', lrf: '#a58bb8', lrs: '#a58bb8', snb: '#a58bb8', pml: '#a58bb8', pmlz: '#a58bb8', rb: '#a58bb8', chm: '#b08fb0', djvu: '#b08fb0', djv: '#b08fb0', cbz: '#8aa791', cbc: '#8aa791', cbr: '#79a08a', cb7: '#88a58f', cbt: '#88a58f',
   kepub: '#c9a15f', ibooks: '#c9a15f', oebzip: '#c9a15f', azw8: '#c49a5e', kf8: '#c49a5e', mobi8: '#d5b273',
 };
 function fmtColor(f) { return FMT_COLORS[String(f || '').toLowerCase()] || '#a89b84'; }
 function fmtPriority(a, b, counts) {
-  const priority = ['epub', 'kepub', 'ibooks', 'oebzip', 'txt', 'pdf', 'mobi', 'azw3', 'azw8', 'kf8', 'mobi8', 'azw', 'kfx', 'azw4', 'fb2', 'fbz', 'docx', 'doc', 'umd', 'html', 'rtf', 'md', 'lit', 'lrf', 'lrs', 'snb', 'pml', 'pmlz', 'rb', 'chm', 'djvu', 'djv', 'cbz', 'cbr', 'cb7', 'cbt', 'txtz', 'htmlz', 'oeb', 'xps', 'oxps'];
+  const priority = ['epub', 'kepub', 'ibooks', 'oebzip', 'txt', 'pdf', 'mobi', 'azw3', 'azw8', 'kf8', 'mobi8', 'azw', 'kfx', 'azw4', 'fb2', 'fbz', 'docx', 'doc', 'umd', 'html', 'rtf', 'md', 'lit', 'lrf', 'lrs', 'snb', 'pml', 'pmlz', 'rb', 'chm', 'djvu', 'djv', 'cbz', 'cbc', 'cbr', 'cb7', 'cbt', 'txtz', 'htmlz', 'oeb', 'xps', 'oxps'];
   const ia = priority.indexOf(a), ib = priority.indexOf(b);
   if (ia !== ib) return (ia < 0 ? 99 : ia) - (ib < 0 ? 99 : ib);
   return (counts[b] || 0) - (counts[a] || 0);
@@ -6504,7 +6504,7 @@ function openExtReader(b, msg) {
   const reason = msg ? esc(msg) : ('浏览器无法直接渲染 ' + b.ext.toUpperCase() + ' 格式。');
   $('#r-content').innerHTML = '<div class="r-ext"><h3>' + esc(b.title || b.name) + '</h3>' +
     '<p>' + reason + '</p>' +
-    '<p style="opacity:.75;font-size:13px">星流书阁全部工具随包自带：EPUB / KEPUB / TXT / TXTZ / PDF / 漫画（CBZ/CBR/CB7/CBT，含加密压缩包）/ FB2 / FBZ / DOCX / ODT / RTF / HTML / HTMLZ / UMD / MOBI / AZW3 / AZW8 / KF8 等由内置解析器与随包 7-Zip 引擎直接处理；PML / PMLZ / OEB / LRS / TCR / XPS / OXPS 及部分旧格式由内置标准库原生解析；LIT / LRF / SNB / RB / CHM / DjVu 文字层 / PDB 等冷门旧格式由随包 Eruditio、ebook-rs 引擎解析（源码级开源，离线运行）。不依赖本机安装 WinRAR、7-Zip、Calibre 或 LibreOffice。</p>' +
+    '<p style="opacity:.75;font-size:13px">星流书阁全部工具随包自带：EPUB / KEPUB / TXT / TXTZ / PDF / 漫画（CBZ/CBC/CBR/CB7/CBT，含加密压缩包）/ FB2 / FBZ / DOCX / ODT / RTF / HTML / HTMLZ / UMD / MOBI / AZW3 / AZW8 / KF8 等由内置解析器与随包 7-Zip 引擎直接处理；PML / PMLZ / OEB / LRS / TCR / XPS / OXPS 及部分旧格式由内置标准库原生解析；LIT / LRF / SNB / RB / CHM / DjVu 文字层 / PDB 等冷门旧格式由随包 Eruditio、ebook-rs 引擎解析（源码级开源，离线运行）。不依赖本机安装 WinRAR、7-Zip、Calibre 或 LibreOffice。</p>' +
     '<button class="btn" id="r-ext-open">用系统程序打开</button><button class="btn" id="r-ext-reveal">在文件夹中显示</button></div>';
   const o = $('#r-ext-open'), rv = $('#r-ext-reveal');
   if (o) o.onclick = () => post('/api/book/' + b.id + '/open', {}).then(r => { if (r.error) toast(r.error); else toast('已交给系统打开'); }).catch(() => {});

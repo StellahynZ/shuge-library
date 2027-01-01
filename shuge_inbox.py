@@ -541,7 +541,7 @@ def _oplog(handler, action, detail):
 
 def _magic_err(ext, base, first, path):
     """魔数校验（与桌面端上传口径一致），返回中文错误原因；通过返回 None。"""
-    if ext in ("epub", "zip", "docx", "docm", "odt", "cbz", "ibooks", "oebzip", "jar", "fb2.zip") \
+    if ext in ("epub", "zip", "docx", "docm", "odt", "cbz", "cbc", "ibooks", "oebzip", "jar", "fb2.zip") \
             and not first.startswith(b"PK"):
         return "不是有效的 %s 文件（缺少 ZIP 包文件头）" % ext.upper()
     if ext in ("rar", "cbr") and not first.startswith(b"Rar!\x1a\x07"):

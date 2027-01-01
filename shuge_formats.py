@@ -5,7 +5,7 @@
 - 全部内置纯标准库解析：txt / md / fb2 / html / xhtml / docx / docm / odt / rtf / umd /
   mobi / prc / pdb / azw / azw3（KF8 尽力） / doc（UTF-16 文本片段尽力提取）
 - 不调用 Calibre / LibreOffice 等任何外部程序；不支持的内置格式会明确说明，不要求用户另装软件
-- 漫画：cbz / cbr / cb7 / cbt 由 server.py + 随包 7-Zip 引擎负责逐页读取
+- 漫画：cbz / cbc / cbr / cb7 / cbt / cba 由 server.py + 随包 7-Zip 引擎负责逐页读取
 
 所有函数不联网、不写用户书库、只读原文件。
 """
@@ -49,7 +49,7 @@ TEXT_EXTS = {
     # 第6波：Kindle 常见同族别名（KF8/MOBI8 实际结构仍按 MOBI 解析）
     "azw8", "kf8", "mobi8",
 }
-COMIC_EXTS = {"cbz", "cbr", "cb7", "cbt", "cba"}
+COMIC_EXTS = {"cbz", "cbr", "cb7", "cbt", "cba", "cbc"}
 # EPUB 容器变体：结构与 EPUB 一致（ZIP + container.xml/OPF），仅扩展名不同。
 # ibooks（Apple iBooks）、oebzip（OEB 打包）、kepub（Kobo 常见扩展名，通常为 .kepub.epub）复用现有 EPUB 阅读/封面/转换链路。
 EPUB_CONTAINER_EXTS = {"ibooks", "oebzip", "kepub"}
@@ -66,7 +66,7 @@ _ARCHIVE_BOOK_EXTS = {
     "docx", "docm", "odt", "rtf", "doc", "umd", "mobi", "prc", "pdb", "azw", "azw3",
     "azw4", "kfx", "lit", "lrf", "tcr", "snb", "pml", "pmlz", "rb", "oeb", "lrs",
     "chm", "djvu", "djv", "xps", "oxps", "mht", "mhtml", "webarchive", "jad", "wps",
-    "azw8", "kf8", "mobi8", "kepub",
+    "azw8", "kf8", "mobi8", "kepub", "cbc",
     "epub", "ibooks", "oebzip", "fb2.zip",
 }
 # 归档内需要忽略的说明/系统文件

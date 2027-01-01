@@ -2744,7 +2744,7 @@ def _magic_zlib(first):
 def magic_check(ext, first, path=""):
     """新增格式魔数/结构校验；通过返回 None，否则返回中文拒绝原因。"""
     ext = (ext or "").lower()
-    if ext in ("epub", "zip", "docx", "docm", "odt", "cbz", "ibooks", "oebzip", "kepub",
+    if ext in ("epub", "zip", "docx", "docm", "odt", "cbz", "cbc", "ibooks", "oebzip", "kepub",
                "jar", "fb2.zip", "htmlz", "oeb"):
         if not first.startswith(b"PK"):
             return "不是有效的 %s 文件（缺少 ZIP 包文件头）" % ext.upper()
@@ -2807,6 +2807,350 @@ def _img_mime(name):
             "tif": "image/tiff", "tiff": "image/tiff"}.get(e, "image/jpeg")
 
 
+# ---------------------------------------------------------------------------
+# Calibre CBC（Comic Book Collection）：ZIP 里装多个 CBZ/CBR/CBT/CB7 + comics.txt
+# comics.txt 为 UTF-8，每行「文件名:章节标题」；只读解压到漫画缓存，不执行任何内容。
+# ---------------------------------------------------------------------------
+_CBC_MAX_ENTRIES = 4000
+_CBC_MAX_FILE_BYTES = 300 * 1024 * 1024
+_CBC_MAX_TOTAL_BYTES = 512 * 1024 * 1024
+_CBC_MANIFEST = ".shuge_cbc.json"
+_CBC_NESTED_EXTS = {"cbz", "cbr", "cbt", "cb7", "cba"}
+_CBC_LOCK = threading.Lock()
+
+
+def _cbc_safe_name(name):
+    """CBC 内部路径规范化：拒绝绝对路径、盘符、.. 与空路径，返回 / 分隔相对路径。"""
+    n = str(name or "").replace("\\", "/")
+    if not n or n.startswith("/") or re.match(r"^[A-Za-z]:", n):
+        return ""
+    parts = []
+    for seg in n.split("/"):
+        if seg in ("", "."):
+            continue
+        if seg == "..":
+            return ""
+        parts.append(seg)
+    return "/".join(parts)
+
+
+def _active_comic_cache_dirs():
+    dirs = set()
+    try:
+        with _COMIC_LOCK:
+            infos = [info for _, info in _COMIC_CACHE.values()]
+    except Exception:
+        infos = []
+    for info in infos:
+        try:
+            cd = info.get("cache_dir") or ""
+            if cd:
+                dirs.add(os.path.abspath(cd))
+            for pg in info.get("cbc_pages") or []:
+                for k in ("cache_dir",):
+                    v = pg.get(k) or ""
+                    if v:
+                        dirs.add(os.path.abspath(v))
+        except Exception:
+            pass
+    return dirs
+
+
+def _prune_comic_cache(keep=6):
+    """清理漫画缓存旧目录，但不删除当前 _COMIC_CACHE 仍引用的目录。"""
+    try:
+        protect = _active_comic_cache_dirs()
+        dirs = sorted((os.path.join(COMIC_CACHE_DIR, d) for d in os.listdir(COMIC_CACHE_DIR)
+                       if os.path.isdir(os.path.join(COMIC_CACHE_DIR, d))),
+                      key=lambda p: os.path.getmtime(p), reverse=True)
+        kept = 0
+        for old in dirs:
+            ap = os.path.abspath(old)
+            if ap in protect:
+                continue
+            if kept < keep:
+                kept += 1
+                continue
+            shutil.rmtree(old, ignore_errors=True)
+    except Exception:
+        pass
+
+
+def _cbc_read_entry(zf, info, limit):
+    try:
+        if info.file_size > limit:
+            raise RuntimeError("CBC 内的文件过大，超过安全上限")
+        with zf.open(info) as f:
+            data = f.read(limit + 1)
+    except RuntimeError:
+        raise
+    except Exception as e:
+        msg = str(e)
+        if "encrypted" in msg.lower():
+            raise RuntimeError("CBC 漫画集含加密条目，无法读取")
+        raise RuntimeError("CBC 条目损坏或无法读取：%s" % msg[:80])
+    if len(data) > limit:
+        raise RuntimeError("CBC 条目解压后超过安全上限")
+    return data
+
+
+def _cbc_parse_manifest_text(text):
+    out = []
+    for line in (text or "").splitlines():
+        line = line.strip()
+        if not line or line.startswith("#"):
+            continue
+        if ":" in line:
+            name, title = line.split(":", 1)
+        else:
+            name, title = line, ""
+        name, title = name.strip(), title.strip()
+        if name:
+            out.append((name, title))
+    return out
+
+
+def _cbc_extract_to_cache(path):
+    """把 CBC 外层的清单文件与嵌套漫画解到 data/comic_cache/cbc_<key>/。返回 (dir, err)。"""
+    try:
+        st = os.stat(path)
+        key = hashlib.md5(("%s|%s|%s|%s" % (os.path.abspath(path), st.st_mtime, st.st_size, "cbc")).encode("utf-8", "ignore")).hexdigest()[:16]
+    except OSError as e:
+        return "", str(e)
+    dest = os.path.join(COMIC_CACHE_DIR, "cbc_" + key)
+    manifest_path = os.path.join(dest, _CBC_MANIFEST)
+
+    def _manifest_ok():
+        try:
+            with open(manifest_path, "r", encoding="utf-8") as f:
+                data = json.load(f)
+            entries = data.get("entries") or []
+            if not entries:
+                return None
+            for e in entries:
+                rel = _cbc_safe_name(e.get("path") or "")
+                if not rel or not os.path.isfile(os.path.join(dest, *rel.split("/"))):
+                    return None
+            return data
+        except Exception:
+            return None
+
+    cached = _manifest_ok()
+    if cached is not None:
+        return dest, ""
+    if os.path.isdir(dest):
+        shutil.rmtree(dest, ignore_errors=True)
+    os.makedirs(dest, exist_ok=True)
+    try:
+        with zipfile.ZipFile(path) as zf:
+            infos = zf.infolist()
+            if len(infos) > _CBC_MAX_ENTRIES:
+                raise RuntimeError("CBC 漫画集条目过多，超过安全上限，暂不处理")
+            members = {}
+            for zi in infos:
+                if zi.is_dir():
+                    continue
+                rel = _cbc_safe_name(zi.filename)
+                if not rel:
+                    continue
+                members.setdefault(rel.lower(), (rel, zi))
+            # 找 comics.txt（优先根目录，其次任意子目录里唯一的那个）
+            txt_hit = members.get("comics.txt")
+            if txt_hit is None:
+                cands = [v for k, v in members.items() if k.rsplit("/", 1)[-1] == "comics.txt"]
+                txt_hit = cands[0] if cands else None
+            warnings = []
+            listed = []
+            if txt_hit is not None:
+                raw_txt = _cbc_read_entry(zf, txt_hit[1], 2 * 1024 * 1024)
+                listed = _cbc_parse_manifest_text(raw_txt.decode("utf-8-sig", "replace"))
+            else:
+                warnings.append("CBC 缺少 comics.txt，已按压缩包内漫画文件名顺序读取")
+            jobs = []
+            seen = set()
+            for name, title in listed:
+                rel = _cbc_safe_name(name)
+                if not rel:
+                    warnings.append("跳过不安全的 CBC 条目路径：%s" % name[:60])
+                    continue
+                hit = members.get(rel.lower())
+                if hit is None:
+                    base = rel.rsplit("/", 1)[-1].lower()
+                    cands = [v for k, v in members.items() if k.rsplit("/", 1)[-1] == base]
+                    if len(cands) == 1:
+                        hit = cands[0]
+                if hit is None:
+                    warnings.append("comics.txt 列出的条目不存在：%s" % name[:60])
+                    continue
+                hit_rel, zi = hit
+                if hit_rel.lower() in seen:
+                    continue
+                ext = file_ext(hit_rel)
+                if ext not in _CBC_NESTED_EXTS:
+                    warnings.append("跳过非漫画条目：%s" % hit_rel[:60])
+                    continue
+                seen.add(hit_rel.lower())
+                jobs.append((hit_rel, zi, title))
+            if not jobs:
+                # 清单缺失/为空/全部失效：回退扫描 ZIP 内所有嵌套漫画（自然排序）
+                if listed:
+                    warnings.append("comics.txt 没有可用条目，已改为扫描压缩包内全部嵌套漫画")
+                for k in sorted((v for v in members.values()
+                                 if file_ext(v[0]) in _CBC_NESTED_EXTS), key=lambda v: _natural_key(v[0])):
+                    rel, zi = k
+                    if rel.lower() in seen:
+                        continue
+                    seen.add(rel.lower())
+                    jobs.append((rel, zi, os.path.splitext(rel.rsplit("/", 1)[-1])[0]))
+            if not jobs:
+                raise RuntimeError("CBC 漫画集里没有找到 CBZ/CBR/CBT/CB7 嵌套漫画")
+            entries = []
+            total = 0
+            for rel, zi, title in jobs:
+                ext = file_ext(rel)
+                mode = (zi.external_attr >> 16) & 0o170000
+                if mode == 0o120000:
+                    warnings.append("跳过符号链接条目：%s" % rel[:60])
+                    continue
+                if zi.file_size > _CBC_MAX_FILE_BYTES:
+                    warnings.append("跳过过大的嵌套漫画：%s" % rel[:60])
+                    continue
+                target = os.path.join(dest, *rel.split("/"))
+                ap_dest = os.path.abspath(dest)
+                if not os.path.abspath(target).startswith(ap_dest + os.sep):
+                    warnings.append("跳过越界的 CBC 条目：%s" % rel[:60])
+                    continue
+                try:
+                    os.makedirs(os.path.dirname(target), exist_ok=True)
+                except Exception:
+                    warnings.append("跳过无法落盘的 CBC 条目：%s" % rel[:60])
+                    continue
+                written = 0
+                try:
+                    with zf.open(zi) as src, open(target, "wb") as dst_f:
+                        while True:
+                            chunk = src.read(1024 * 1024)
+                            if not chunk:
+                                break
+                            written += len(chunk)
+                            total += len(chunk)
+                            if written > _CBC_MAX_FILE_BYTES or total > _CBC_MAX_TOTAL_BYTES:
+                                raise RuntimeError("CBC 漫画集体积超过安全上限，暂不处理")
+                            dst_f.write(chunk)
+                except RuntimeError:
+                    raise
+                except Exception as e:
+                    warnings.append("跳过无法读取的嵌套漫画：%s" % rel[:60])
+                    try:
+                        os.remove(target)
+                    except OSError:
+                        pass
+                    continue
+                entries.append({"path": rel, "title": title or os.path.splitext(rel.rsplit("/", 1)[-1])[0],
+                                "ext": ext})
+            if not entries:
+                raise RuntimeError("CBC 漫画集里没有可读取的嵌套漫画")
+            manifest = {"entries": entries, "warnings": warnings}
+            tmp = manifest_path + ".tmp"
+            with open(tmp, "w", encoding="utf-8") as f:
+                json.dump(manifest, f, ensure_ascii=False)
+            os.replace(tmp, manifest_path)
+    except RuntimeError as e:
+        shutil.rmtree(dest, ignore_errors=True)
+        return "", str(e)
+    except zipfile.BadZipFile:
+        shutil.rmtree(dest, ignore_errors=True)
+        return "", "CBC 漫画集不是有效的 ZIP 包"
+    except Exception as e:
+        shutil.rmtree(dest, ignore_errors=True)
+        return "", "CBC 漫画集读取失败：%s" % str(e)[:100]
+    _prune_comic_cache(6)
+    return dest, ""
+
+
+def _cbc_extract_nested(path, ext, subdir):
+    """CBR/CB7 嵌套漫画解到 cbc 缓存子目录（不执行包内任何内容）。"""
+    if not TOOLS["archive"]:
+        raise RuntimeError("内置解压引擎缺失，无法读取 CBC 内的 %s" % ext.upper())
+    os.makedirs(subdir, exist_ok=True)
+    ok = False
+    tried = set()
+    for pw in [""] + password_candidates(path):
+        if pw in tried:
+            continue
+        tried.add(pw)
+        ok, _msg = ARCHIVE.extract(path, subdir, password=pw, timeout=600)
+        if ok:
+            break
+        _clear_dir(subdir)
+    if not ok:
+        _clear_dir(subdir)
+        raise RuntimeError("CBC 内嵌 %s 解压失败（密码不对或文件损坏）" % ext.upper())
+    return subdir
+
+
+def _cbc_list_pages(dest, manifest):
+    """读取 CBC 缓存里的嵌套漫画，返回 (pages, info)。"""
+    entries = manifest.get("entries") or []
+    warnings = list(manifest.get("warnings") or [])
+    pages = []
+    cbc_pages = []
+    labels = []
+    multi = len(entries) > 1
+    for idx, e in enumerate(entries):
+        rel = _cbc_safe_name(e.get("path") or "")
+        if not rel:
+            continue
+        full = os.path.join(dest, *rel.split("/"))
+        ext = (e.get("ext") or file_ext(full)).lower()
+        title = str(e.get("title") or os.path.splitext(rel.rsplit("/", 1)[-1])[0]).strip()
+        try:
+            if ext == "cbz":
+                with zipfile.ZipFile(full) as z:
+                    zinfos = [zi for zi in z.infolist()
+                              if not zi.is_dir() and file_ext(zi.filename) in _IMG_EXTS]
+                    if any(zi.flag_bits & 0x1 for zi in zinfos):
+                        raise RuntimeError("内含加密图片条目")
+                    names = sorted([zi.filename for zi in zinfos], key=_natural_key)
+                page_meta = [{"ext": "cbz", "kind": "zip", "file": full, "name": n} for n in names]
+            elif ext == "cbt":
+                with tarfile.open(full, "r:*") as tf:
+                    names = sorted([m.name for m in tf.getmembers()
+                                    if m.isfile() and file_ext(m.name) in _IMG_EXTS], key=_natural_key)
+                page_meta = [{"ext": "cbt", "kind": "tar", "file": full, "name": n} for n in names]
+            elif ext in ("cbr", "cb7", "cba"):
+                subdir = os.path.join(dest, ".nested_%s_%d" % (hashlib.md5(rel.encode("utf-8", "ignore")).hexdigest()[:10], idx))
+                marker = os.path.join(subdir, ".shuge_cbc_ok")
+                if not os.path.isfile(marker):
+                    if os.path.isdir(subdir):
+                        shutil.rmtree(subdir, ignore_errors=True)
+                    _cbc_extract_nested(full, ext, subdir)
+                    with open(marker, "w", encoding="utf-8") as f:
+                        f.write("ok")
+                names = []
+                for root, _d, fs in os.walk(subdir):
+                    for fn in fs:
+                        if file_ext(fn) in _IMG_EXTS:
+                            names.append(os.path.relpath(os.path.join(root, fn), subdir).replace("\\", "/"))
+                names.sort(key=_natural_key)
+                page_meta = [{"ext": ext, "kind": "cache", "cache_dir": subdir, "name": n} for n in names]
+            else:
+                continue
+            if not page_meta:
+                warnings.append("CBC 内《%s》没有图片页，已跳过" % title)
+                continue
+        except Exception as ex:
+            warnings.append("CBC 内《%s》读取失败，已跳过：%s" % (title, str(ex)[:80]))
+            continue
+        for k, meta in enumerate(page_meta):
+            pages.append("%d:%s" % (len(pages), meta.get("name") or ""))
+            cbc_pages.append(meta)
+            labels.append(("%s · 第 %d 页" % (title, k + 1)) if (multi and title) else ("第 %d 页" % (len(pages))))
+    if not pages:
+        raise RuntimeError("CBC 漫画集里没有可读取的图片页" + ("（%s）" % "；".join(warnings[:2]) if warnings else ""))
+    return pages, {"cbc_pages": cbc_pages, "cbc_labels": labels, "warnings": warnings}
+
+
 def _comic_archive_to_cache(path, ext):
     """CBR / CB7 用随包 7-Zip 解压到 data/comic_cache/<key>/ 后按图片页读取。返回 (cache_dir, err)。"""
     if not TOOLS["archive"]:
@@ -2838,13 +3182,7 @@ def _comic_archive_to_cache(path, ext):
             pass
         return "", "%s 解压失败（密码不对或文件损坏）" % ext.upper()
     # 只保留最近 4 个缓存
-    try:
-        dirs = sorted((os.path.join(COMIC_CACHE_DIR, d) for d in os.listdir(COMIC_CACHE_DIR)
-                       if os.path.isdir(os.path.join(COMIC_CACHE_DIR, d))), key=lambda p: os.path.getmtime(p), reverse=True)
-        for old in dirs[4:]:
-            shutil.rmtree(old, ignore_errors=True)
-    except Exception:
-        pass
+    _prune_comic_cache(4)
     return dest, ""
 
 
@@ -2889,6 +3227,19 @@ def _comic_list(path, ext=None):
                     pages.append(os.path.relpath(os.path.join(root, fn), dest).replace("\\", "/"))
         pages.sort(key=_natural_key)
         info["cache_dir"] = dest
+    elif ext == "cbc":
+        with _CBC_LOCK:
+            dest, err = _cbc_extract_to_cache(path)
+            if err:
+                raise RuntimeError(err)
+            try:
+                with open(os.path.join(dest, _CBC_MANIFEST), "r", encoding="utf-8") as f:
+                    manifest = json.load(f)
+            except Exception as e:
+                raise RuntimeError("CBC 漫画集清单损坏：%s" % str(e)[:80])
+            pages, cbc_info = _cbc_list_pages(dest, manifest)
+        info.update(cbc_info)
+        info["cache_dir"] = dest
     else:
         raise RuntimeError("不是漫画格式")
     if not pages:
@@ -2920,9 +3271,39 @@ def _comic_page(path, ext, idx):
         fp = os.path.join(info["cache_dir"], *name.split("/"))
         with open(fp, "rb") as f:
             data = f.read()
+    elif ext == "cbc":
+        cbc_pages = info.get("cbc_pages") or []
+        if idx < 0 or idx >= len(cbc_pages):
+            raise IndexError("页码越界")
+        pg = cbc_pages[idx]
+        pkind = pg.get("kind")
+        if pkind == "zip":
+            with zipfile.ZipFile(pg["file"]) as z:
+                data = z.read(pg["name"])
+        elif pkind == "tar":
+            with tarfile.open(pg["file"], "r:*") as tf:
+                f = tf.extractfile(pg["name"])
+                if f is None:
+                    raise RuntimeError("页面不存在")
+                data = f.read()
+        elif pkind == "cache":
+            fp = os.path.join(pg["cache_dir"], *pg["name"].split("/"))
+            with open(fp, "rb") as f:
+                data = f.read()
+        else:
+            raise RuntimeError("CBC 页面索引损坏")
+        return data, _img_mime(pg.get("name") or "")
     else:
         raise RuntimeError("不是漫画格式")
     return data, _img_mime(name)
+
+
+def _comic_toc_labels(pages, info):
+    """漫画目录标题：CBC 用章节标题 + 页序号，其余用「第 N 页」。"""
+    labels = info.get("cbc_labels") if isinstance(info, dict) else None
+    if isinstance(labels, list) and len(labels) == len(pages):
+        return labels
+    return ["第 %d 页" % (i + 1) for i in range(len(pages))]
 
 
 _FN_AUTHOR_RES = [
@@ -7256,9 +7637,12 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send_json({"kind": "ext", "total": 0, "chapters": [], "message": "这本书的文件不完整或已损坏", "code": "SH-BOOK-003"}, 400)
         if ext in COMIC_EXTS:
             try:
-                imgs, _ci = _comic_list(full, ext)
-                chs = [{"i": i, "t": "第 %d 页" % (i + 1)} for i in range(len(imgs))]
-                return self.send_json({"kind": "cbz", "total": len(chs), "chapters": chs})
+                imgs, ci = _comic_list(full, ext)
+                chs = [{"i": i, "t": _comic_toc_labels(imgs, ci)[i]} for i in range(len(imgs))]
+                out = {"kind": "cbz", "total": len(chs), "chapters": chs}
+                if isinstance(ci, dict) and ci.get("warnings"):
+                    out["warnings"] = list(ci["warnings"])[:20]
+                return self.send_json(out)
             except Exception as e:
                 log("SH-BOOK-003 toc comic failed: %s" % type(e).__name__)
                 return self.send_json({"kind": "ext", "total": 0, "chapters": [],
@@ -7428,7 +7812,7 @@ class Handler(BaseHTTPRequestHandler):
             "doc": "application/msword", "rtf": "application/rtf",
             # HTML 类书籍的 raw 不按 text/html 返回，避免书籍内脚本在星流书阁同源下执行（阅读走清洗后的 content 接口）
             "html": "text/plain; charset=utf-8", "htm": "text/plain; charset=utf-8", "xhtml": "text/plain; charset=utf-8",
-            "umd": "application/octet-stream", "cbz": "application/vnd.comicbook+zip",
+            "umd": "application/octet-stream", "cbz": "application/vnd.comicbook+zip", "cbc": "application/vnd.comicbook+zip",
             "cbr": "application/vnd.comicbook-rar",
         }.get(b["ext"]) or mimetypes.guess_type(full)[0] or "application/octet-stream"
         return self.send_file(full, ctype)
@@ -12007,7 +12391,8 @@ class Handler(BaseHTTPRequestHandler):
             return self.api_book_cover(b["id"])
         if action == "raw":
             ct = {"pdf": "application/pdf", "epub": "application/epub+zip", "txt": "text/plain; charset=utf-8",
-                  "cbz": "application/vnd.comicbook+zip", "cbr": "application/vnd.comicbook-rar"}.get(b["ext"]) \
+                  "cbz": "application/vnd.comicbook+zip", "cbc": "application/vnd.comicbook+zip",
+            "cbr": "application/vnd.comicbook-rar"}.get(b["ext"]) \
                 or mimetypes.guess_type(full)[0] or "application/octet-stream"
             return self.send_file(full, ct, download_name=(b.get("title") or b["name"]))
         if action == "toc":
@@ -12036,8 +12421,9 @@ class Handler(BaseHTTPRequestHandler):
                     return self.send_json({"kind": "ext", "total": 0, "chapters": [], "message": str(e)[:400]})
             if b["ext"] in COMIC_EXTS:
                 try:
-                    imgs, _ci = _comic_list(full, b["ext"])
-                    chs = [{"i": i, "t": "第 %d 页" % (i + 1)} for i in range(len(imgs))]
+                    imgs, ci = _comic_list(full, b["ext"])
+                    labels = _comic_toc_labels(imgs, ci)
+                    chs = [{"i": i, "t": labels[i]} for i in range(len(imgs))]
                     return self.send_json({"kind": "cbz", "total": len(chs), "chapters": chs})
                 except Exception as e:
                     return self.send_json({"kind": "ext", "total": 0, "chapters": [], "message": str(e)[:400]})
@@ -12305,7 +12691,7 @@ def _dup_ext_rank(ext):
     return {"epub": 12, "kepub": 12, "ibooks": 12, "oebzip": 12, "azw3": 11, "azw8": 11, "kf8": 11,
             "mobi": 10, "mobi8": 10, "fb2": 9, "docx": 9, "odt": 8, "txt": 8, "doc": 7,
             "html": 6, "htm": 6, "xhtml": 6, "rtf": 5, "md": 4, "markdown": 4, "umd": 4,
-            "cbz": 4, "cbr": 4, "cb7": 4, "cbt": 4, "pdf": 2, "prc": 3, "pdb": 3, "azw": 3,
+            "cbz": 4, "cbc": 4, "cbr": 4, "cb7": 4, "cbt": 4, "pdf": 2, "prc": 3, "pdb": 3, "azw": 3,
             "pml": 3, "pmlz": 3, "rb": 3, "lrf": 2, "lrs": 3, "tcr": 2, "snb": 2, "chm": 3, "djvu": 2, "djv": 2,
             "lit": 2, "kfx": 3, "azw4": 2, "txtz": 4, "htmlz": 5, "oeb": 5, "fbz": 6, "xps": 3, "oxps": 3}.get(ext or "", 1)
 

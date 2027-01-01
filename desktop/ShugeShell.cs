@@ -32,7 +32,7 @@ namespace ShugeShell
 {
     static class Program
     {
-        static readonly string[] AssociateExts = new string[] { ".epub", ".txt", ".pdf", ".mobi", ".azw3", ".fb2", ".cbz", ".cbr", ".cb7", ".cbt", ".umd", ".html", ".htm", ".docx", ".md" };
+        static readonly string[] AssociateExts = new string[] { ".epub", ".txt", ".pdf", ".mobi", ".azw3", ".fb2", ".cbz", ".cbc", ".cbr", ".cb7", ".cbt", ".cba", ".umd", ".html", ".htm", ".docx", ".md" };
         static string BaseDir = AppDomain.CurrentDomain.BaseDirectory.TrimEnd('\\');
         static int Port = 8765;
         static string Url = "http://127.0.0.1:8765/";
@@ -441,7 +441,7 @@ namespace ShugeShell
             {
                 dlg.Title = "选择要导入星流书阁的文件（可多选）";
                 dlg.Multiselect = true;
-                dlg.Filter = "电子书与压缩包|*.epub;*.txt;*.pdf;*.mobi;*.azw3;*.fb2;*.cbz;*.cbr;*.cb7;*.cbt;*.umd;*.docx;*.html;*.zip;*.rar;*.7z|所有文件|*.*";
+                dlg.Filter = "电子书与压缩包|*.epub;*.txt;*.pdf;*.mobi;*.azw3;*.fb2;*.cbz;*.cbc;*.cbr;*.cb7;*.cbt;*.cba;*.umd;*.docx;*.html;*.zip;*.rar;*.7z|所有文件|*.*";
                 if (dlg.ShowDialog() == DialogResult.OK)
                 {
                     List<string> fs = new List<string>();

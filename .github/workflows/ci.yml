@@ -118,3 +118,7 @@ jobs:
       - name: Regression v59 (cold formats: PML/PMLZ/FBZ/TXTZ/HTMLZ/OEB/LRS)
         shell: pwsh
         run: python scripts/regression_v59_cold_formats.py
+
+      - name: Regression v60 (Calibre CBC comic collections)
+        shell: pwsh
+        run: python scripts/regression_v60_cbc_comics.py

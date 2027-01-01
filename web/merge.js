@@ -20,7 +20,7 @@
   };
 
   // 与 app.js 保持一致的分类表
-  const COMIC_EXT = ['cbz', 'cbr', 'cb7', 'cbt'];
+  const COMIC_EXT = ['cbz', 'cbc', 'cbr', 'cb7', 'cbt', 'cba'];
   const TEXT_EXT = ['epub', 'ibooks', 'oebzip', 'kepub', 'txt', 'md', 'markdown', 'fb2', 'fbz', 'html', 'htm', 'xhtml',
     'htmlz', 'txtz', 'docx', 'docm', 'odt', 'rtf', 'umd', 'mobi', 'prc', 'pdb', 'azw', 'azw3',
     'azw8', 'kf8', 'mobi8', 'azw4', 'kfx', 'doc', 'lit', 'lrf', 'lrs', 'tcr', 'snb', 'pml', 'pmlz', 'rb', 'oeb', 'chm',

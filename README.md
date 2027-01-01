@@ -41,14 +41,15 @@ This program will not transfer any information to other networked systems unless
 - **本地 StarDict 词典**：阅读时选中词句 → 点「词典」，查询 `data/dicts/` 里的本地 StarDict 词典（`.ifo/.idx/.dict` 或压缩 `.idx.gz/.dict.dz`）；支持多本词典、精确/前缀查询与 HTML 释义清洗，完全离线，不访问网络、不改词典原文件。词典文件夹可在弹窗里一键打开，放入词典后点「重新扫描」即可。
 
 **书架与阅读**
-- 支持 **EPUB / PDF / 全部内置文本文档类**（TXT、MD、FB2、HTML、DOCX/DOCM、ODT、RTF、UMD、MOBI/PRC/PDB/AZW/AZW3、DOC 尽力）、**漫画**（CBZ / CBR / CB7 / CBT / CBA，CBR/CB7 由随包 7-Zip 引擎读取）以及 **ZIP / RAR / 7Z / TAR / TAR.GZ / TGZ / TAR.BZ2 / TBZ2 / TAR.XZ / TXZ / GZ / BZ2 / XZ** 压缩包；**PML/PMLZ/TXTZ/HTMLZ/OEB/FBZ/LRS** 与 TCR/XPS/AZW4 等冷门格式由内置纯标准库解析（不依赖随包引擎），LIT/LRF/SNB/RB/CHM/DjVu/KFX 由随包 Eruditio / ebook-rs 引擎处理，不要求安装 Calibre/LibreOffice
+- 支持 **EPUB / PDF / 全部内置文本文档类**（TXT、MD、FB2、HTML、DOCX/DOCM、ODT、RTF、UMD、MOBI/PRC/PDB/AZW/AZW3、DOC 尽力）、**漫画**（CBZ / CBC / CBR / CB7 / CBT / CBA，CBR/CB7 由随包 7-Zip 引擎读取；CBC 漫画合集原生支持，内嵌 CBZ/CBT 用标准库、CB7 等用随包 7-Zip 引擎）以及 **ZIP / RAR / 7Z / TAR / TAR.GZ / TGZ / TAR.BZ2 / TBZ2 / TAR.XZ / TXZ / GZ / BZ2 / XZ** 压缩包；**PML/PMLZ/TXTZ/HTMLZ/OEB/FBZ/LRS** 与 TCR/XPS/AZW4 等冷门格式由内置纯标准库解析（不依赖随包引擎），LIT/LRF/SNB/RB/CHM/DjVu/KFX 由随包 Eruditio / ebook-rs 引擎处理，不要求安装 Calibre/LibreOffice
+- 第7波冷门格式：新增 **Calibre CBC（.cbc）漫画合集** 原生支持——读取 ZIP 内嵌多卷 CBZ/CBR/CBT/CB7/CBA 与 UTF-8 `comics.txt`，按清单顺序生成「标题 · 第 N 页」目录标签，单卷不强制加标题，缺清单/坏条目回退扫描并给出警告；嵌套 CBZ/CBT 纯标准库读取，嵌套 CBR/CB7 用随包 7-Zip 引擎解压，不执行包内任何内容
 - 第6波冷门格式：新增 **LRS（Sony BBeB 源 XML）**、**KEPUB（Kobo EPUB 容器扩展）**、Kindle 同族别名 **AZW8/KF8/MOBI8**；PML 支持 Unicode 转义、隐藏注释与分页/章节标记，OEB 按 OPF spine 顺序提取，FBZ 兼容 ZIP/GZIP 变体；这些格式与既有冷门格式一并支持转 EPUB、全文检索与章节统计
 - 第5波格式扩展：网页存档 **MHT / MHTML / WebArchive**（只读正文文字，不加载外链图片/脚本）；旧手机小说 **JAD（配对 JAR）/ JAR**；旧版 **WPS**；复合包 **FB2.ZIP**；EPUB 容器变体 **iBooks（.ibooks）/ OEBZip（.oebzip）** 复用 EPUB 目录/封面/转换链路；**CBA（ACE）** 探测随包引擎是否支持，不支持时给出中文原因，不新增外部程序；归档内只含一本电子书时可单本直入
 - EPUB：目录、插图、字体、行距、版心、底色；书内搜索；双页模式；书内安全内链与脚注/尾注浮层（外链不跳转不加载，脚注可返回原位）
 - TXT：自动识别编码（UTF-8 / GBK / GB18030 / Big5 / UTF-16 / Shift_JIS / CP932 / EUC-JP / EUC-KR / CP949），也可手动切换编码并按本书保存；分章规则可自定义 + 预览
 - PDF：内置 pdf.js 阅读器，支持翻页、页码进度、缩放、夜间模式
 - 多格式直读：FB2/DOCX/ODT/RTF/HTML/UMD/MOBI/AZW3 等统一自动解析，直接使用同一阅读器（排版/批注/书签/朗读/书内搜索/章节体检）
-- 漫画：CBZ/CBT 内置；CBR / CB7 全部由随包 7-Zip 引擎解压读取（自动试密码 123/密码字典），**无需安装 WinRAR/UnRAR/7-Zip**；逐页看漫画，第一页作封面；PDF / TXT / EPUB / 多格式文本都有进度记忆
+- 漫画：CBZ/CBT 内置；CBC 漫画合集原生支持（多卷目录标签）；CBR / CB7 及 CBC 内嵌的 CBR/CB7 由随包 7-Zip 引擎解压读取（自动试密码 123/密码字典），**无需安装 WinRAR/UnRAR/7-Zip**；逐页看漫画，第一页作封面；PDF / TXT / EPUB / 多格式文本都有进度记忆
 - 阅读设置（字号/行距/版心/字体/底色/双页）随账号保存在服务端，换设备不丢；可对单本书单独排版覆盖，随用户数据落库并进入备份，不影响全局
 - 阅读时长防虚高：闲置 3 分钟暂停计时、后台/切出标签页不计入，单次上报时长有上限；统计只存本机
 - 多端进度冲突提示：另一台设备已更新进度时不静默覆盖，阅读器顶部提示冲突并给出当前进度，本地备份队列保留不丢；离线陈旧记录不会覆盖本机较新进度
@@ -134,7 +135,7 @@ docker compose up -d --build
 > 星流书阁只是本地书库管理工具，不提供任何书籍来源。请管理你合法拥有或有权使用的书籍；通过局域网共享、只读链接、OPDS 等方式向他人提供书籍访问的，由使用者自行确认权利并承担相应责任。
 
 1. **已在文件夹里的书**：向导选择书库文件夹后自动扫描（也可点左下角「重新整理书库」）。
-2. **上传**：点「上传书籍」或顶部「上传」，可一次选多个文件（EPUB/TXT/PDF/MOBI/AZW3/FB2/DOCX/ODT/RTF/HTML/UMD/MD/DOC/CBZ/CBR/CB7/CBT/ZIP/RAR/7Z/TAR/GZ/BZ2/XZ 等），保存到书库的 `_上传` 文件夹；会校验文件头，坏文件会被拒绝。
+2. **上传**：点「上传书籍」或顶部「上传」，可一次选多个文件（EPUB/TXT/PDF/MOBI/AZW3/FB2/DOCX/ODT/RTF/HTML/UMD/MD/DOC/CBZ/CBC/CBR/CB7/CBT/ZIP/RAR/7Z/TAR/GZ/BZ2/XZ 等），保存到书库的 `_上传` 文件夹；会校验文件头，坏文件会被拒绝。
 3. **压缩包**：在「压缩包」页点「解压入库」——自动尝试文件名里的密码与密码字典（默认 123/yuri/123456 等），逐层展开嵌套压缩包，解到书库的 `_已解压` 文件夹并自动入库。原压缩包不删除。
    - 密码不在字典里：到「整理中心 → 编辑解压密码字典」加上（一行一个），再重新解压。
    - RAR / 7Z / 加密 ZIP / CBR / CB7 全部由绿色包内置的 7-Zip 引擎处理，无需安装 WinRAR / UnRAR / 7-Zip；ZIP/TAR/GZ/BZ2/XZ 由标准库处理。
