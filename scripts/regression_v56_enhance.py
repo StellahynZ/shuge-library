@@ -257,6 +257,7 @@ def main():
             pg.evaluate("""() => { const p = JSON.parse(localStorage.getItem('shuge_xl') || '{}'); p.autoMask = true; p.maskDelay = 300; localStorage.setItem('shuge_xl', JSON.stringify(p)); }""")
             pg.reload(wait_until="domcontentloaded")
             pg.wait_for_function("() => typeof S !== 'undefined' && S.books.length > 0", timeout=25000)
+            pg.wait_for_function("() => !!(window.XL && typeof XL.__testAuto === 'function')", timeout=25000)
             pg.evaluate("(id) => openReader(id)", book_id)
             pg.wait_for_function("() => typeof R !== 'undefined' && R.open", timeout=25000)
             pg.wait_for_timeout(200)
@@ -328,6 +329,8 @@ def main():
             pg.evaluate("""() => { const p = JSON.parse(localStorage.getItem('shuge_xl') || '{}'); p.coverMode = 'neutral'; localStorage.setItem('shuge_xl', JSON.stringify(p)); }""")
             pg.reload(wait_until="domcontentloaded")
             pg.wait_for_function("() => typeof S !== 'undefined' && S.books.length > 0", timeout=25000)
+            pg.wait_for_function("() => !!(window.XL && typeof XL.toggleClean === 'function')", timeout=25000)
+            pg.wait_for_timeout(150)
             ok("安全封面 neutral 生效", pg.evaluate("() => document.body.classList.contains('xl-cover-neutral')"))
             ok("样式已包含 .ecover 安全封面规则（D13）",
                pg.evaluate("() => document.head.innerHTML.indexOf('.ecover .imgwrap') >= 0"))
@@ -350,6 +353,7 @@ def main():
             pg.evaluate("""() => { const p = JSON.parse(localStorage.getItem('shuge_xl') || '{}'); p.incognito = true; localStorage.setItem('shuge_xl', JSON.stringify(p)); Object.keys(localStorage).filter(k => k.indexOf('shuge_pos_') === 0).forEach(k => localStorage.removeItem(k)); }""")
             pg.reload(wait_until="domcontentloaded")
             pg.wait_for_function("() => typeof S !== 'undefined' && S.books.length > 0", timeout=25000)
+            pg.wait_for_function("() => !!(window.XL && typeof XL.toggleClean === 'function')", timeout=25000)
             reqs = []
             pg.on("request", lambda rq: reqs.append(rq.url) if "/progress" in rq.url else None)
             pg.evaluate("(id) => openReader(id)", book_id)
