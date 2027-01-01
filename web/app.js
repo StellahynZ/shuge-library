@@ -2880,6 +2880,7 @@ function renderModal() {
         (b.ext !== 'epub' && b.ext !== 'txt' && b.kind !== 'comic' && TEXT_EXT_LIST.includes(b.ext) && !b.broken && !isGuest ? '<button class="btn" data-mact="to_epub">转成 EPUB（内置）</button>' : '') +
         (!isGuest && (b.ext !== 'epub' || b.broken) ? '<button class="btn" data-mact="metaedit">编辑信息</button>' : '') +
         (b.ext === 'epub' && !b.broken && !isGuest ? '<button class="btn ghost" data-mact="epubcheck">检查 / 修复</button>' : '') +
+        ((b.ext === 'epub' || TEXT_EXT_LIST.includes(b.ext)) && b.kind !== 'comic' && !b.broken ? '<button class="btn ghost" data-mact="stella" title="星流引擎只读体检：不改原书、不写进度">STELLA 体检</button>' : '') +
         ((b.ext === 'epub' || TEXT_EXT_LIST.includes(b.ext)) && !b.broken && !isGuest ? '<button class="btn ghost" data-mact="chapterhealth">章节体检</button>' : '') +
         (b.ext === 'epub' && !b.broken && !isGuest ? '<button class="btn ghost" data-mact="split">拆分卷</button>' : '') +
         (!isGuest && b.kind === 'book' && !b.broken ? '<button class="btn ghost" data-mact="share">分享链接</button>' : '') +
@@ -2907,6 +2908,12 @@ async function modalAction(act, v, el) {
   try {
     if (act === 'prev' || act === 'next') { if (v) { return openDetail(v); } return; }
   if (act === 'read') { closeModal(); return openReader(b.id); }
+  if (act === 'stella') {
+    if (window.ShugeToolbox && typeof window.ShugeToolbox.openStellaForBook === 'function') {
+      window.ShugeToolbox.openStellaForBook({ id: b.id, title: b.title || b.name || '', author: b.author || '', format: (b.ext || '').toUpperCase() });
+    } else { toast('星流引擎面板尚未就绪，请稍后再试'); }
+    return;
+  }
   if (act === 'offline') {
     try {
       const info = await api('/api/book/' + b.id + '/offline/info');

@@ -140,3 +140,6 @@ jobs:
 
       - name: Regression v62 (STELLA evolution: catalog filter / book inspect / report / UI)
         run: python3 scripts/regression_v62_stella_evolution.py
+
+      - name: Regression v63 (STELLA actions: capability deep links / book-detail shortcut / JSON report / 15-item self-check)
+        run: python3 scripts/regression_v63_stella_actions.py

@@ -93,7 +93,9 @@
     stellaBooks: null, // /api/engine/books 可体检书单
     stellaBookId: '', // 当前选中的书籍 id
     stellaBookInspect: null, // /api/engine/inspect_book 书籍体检结果
-    stellaReport: null // 上次导出的报告元信息
+    stellaReport: null, // 上次导出的报告元信息
+    stellaBookJump: null, // 从书籍详情带进来的待体检书籍 {id,title,author,format}
+    stellaAutoInspect: false // 从书籍详情进入时自动跑一次只读体检
   };
 
   const KIND_LABEL = {
@@ -255,7 +257,11 @@
       '.tb-st-filter{border:1px solid var(--line);border-radius:8px;padding:4px 10px 8px;margin:8px 0}',
       '.tb-st-sel{flex:1;min-width:180px;max-width:100%;min-height:36px;background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:6px 8px;color:var(--tx);font-size:12.5px}',
       '.tb-st-book-meta{font-size:11.5px;color:var(--tx3);margin:2px 0 4px;line-height:1.7}',
-      '.tb-st-report-msg{font-size:12px;color:var(--tx3);line-height:1.8;margin:2px 0 4px;word-break:break-all}'
+      '.tb-st-report-msg{font-size:12px;color:var(--tx3);line-height:1.8;margin:2px 0 4px;word-break:break-all}',
+      /* 第10波 STELLA v1.2：能力直达 */
+      '.tb-st-jumps{display:flex;flex-wrap:wrap;gap:5px;margin-top:5px}',
+      '.tb-st-jump{font:inherit;font-size:11.5px;color:var(--gold2);background:transparent;border:1px solid var(--line);border-radius:999px;padding:1px 9px;cursor:pointer;line-height:1.7}',
+      '.tb-st-jump:hover,.tb-st-jump:focus{border-color:var(--gold);outline:none}'
     ].join('\n');
     document.head.appendChild(st);
   }
@@ -2212,7 +2218,8 @@
     if (act === 'stella-filter-state') return stellaFilterSet('state', el && el.dataset ? el.dataset.state : '');
     if (act === 'stella-filter-reset') return stellaFilterReset();
     if (act === 'stella-inspect-book') return stellaInspectBookRun();
-    if (act === 'stella-report') return stellaReport();
+    if (act === 'stella-report') return stellaReport(el && el.dataset ? el.dataset.fmt : 'md');
+    if (act === 'stella-goto') return stellaGotoCap(el);
     if (act === 'lan-refresh') return loadLan();
     if (act === 'pair') return pairAction();
     if (act === 'inbox-toggle') return inboxToggle();
@@ -2732,16 +2739,39 @@
   }
 
   /* ================= 第8波：星流引擎 · STELLA ================= */
+  /* 第10波 v1.2：能力直达映射（只登记已核实落点的工具箱面板，未接入的不画假按钮） */
+  const STELLA_GOTO = {
+    "purify": [{ panel: "purify", label: "净化与防乱码" }],
+    "vaccine": [{ panel: "vaccine", label: "本地疫苗" }],
+    "maint": [{ panel: "health", label: "书库体检" }, { panel: "repair", label: "批量修复" },
+      { panel: "tasks", label: "任务中心" }, { panel: "cfg", label: "导入配置" }],
+    "exports": [{ panel: "notes", label: "书摘导出" }],
+    "undo": [{ panel: "safety", label: "数据安全 · 撤销中心" }],
+    "backupx": [{ panel: "safety", label: "数据安全 · 备份校验与恢复" }],
+    "versions": [{ panel: "safety", label: "数据安全 · 版本族" }],
+    "auth": [{ panel: "multi", label: "局域网多设备 · 访客账号" }],
+    "inbox": [{ panel: "inbox", label: "投递箱" }],
+    "multidevice": [{ panel: "multi", label: "局域网多设备" }]
+  };
+
   function stellaBadge(state, text) {
     const cls = state === 'ready' ? 'ok' : (state === 'degraded' ? 'warn' : 'err');
     return '<span class="tb-badge ' + cls + '">' + escP(text || state || '') + '</span>';
   }
 
-  function openStellaModal() {
+  function openStellaModal(book) {
     injectStyle();
     TB.stella = null; TB.stellaSelf = null; TB.stellaInspect = null; TB.stellaText = '';
     TB.stellaQuery = ''; TB.stellaLayer = ''; TB.stellaState = '';
     TB.stellaBooks = null; TB.stellaBookId = ''; TB.stellaBookInspect = null; TB.stellaReport = null;
+    TB.stellaBookJump = null; TB.stellaAutoInspect = false;
+    if (book && book.id) {
+      TB.stellaBookId = String(book.id);
+      TB.stellaBookJump = {
+        id: String(book.id), title: book.title || '', author: book.author || '', format: book.format || ''
+      };
+      TB.stellaAutoInspect = true;
+    }
     modalCardP('<div id="tb-st-body"><div class="v2-msg">正在读取星流引擎总成…</div></div>', 'tb-st-card');
     stellaLoad();
   }
@@ -2759,10 +2789,22 @@
       TB.stella = res[0] || {};
       TB.stellaBooks = res[1] || null;
       renderStella();
+      if (TB.stellaAutoInspect) {
+        TB.stellaAutoInspect = false;
+        stellaInspectBookRun();
+      }
     } catch (e) {
       body.innerHTML = '<div class="tb-warn">读取星流引擎总成失败：' + escP(errText(e)) + '</div>' +
         '<div class="tb-act-row"><button type="button" class="btn ghost" data-tb-act="close">关闭</button></div>';
     }
+  }
+
+  /* 第10波 v1.2：面板内能力直达（只跳转到已核实落点的工具箱面板） */
+  function stellaGotoCap(el) {
+    const p = el && el.dataset ? String(el.dataset.panel || '') : '';
+    if (!p) return;
+    if (p === 'stella') { openModal('stella'); return; }
+    openModal(p);
   }
 
   /* ---- 第9波：目录检索（关键词 / 舱 / 状态）---- */
@@ -2861,12 +2903,18 @@
         '</summary>' +
         '<div class="tb-tip">' + escP(ly.summary || '') + '</div>';
       caps.forEach(function (c) {
+        const jm = STELLA_GOTO[c.id] || [];
         h += '<div class="tb-st-cap">' +
           '<div class="tb-st-cap-h"><span class="tb-st-cap-n">' + escP(c.name || '') + '</span>' +
           '<span class="tb-st-cap-en">' + escP(c.name_en || '') + '</span>' +
           stellaBadge(c.state, c.state_text) + '</div>' +
           '<div class="tb-st-cap-d">' + escP(c.detail || '') + '</div>' +
           '<div class="tb-st-cap-s">' + escP(c.summary || '') + '</div>' +
+          (jm.length ? '<div class="tb-st-jumps">' + jm.map(function (t) {
+            return '<button type="button" class="tb-st-jump" data-tb-act="stella-goto" data-cap="' +
+              escP(c.id || '') + '" data-panel="' + escP(t.panel) + '" title="跳转到工具箱对应面板">直达 · ' +
+              escP(t.label) + ' →</button>';
+          }).join('') + '</div>' : '') +
           '</div>';
       });
       h += '</details>';
@@ -2900,7 +2948,14 @@
   function stellaBookOptionsInner() {
     const bk = TB.stellaBooks;
     const books = (bk && bk.books) || [];
-    let h = '<option value="">' + (books.length ? '选择一本书…' : '暂无可体检的书籍') + '</option>';
+    const jb = TB.stellaBookJump;
+    let jump = '';
+    if (jb && jb.id && !books.some(function (b) { return b.id === jb.id; })) {
+      const label = (jb.title || jb.id) + (jb.author ? ' · ' + jb.author : '') +
+        (jb.format ? ' [' + String(jb.format).toUpperCase() + ']' : '') + '（来自书籍详情）';
+      jump = '<option value="' + escP(jb.id) + '"' + (TB.stellaBookId === jb.id ? ' selected' : '') + '>' + escP(label) + '</option>';
+    }
+    let h = '<option value="">' + ((books.length || jump) ? '选择一本书…' : '暂无可体检的书籍') + '</option>' + jump;
     books.forEach(function (b) {
       const label = (b.title || b.id || '') + (b.author ? ' · ' + b.author : '') +
         ' [' + String(b.format || '').toUpperCase() + ']';
@@ -2926,20 +2981,24 @@
     return '上次导出：' + (r.filename || '') + '（' + String(r.bytes || 0) + ' 字节，格式 ' + (r.format || 'md') + '）';
   }
 
-  async function stellaReport() {
+  async function stellaReport(fmt) {
+    fmt = (fmt === 'json') ? 'json' : 'md';
     const msg = g$('#tb-st-report');
     const btn = g$('#tb-st-report-btn');
+    const btnj = g$('#tb-st-report-json-btn');
     if (btn) btn.disabled = true;
+    if (btnj) btnj.disabled = true;
     try {
-      const r = await apiP('/api/engine/report?format=md');
+      const r = await apiP('/api/engine/report?format=' + fmt);
       if (!r || !r.content) throw new Error('报告内容为空');
-      const blob = new Blob([r.content], { type: r.mime || 'text/markdown;charset=utf-8' });
+      const mime = r.mime || (fmt === 'json' ? 'application/json;charset=utf-8' : 'text/markdown;charset=utf-8');
+      const blob = new Blob([r.content], { type: mime });
       const obj = URL.createObjectURL(blob);
       const a = document.createElement('a');
-      a.href = obj; a.download = r.filename || 'stella-report.md';
+      a.href = obj; a.download = r.filename || ('stella-report.' + fmt);
       document.body.appendChild(a); a.click(); a.remove();
       setTimeout(function () { URL.revokeObjectURL(obj); }, 1500);
-      TB.stellaReport = { filename: r.filename || '', bytes: r.bytes || 0, format: r.format || 'md' };
+      TB.stellaReport = { filename: r.filename || '', bytes: r.bytes || 0, format: r.format || fmt };
       const m2 = g$('#tb-st-report');
       if (m2) m2.textContent = stellaReportText();
       toastP('已导出 ' + (r.filename || '报告') + '（' + String(r.bytes || 0) + ' 字节）');
@@ -2950,6 +3009,8 @@
     }
     const b2 = g$('#tb-st-report-btn');
     if (b2) b2.disabled = false;
+    const bj = g$('#tb-st-report-json-btn');
+    if (bj) bj.disabled = false;
   }
 
   function stellaSelfInner() {
@@ -2992,6 +3053,7 @@
       '<button type="button" class="btn" data-tb-act="stella-refresh">刷新状态</button>' +
       '<button type="button" class="btn" data-tb-act="stella-selfcheck">运行引擎自检</button>' +
       '<button type="button" class="btn" data-tb-act="stella-report" id="tb-st-report-btn">导出总成报告（Markdown）</button>' +
+      '<button type="button" class="btn ghost" data-tb-act="stella-report" data-fmt="json" id="tb-st-report-json-btn">导出 JSON</button>' +
       '</div>';
     h += '<div id="tb-st-report" class="tb-st-report-msg">' + escP(stellaReportText()) + '</div>';
     h += '<div id="tb-st-self">' + stellaSelfInner() + '</div>';
@@ -3131,7 +3193,7 @@
     const sel = g$('#tb-st-book');
     const out = g$('#tb-st-book-out');
     const btn = g$('#tb-st-book-run');
-    const bid = sel ? sel.value : '';
+    const bid = (sel && sel.value) || TB.stellaBookId || '';
     if (!bid) { toastP('请先选择一本要体检的书'); return; }
     TB.stellaBookId = bid;
     if (btn) { btn.disabled = true; btn.textContent = '体检中…'; }
@@ -3147,6 +3209,12 @@
     const b2 = g$('#tb-st-book-run');
     if (b2) { b2.disabled = false; b2.textContent = '体检这本书'; }
   }
+
+  /* 第10波 v1.2：对其他模块（书籍详情）暴露只读入口，用于一键打开 STELLA 体检 */
+  window.ShugeToolbox = {
+    open: function (which) { openModal(which); },
+    openStellaForBook: function (book) { openStellaModal(book || null); }
+  };
 
   /* ================= 启动 ================= */
   function boot() {

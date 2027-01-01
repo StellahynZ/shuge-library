@@ -9,7 +9,7 @@
        整理 / 守护 / 联通），每项写清模块、入口、能力说明与边界；
     2. 如实自检 selfcheck：运行时检查 Python / SQLite FTS5 / 核心模块 /
        随包引擎 / 7-Zip / 数据目录 / 书库数据结构 / 安全 XML 入口 / 净化自测 /
-       错误目录 / 静态资源 / 离线说明书 / 离线外壳 Service Worker / 零外联；
+       错误目录 / 能力清单完整性 / 静态资源 / 离线说明书 / 离线外壳 Service Worker / 零外联；
        探测不到就如实写 warn，不编造指标；
     3. 只读体检 inspect_text：把编码诊断、不可见字符清理计数、净化试算、
        乱码修复预览、TXT 排版诊所与文本统计串成一条管线，不改原文、不写库；
@@ -20,7 +20,9 @@
        Markdown / JSON 报告（内容全部来自当场实测，不编造指标）；
     6. 统一入口：GET /api/engine（可带 q / layer / state）、GET /api/engine/selfcheck、
        GET /api/engine/report、GET /api/engine/books、POST /api/engine/inspect、
-       POST /api/engine/inspect_book，以及 scripts/stella.py 命令行诊断。
+       POST /api/engine/inspect_book，以及 scripts/stella.py 命令行诊断；
+    7. 面板能力直达：工具箱 STELLA 面板对已核实落点的能力提供「直达」按钮
+       （跳转到对应工具箱面板），书籍详情提供「STELLA 体检」只读快捷入口。
 
 红线：
   - 纯标准库；零外联、零遥测；
@@ -43,9 +45,9 @@ CORE = None
 ENGINE_ID = "stella"
 ENGINE_CODE = "STELLA"
 ENGINE_NAME = "星流引擎"
-ENGINE_VERSION = "1.1.0"
+ENGINE_VERSION = "1.2.0"
 ENGINE_TAGLINE = "解析 · 净化 · 检索 · 整理 · 守护 · 联通"
-ENGINE_BOUNDARY = ("总成层：统一清单、如实自检、只读体检、目录检索、总成报告与统一入口；底层能力仍由各 shuge_* 模块实现，"
+ENGINE_BOUNDARY = ("总成层：统一清单、如实自检、只读体检、目录检索、能力直达、总成报告与统一入口；底层能力仍由各 shuge_* 模块实现，"
                    "不改原书、不改配置、不联网。")
 
 MAX_INSPECT_RAW = 1_000_000       # 单次最多接收的字符数（超过直接 413）
@@ -645,6 +647,28 @@ _PROBES = {
 }
 
 
+def _catalog_issues():
+    """自检用：校验声明式能力清单本身的完整性（id 唯一、所属舱合法、探测已登记、关键字段齐全）。"""
+    issues = []
+    lids = [str(ly.get("id") or "") for ly in LAYERS]
+    if len(lids) != len(set(lids)) or not all(lids):
+        issues.append("舱 id 缺失或重复")
+    cids = [str(c.get("id") or "") for c in CAPABILITIES]
+    if len(cids) != len(set(cids)) or not all(cids):
+        issues.append("能力 id 缺失或重复")
+    known = set(lids)
+    for c in CAPABILITIES:
+        cid = str(c.get("id") or "?")
+        if c.get("layer") not in known:
+            issues.append("%s 所属舱未知" % cid)
+        if c.get("probe") not in _PROBES:
+            issues.append("%s 探测函数未登记（%s）" % (cid, c.get("probe")))
+        for k in ("name", "layer", "summary", "entry"):
+            if not str(c.get(k) or "").strip():
+                issues.append("%s 缺少 %s" % (cid, k))
+    return issues
+
+
 # ===========================================================================
 # 总览 / 自检 / 体检
 # ===========================================================================
@@ -923,6 +947,16 @@ def selfcheck(uid=None):
         checks.append(_check("errors", "统一错误目录", "ok" if n > 0 else "warn", "登记 %d 个错误码" % n))
     except Exception as e:
         checks.append(_check("errors", "统一错误目录", "fail", "无法读取：%s" % _short_err(e)))
+
+    cat_issues = _catalog_issues()
+    if cat_issues:
+        checks.append(_check("catalog", "能力清单完整性", "fail",
+                             "能力清单自检未通过：%s" % "；".join(cat_issues[:4])))
+    else:
+        covered = sum(1 for c in CAPABILITIES if c.get("probe") in _PROBES)
+        checks.append(_check("catalog", "能力清单完整性", "ok",
+                             "%d 舱 %d 项能力声明完整（id 无重复，探测覆盖 %d/%d）" % (
+                                 len(LAYERS), len(CAPABILITIES), covered, len(CAPABILITIES))))
 
     need = ("web/index.html", "web/app.js", "web/enhance.js", "web/toolbox.js", "web/sw.js", "web/help-data.js")
     missing = [f for f in need if not os.path.isfile(os.path.join(BASE_DIR, f))]
