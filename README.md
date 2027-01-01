@@ -40,6 +40,12 @@ This program will not transfer any information to other networked systems unless
 - **ISBN 本地查重**：搜索框输入 ISBN-10/13 时只在本地书库比对，不联网。
 - **本地 StarDict 词典**：阅读时选中词句 → 点「词典」，查询 `data/dicts/` 里的本地 StarDict 词典（`.ifo/.idx/.dict` 或压缩 `.idx.gz/.dict.dz`）；支持多本词典、精确/前缀查询与 HTML 释义清洗，完全离线，不访问网络、不改词典原文件。词典文件夹可在弹窗里一键打开，放入词典后点「重新扫描」即可。
 
+**星流引擎 · STELLA（特色能力总成，只读）**
+- 设置中心底部「书阁工具箱」最前面的「星流引擎 · STELLA」：把解析 / 净化 / 检索 / 整理 / 守护 / 联通六大舱共 30 项特色能力收成一层只读总成面板，逐项实时探测显示「就绪 / 部分可用 / 不可用」与实测明细，不编造指标；
+- 「运行引擎自检」12 项只读检查（Python 运行时 / SQLite FTS5 / 核心模块 / 随包引擎 / 7-Zip / 数据目录 / 书库数据库 / 安全 XML 入口 / 净化自测 / 统一错误目录 / 前端静态资源 / 零外联），给出通过 / 留意 / 异常 / 跳过与总结论；
+- 「总成体检」把一段正文串起编码诊断 → 不可见字符 → 净化试算 → 乱码修复预览 → TXT 排版诊所 → 文本统计，只给预览，不改原文、不写书库、不动净化配置（单次接收上限 1,000,000 字符，超过 120,000 字符截断并提示）；
+- 命令行 `python scripts/stella.py check` / `list` / `inspect 文本文件`；只读接口 `GET /api/engine`、`GET /api/engine/selfcheck`、`POST /api/engine/inspect`，`/api/health` 也带引擎标识。完全离线、零外联。
+
 **书架与阅读**
 - 支持 **EPUB / PDF / 全部内置文本文档类**（TXT、MD、FB2、HTML、DOCX/DOCM、ODT、RTF、UMD、MOBI/PRC/PDB/AZW/AZW3、DOC 尽力）、**漫画**（CBZ / CBC / CBR / CB7 / CBT / CBA，CBR/CB7 由随包 7-Zip 引擎读取；CBC 漫画合集原生支持，内嵌 CBZ/CBT 用标准库、CB7 等用随包 7-Zip 引擎）以及 **ZIP / RAR / 7Z / TAR / TAR.GZ / TGZ / TAR.BZ2 / TBZ2 / TAR.XZ / TXZ / GZ / BZ2 / XZ** 压缩包；**PML/PMLZ/TXTZ/HTMLZ/OEB/FBZ/LRS** 与 TCR/XPS/AZW4 等冷门格式由内置纯标准库解析（不依赖随包引擎），LIT/LRF/SNB/RB/CHM/DjVu/KFX 由随包 Eruditio / ebook-rs 引擎处理，不要求安装 Calibre/LibreOffice
 - 第7波冷门格式：新增 **Calibre CBC（.cbc）漫画合集** 原生支持——读取 ZIP 内嵌多卷 CBZ/CBR/CBT/CB7/CBA 与 UTF-8 `comics.txt`，按清单顺序生成「标题 · 第 N 页」目录标签，单卷不强制加标题，缺清单/坏条目回退扫描并给出警告；嵌套 CBZ/CBT 纯标准库读取，嵌套 CBR/CB7 用随包 7-Zip 引擎解压，不执行包内任何内容

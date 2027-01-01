@@ -55,6 +55,7 @@ import shuge_errors as ERR
 import shuge_safety as SAFE
 import shuge_archive as ARCHIVE
 import shuge_extapi as EXTAPI
+import shuge_stella as STELLA
 import shuge_iteration as ITERATION
 import shuge_purify as PURIFY
 from shuge_epub_render import (
@@ -6460,6 +6461,7 @@ class Handler(BaseHTTPRequestHandler):
                     "lib_ready": lib_ready(), "scan_running": bool(SCAN.get("running")),
                     "fts_running": bool(FTS.FTS.get("running")), "share_mode": share_mode(),
                     "boss_hidden": bool(BOSS_STATE.get("hidden")),
+                    "engine": STELLA.health_brief(),
                 })
             if EXTAPI.dispatch_public(self, "GET", path, qs, None):
                 return

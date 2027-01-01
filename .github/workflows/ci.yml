@@ -122,3 +122,7 @@ jobs:
       - name: Regression v60 (Calibre CBC comic collections)
         shell: pwsh
         run: python scripts/regression_v60_cbc_comics.py
+
+      - name: Regression v61 (STELLA engine: capability map / self-check / read-only inspect / UI)
+        shell: pwsh
+        run: python scripts/regression_v61_stella_engine.py

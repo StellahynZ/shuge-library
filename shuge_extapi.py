@@ -17,7 +17,7 @@ import traceback
 CORE = None
 
 # 按顺序分发；模块缺失时静默跳过（开发期/精简发布不影响主程序启动）
-MODULES = ("shuge_lab", "shuge_isbn", "shuge_remote", "shuge_inbox", "shuge_overview", "shuge_books", "shuge_readq", "shuge_merge", "shuge_maint", "shuge_versions", "shuge_undo", "shuge_backupx", "shuge_exports", "shuge_multidevice", "shuge_gather", "shuge_authors", "shuge_dict", "shuge_purify", "shuge_vaccine", "shuge_iteration")
+MODULES = ("shuge_lab", "shuge_isbn", "shuge_remote", "shuge_inbox", "shuge_overview", "shuge_books", "shuge_readq", "shuge_merge", "shuge_maint", "shuge_versions", "shuge_undo", "shuge_backupx", "shuge_exports", "shuge_multidevice", "shuge_gather", "shuge_authors", "shuge_dict", "shuge_purify", "shuge_vaccine", "shuge_iteration", "shuge_stella")
 
 _LOADED = None
 

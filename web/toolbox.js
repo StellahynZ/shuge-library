@@ -82,7 +82,11 @@
     lanBusy: false,
     inboxBusy: false,
     tasksTimer: null, // 任务中心轮询
-    healthTimer: null
+    healthTimer: null,
+    stella: null,     // /api/engine 星流引擎清单与实时状态
+    stellaSelf: null, // /api/engine/selfcheck 引擎自检
+    stellaInspect: null, // /api/engine/inspect 总成体检结果
+    stellaText: ''    // 体检输入框草稿（刷新状态时保留）
   };
 
   const KIND_LABEL = {
@@ -211,7 +215,29 @@
       '.tb-diff .ins{background:rgba(60,160,90,.14);color:var(--green);border-radius:4px}',
       '.tb-pf-import{width:100%;min-height:80px;background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:8px;color:var(--tx);font-size:12px;resize:vertical}',
       '.tb-pf-pick{position:fixed;z-index:9999;background:var(--panel);border:1px solid var(--line);border-radius:10px;box-shadow:0 6px 22px rgba(0,0,0,.25);padding:6px;display:flex;gap:4px;flex-wrap:wrap;max-width:320px}',
-      '.tb-pf-pick button{font-size:12px;min-height:30px}'
+      '.tb-pf-pick button{font-size:12px;min-height:30px}',
+      /* 第8波 星流引擎面板 */
+      '.tb-st-title{font-size:15px;font-weight:600;margin:0 0 4px}',
+      '.tb-st-kv{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:6px;margin:8px 0}',
+      '.tb-st-kv>div{background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:8px 10px}',
+      '.tb-st-kv b{display:block;font-size:17px;color:var(--gold2);font-weight:600}',
+      '.tb-st-kv span{font-size:11px;color:var(--tx3)}',
+      '.tb-st-layers{display:flex;flex-direction:column;gap:6px;margin-top:8px}',
+      '.tb-st-layer{border:1px solid var(--line);border-radius:8px;padding:6px 10px}',
+      '.tb-st-layer>summary{cursor:pointer;font-size:13px;font-weight:600;outline:none}',
+      '.tb-st-badge{display:inline-block;min-width:22px;text-align:center;border:1px solid var(--gold);color:var(--gold2);border-radius:5px;font-size:11px;padding:1px 4px;margin-right:5px}',
+      '.tb-st-cap{padding:6px 0;border-bottom:1px dashed var(--line);font-size:12.5px}',
+      '.tb-st-cap:last-child{border-bottom:none}',
+      '.tb-st-cap-h{display:flex;gap:6px;align-items:center;flex-wrap:wrap}',
+      '.tb-st-cap-n{font-weight:600}',
+      '.tb-st-cap-en{color:var(--tx3);font-size:11px}',
+      '.tb-st-cap-d{color:var(--tx2);font-size:12px;margin-top:2px;line-height:1.7;word-break:break-word}',
+      '.tb-st-cap-s{color:var(--tx3);font-size:11.5px;margin-top:1px;line-height:1.7;word-break:break-word}',
+      '.tb-st-chk{display:flex;gap:8px;padding:5px 0;border-bottom:1px dashed var(--line);font-size:12px;line-height:1.6;flex-wrap:wrap}',
+      '.tb-st-chk:last-child{border-bottom:none}',
+      '.tb-st-ta{width:100%;min-height:96px;background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:8px;color:var(--tx);font-size:12.5px;resize:vertical;box-sizing:border-box}',
+      '.tb-st-prev{margin:4px 0 8px;padding:8px 10px;background:var(--bg);border:1px solid var(--line);border-radius:8px;font-size:12px;line-height:1.8;white-space:pre-wrap;word-break:break-word;color:var(--tx2);max-height:180px;overflow:auto}',
+      '.tb-badge.warn{color:var(--amber,#c98a2b)}'
     ].join('\n');
     document.head.appendChild(st);
   }
@@ -219,8 +245,9 @@
   /* ================= 设置中心入口注入 ================= */
   const ENTRY_HTML =
     '<h4>书阁工具</h4>' +
-    '<div class="v2-msg">离线直连、投递目录、书库维护与数据安全都收在这里，默认不打扰书架。</div>' +
+    '<div class="v2-msg">星流引擎总成、离线直连、投递目录、书库维护与数据安全都收在这里，默认不打扰书架。</div>' +
     '<div class="mrow" style="margin-top:8px">' +
+      '<button type="button" class="btn" data-tb-open="stella">星流引擎 · STELLA</button>' +
       '<button type="button" class="btn" data-tb-open="lan">离线直连向导</button>' +
       '<button type="button" class="btn" data-tb-open="inbox">USB / 文件夹投递</button>' +
       '<button type="button" class="btn" data-tb-open="health">书库体检</button>' +
@@ -2159,6 +2186,10 @@
 
   function tbAct(act, el) {
     if (act === 'close') return tbClose();
+    if (act === 'stella-refresh') return stellaLoad();
+    if (act === 'stella-selfcheck') return stellaSelfcheck();
+    if (act === 'stella-inspect') return stellaInspectRun();
+    if (act === 'stella-clear') return stellaInspectClear();
     if (act === 'lan-refresh') return loadLan();
     if (act === 'pair') return pairAction();
     if (act === 'inbox-toggle') return inboxToggle();
@@ -2232,7 +2263,8 @@
 
   function openModal(which) {
     stopTasksTimer();
-    if (which === 'lan') openLanModal();
+    if (which === 'stella') openStellaModal();
+    else if (which === 'lan') openLanModal();
     else if (which === 'inbox') openInboxModal();
     else if (which === 'health') openHealthModal();
     else if (which === 'repair') openRepairModal();
@@ -2674,6 +2706,200 @@
       TB.backupRestore = { ok: false, error: (e && (e.error || e.message)) || errText(e), snapshot: (e && e.snapshot) || '' };
     }
     renderSafety();
+  }
+
+  /* ================= 第8波：星流引擎 · STELLA ================= */
+  function stellaBadge(state, text) {
+    const cls = state === 'ready' ? 'ok' : (state === 'degraded' ? 'warn' : 'err');
+    return '<span class="tb-badge ' + cls + '">' + escP(text || state || '') + '</span>';
+  }
+
+  function openStellaModal() {
+    injectStyle();
+    TB.stella = null; TB.stellaSelf = null; TB.stellaInspect = null; TB.stellaText = '';
+    modalCardP('<div id="tb-st-body"><div class="v2-msg">正在读取星流引擎总成…</div></div>', 'tb-st-card');
+    stellaLoad();
+  }
+
+  async function stellaLoad() {
+    const body = g$('#tb-st-body');
+    if (!body) return;
+    const cur = g$('#tb-st-text');
+    if (cur) TB.stellaText = cur.value || '';
+    try {
+      const r = await apiP('/api/engine');
+      TB.stella = r || {};
+      renderStella();
+    } catch (e) {
+      body.innerHTML = '<div class="tb-warn">读取星流引擎总成失败：' + escP(errText(e)) + '</div>' +
+        '<div class="tb-act-row"><button type="button" class="btn ghost" data-tb-act="close">关闭</button></div>';
+    }
+  }
+
+  function stellaSelfInner() {
+    const r = TB.stellaSelf;
+    if (!r) return '';
+    const sm = r.summary || {};
+    const v = sm.verdict || '';
+    const vcls = v === 'ok' ? 'ok' : (v === 'warn' ? 'warn' : 'err');
+    let h = '<div class="tb-st-title" style="font-size:13px">引擎自检 <span class="tb-badge ' + vcls + '">' + escP(sm.verdict_text || '') + '</span>' +
+      ' <span class="tb-st-cap-en">通过 ' + escP(String(sm.ok || 0)) + ' · 留意 ' + escP(String(sm.warn || 0)) +
+      ' · 异常 ' + escP(String(sm.fail || 0)) + ' · 跳过 ' + escP(String(sm.skip || 0)) + '</span></div>';
+    (r.checks || []).forEach(function (ck) {
+      const lv = ck.level || 'ok';
+      const lcls = lv === 'ok' ? 'ok' : (lv === 'warn' ? 'warn' : (lv === 'fail' ? 'err' : ''));
+      const ltxt = { ok: '通过', warn: '留意', fail: '异常', skip: '跳过' }[lv] || lv;
+      h += '<div class="tb-st-chk"><span class="tb-badge ' + lcls + '">' + escP(ltxt) + '</span>' +
+        '<span style="min-width:96px;font-weight:600">' + escP(ck.name || '') + '</span>' +
+        '<span style="flex:1;min-width:180px;color:var(--tx2)">' + escP(ck.detail || '') + '</span></div>';
+    });
+    return h;
+  }
+
+  function renderStella() {
+    const body = g$('#tb-st-body');
+    if (!body) return;
+    const info = (TB.stella && TB.stella.engine) || {};
+    const sm = (TB.stella && TB.stella.summary) || {};
+    const layers = (TB.stella && TB.stella.layers) || [];
+    let h = '';
+    h += '<div class="tb-st-title">星流引擎 · STELLA <span class="tb-badge on">v' + escP(info.version || '') + '</span>' +
+      (info.app_version ? ' <span class="tb-badge">星流书阁 ' + escP(info.app_version) + '</span>' : '') + '</div>' +
+      '<div class="tb-tip">' + escP(info.tagline || '') + '</div>' +
+      '<div class="tb-tip">' + escP(info.boundary || '') + '</div>';
+    h += '<div class="tb-st-kv">' +
+      '<div><b>' + escP(String(sm.capabilities || 0)) + '</b><span>核心能力 · ' + escP(String(sm.layers || 0)) + ' 个舱</span></div>' +
+      '<div><b>' + escP(String(sm.ready || 0)) + '</b><span>就绪</span></div>' +
+      '<div><b>' + escP(String(sm.degraded || 0)) + '</b><span>部分可用</span></div>' +
+      '<div><b>' + escP(String(sm.unavailable || 0)) + '</b><span>不可用</span></div>' +
+      '</div>';
+    h += '<div class="tb-act-row">' +
+      '<button type="button" class="btn" data-tb-act="stella-refresh">刷新状态</button>' +
+      '<button type="button" class="btn" data-tb-act="stella-selfcheck">运行引擎自检</button>' +
+      '</div>';
+    h += '<div id="tb-st-self">' + stellaSelfInner() + '</div>';
+    h += '<div class="tb-st-layers">';
+    layers.forEach(function (ly) {
+      const caps = ly.capabilities || [];
+      const cnt = ly.counts || {};
+      h += '<details class="tb-st-layer" open>' +
+        '<summary><span class="tb-st-badge">' + escP(ly.badge || '') + '</span>' + escP(ly.name || '') +
+        ' <span class="tb-st-cap-en">' + escP(ly.name_en || '') + '</span> ' +
+        '<span class="tb-badge ok">就绪 ' + escP(String(cnt.ready || 0)) + '</span>' +
+        (cnt.degraded ? ' <span class="tb-badge warn">部分 ' + escP(String(cnt.degraded)) + '</span>' : '') +
+        (cnt.unavailable ? ' <span class="tb-badge err">缺失 ' + escP(String(cnt.unavailable)) + '</span>' : '') +
+        '</summary>' +
+        '<div class="tb-tip">' + escP(ly.summary || '') + '</div>';
+      caps.forEach(function (c) {
+        h += '<div class="tb-st-cap">' +
+          '<div class="tb-st-cap-h"><span class="tb-st-cap-n">' + escP(c.name || '') + '</span>' +
+          '<span class="tb-st-cap-en">' + escP(c.name_en || '') + '</span>' +
+          stellaBadge(c.state, c.state_text) + '</div>' +
+          '<div class="tb-st-cap-d">' + escP(c.detail || '') + '</div>' +
+          '<div class="tb-st-cap-s">' + escP(c.summary || '') + '</div>' +
+          '</div>';
+      });
+      h += '</details>';
+    });
+    h += '</div>';
+    h += '<h4 style="margin-top:12px">总成体检（只读）</h4>' +
+      '<div class="tb-tip">粘贴一段正文，星流引擎把编码诊断、不可见字符、净化试算、乱码修复预览与 TXT 排版诊所串成一条只读管线；不改原文、不写书库。</div>' +
+      '<textarea id="tb-st-text" class="tb-st-ta" placeholder="把要体检的文本粘贴到这里…"></textarea>' +
+      '<div class="tb-act-row"><button type="button" class="btn gold" data-tb-act="stella-inspect" id="tb-st-run">开始体检</button>' +
+      '<button type="button" class="btn ghost" data-tb-act="stella-clear">清空结果</button></div>' +
+      '<div id="tb-st-inspect">' + stellaInspectInner() + '</div>';
+    body.innerHTML = h;
+    const ta = g$('#tb-st-text');
+    if (ta && TB.stellaText) ta.value = TB.stellaText;
+  }
+
+  function stellaInspectInner() {
+    const r = TB.stellaInspect;
+    if (!r) return '';
+    const inp = r.input || {}, enc = r.encoding || {}, inv = r.invisible || {}, pf = r.purify || {};
+    const mj = r.mojibake || {}, cl = r.clinic || {}, tx = r.text || {};
+    const ch = cl.changes || {};
+    let h = '';
+    (r.warnings || []).forEach(function (w) { h += '<div class="tb-warn">' + escP(w) + '</div>'; });
+    h += '<div class="tb-st-kv">' +
+      '<div><b>' + escP(String(tx.chars || 0)) + '</b><span>字符 · ' + escP(String(tx.paragraphs || 0)) + ' 段 · ' + escP(String(tx.cjk || 0)) + ' 汉字</span></div>' +
+      '<div><b>' + escP(String(inv.removed_total || 0)) + '</b><span>不可见字符可清理（保护 ' + escP(String(inv.kept_total || 0)) + '）</span></div>' +
+      '<div><b>' + escP(String(pf.hits_total || 0)) + '</b><span>净化命中（' + (pf.active ? '规则已启用' : '净化未启用') + '）</span></div>' +
+      '<div><b>' + escP(String(ch.glued || 0)) + '</b><span>诊所：粘连标题（重复页眉 ' + escP(String(ch.repeat_headers || 0)) + '）</span></div>' +
+      '</div>';
+    const encTag = enc.level === 'warn' ? '需留意' : '正常';
+    h += '<div class="tb-st-chk"><span class="tb-tag">编码诊断</span><span style="flex:1;min-width:180px">' +
+      escP(encTag + ' · ' + (enc.kind || 'ok') + (enc.message ? ' · ' + enc.message : '')) + '</span></div>';
+    h += '<div class="tb-st-chk"><span class="tb-tag">不可见字符</span><span style="flex:1;min-width:180px">' +
+      escP(inv.changed ? ('可清理 ' + String(inv.removed_total || 0) + ' 个，脚本保护保留 ' + String(inv.kept_total || 0) + ' 个') : '未发现需要清理的不可见字符') + '</span></div>';
+    let pfLine;
+    if (!pf.active) pfLine = '净化开关未开启或当前书已暂停（原文不变）' + (pf.rules_hash ? '；规则集指纹 ' + String(pf.rules_hash).slice(0, 8) : '');
+    else if (!pf.changed) pfLine = '规则已启用（' + String(pf.rules || 0) + ' 条生效），未命中';
+    else {
+      const hs = (pf.hits || []).slice(0, 4).map(function (x) { return (x.name || x.rule_id || '规则') + '×' + String(x.count || 0); }).join('、');
+      pfLine = '命中 ' + String(pf.hits_total || 0) + ' 处（' + hs + '）';
+    }
+    h += '<div class="tb-st-chk"><span class="tb-tag">净化试算</span><span style="flex:1;min-width:180px">' + escP(pfLine) + '</span></div>';
+    h += '<div class="tb-st-chk"><span class="tb-tag">乱码修复</span><span style="flex:1;min-width:180px">' +
+      escP(mj.changed ? '找到高置信候选（仅预览，不改原文）' : '未发现高置信候选，保留原文') + '</span></div>';
+    const clLine = cl.changed
+      ? ('发现：粘连 ' + String(ch.glued || 0) + ' · 重复页眉 ' + String(ch.repeat_headers || 0) + ' · 空行压缩 ' + String(ch.blank_lines || 0) + ' · 广告行 ' + String(ch.ads || 0) + '（仅预览）')
+      : '未发现可修复的 TXT 结构问题';
+    h += '<div class="tb-st-chk"><span class="tb-tag">TXT 诊所</span><span style="flex:1;min-width:180px">' + escP(clLine) + '</span></div>';
+    if (pf.changed && pf.preview) {
+      h += '<div class="tb-tip">净化试算预览' + (pf.preview_truncated ? '（已截断）' : '') + '：</div>' +
+        '<div class="tb-st-prev">' + escP(pf.preview) + '</div>';
+    }
+    if (cl.changed && cl.preview) {
+      h += '<div class="tb-tip">排版诊所预览' + (cl.preview_truncated ? '（已截断）' : '') + '：</div>' +
+        '<div class="tb-st-prev">' + escP(cl.preview) + '</div>';
+    }
+    if (inp.truncated) {
+      h += '<div class="tb-tip">输入 ' + escP(String(inp.chars || 0)) + ' 字符，实际体检前 ' + escP(String(inp.inspected_chars || 0)) + ' 字符。</div>';
+    }
+    return h;
+  }
+
+  async function stellaSelfcheck() {
+    const box = g$('#tb-st-self');
+    if (box) box.innerHTML = '<div class="v2-msg">星流引擎正在自检…</div>';
+    try {
+      const r = await apiP('/api/engine/selfcheck');
+      TB.stellaSelf = r || {};
+      const b2 = g$('#tb-st-self');
+      if (b2) b2.innerHTML = stellaSelfInner();
+    } catch (e) {
+      const b2 = g$('#tb-st-self');
+      if (b2) b2.innerHTML = '<div class="tb-warn">自检失败：' + escP(errText(e)) + '</div>';
+    }
+  }
+
+  async function stellaInspectRun() {
+    const ta = g$('#tb-st-text');
+    const out = g$('#tb-st-inspect');
+    if (!ta || !out) return;
+    const text = ta.value || '';
+    TB.stellaText = text;
+    if (!text.trim()) { toastP('请先粘贴要体检的文本'); return; }
+    const btn = g$('#tb-st-run');
+    if (btn) { btn.disabled = true; btn.textContent = '体检中…'; }
+    out.innerHTML = '<div class="v2-msg">星流引擎正在体检…</div>';
+    try {
+      const r = await postP('/api/engine/inspect', { text: text });
+      TB.stellaInspect = r || {};
+      out.innerHTML = stellaInspectInner();
+    } catch (e) {
+      TB.stellaInspect = null;
+      out.innerHTML = '<div class="tb-warn">体检失败：' + escP(errText(e)) + '</div>';
+    }
+    const b2 = g$('#tb-st-run');
+    if (b2) { b2.disabled = false; b2.textContent = '开始体检'; }
+  }
+
+  function stellaInspectClear() {
+    TB.stellaInspect = null;
+    const out = g$('#tb-st-inspect');
+    if (out) out.innerHTML = '';
   }
 
   /* ================= 启动 ================= */

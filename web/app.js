@@ -3593,7 +3593,7 @@ function renderSettingsCenter() {
       '<div class="sc-search-meta" id="sc-search-meta" hidden><span id="sc-search-count"></span><button type="button" class="btn ghost" id="sc-search-clear2">清除搜索</button></div>' +
       '<div class="sc-groups" id="sc-groups">' + body +
       '<div class="sc-empty" id="sc-empty" hidden><b>没有找到相关设置</b><span>换个关键词试试，比如“字号”“主题”“备份”</span><button type="button" class="btn ghost" id="sc-empty-clear">清除搜索</button></div></div>' +
-      '<div class="v2-msg sc-foot-note">星流书阁 ' + esc(S.version || '') + ' · 本地优先 · 完全离线 · 零遥测。所有数据保存在程序 data 文件夹；仅私网地址可访问，公网来源请求返回 403，不主动向外连接。</div>' +
+      '<div class="v2-msg sc-foot-note">星流书阁 ' + esc(S.version || '') + ' · 星流引擎 STELLA · 本地优先 · 完全离线 · 零遥测。所有数据保存在程序 data 文件夹；仅私网地址可访问，公网来源请求返回 403，不主动向外连接。</div>' +
     '</div></div>' +
     '<input type="file" id="sc-import-file" accept="application/json,.json" style="display:none">';
   modalCard(html, 'sc-card');
