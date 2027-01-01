@@ -184,7 +184,7 @@ def main():
                 skip("Playwright 浏览器用例", str(e)[:200])
                 return report()
 
-            ctx = br.new_context(viewport={"width": 1440, "height": 900})
+            ctx = br.new_context(viewport={"width": 1440, "height": 900}, service_workers="block")
             pg = ctx.new_page()
             errs = []
             pg.on("pageerror", lambda e: errs.append(str(e)))

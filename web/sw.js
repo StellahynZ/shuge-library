@@ -19,6 +19,9 @@ self.addEventListener('fetch', e => {
     return;
   }
   if (['/', '/app.js', '/enhance.js', '/motion.css', '/motion.js', '/help-data.js', '/i18n.js', '/shelf3d.js', '/inbox.js', '/overview.js', '/merge.js', '/lab.js', '/isbn.js', '/remote.js', '/toolbox.js'].indexOf(url.pathname) >= 0) {
-    e.respondWith(fetch(req).then(r => { const cl = r.clone(); caches.open(CACHE).then(c => c.put(req, cl)); return r; }).catch(() => caches.match(req)));
+    e.respondWith(fetch(req).then(r => {
+      if (r && r.ok) { const cl = r.clone(); caches.open(CACHE).then(c => c.put(req, cl)); }
+      return r;
+    }).catch(() => caches.match(req).then(hit => hit || caches.match(req, { ignoreSearch: true }))));
   }
 });

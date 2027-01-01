@@ -604,7 +604,8 @@ def run_ui(book_id):
             return
 
         def scenario(viewport, tag):
-            ctx = browser.new_context(viewport=viewport)
+            # 回归关注 UI 功能本身；屏蔽 SW 以免无头浏览器重载时缓存/连接复用造成假失败（SW 缓存名由 API 用例单独校验）
+            ctx = browser.new_context(viewport=viewport, service_workers="block")
             pg = ctx.new_page()
             perr = []
             pg.on("pageerror", lambda e: perr.append(str(e)))
