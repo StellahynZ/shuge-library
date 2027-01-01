@@ -62,6 +62,7 @@ from shuge_epub_render import (
     EPUB_CSS_MAX_BYTES as _EPUB_CSS_MAX_BYTES,
     _CSS_COMMENT_RE, _CSS_IMPORT_RE,
     Sanitizer as _Sanitizer,
+    TextLRU as _TextLRU,
     decode_css_bytes as _decode_css_bytes,
     html_tag_attrs as _html_tag_attrs,
     is_blocked_resource as _is_blocked_resource,
@@ -1620,6 +1621,40 @@ class DRMError(ValueError):
 class EpubBook:
     """轻量 EPUB 读取器（zip 内普通目录结构）。"""
 
+    _META_CACHE = OrderedDict()
+    _META_CACHE_MAX = 64
+    _META_CACHE_LOCK = threading.Lock()
+    # 章节清洗结果 / 处理后的 CSS 的进程内热缓存：翻章、回看、切书再回来免重复解析与作用域化。
+    _RENDER_CACHE = _TextLRU(max_entries=96, max_chars=4_000_000, max_entry_chars=800_000)
+
+    @staticmethod
+    def _file_sig(path):
+        try:
+            st = os.stat(path)
+            return (os.path.abspath(path), st.st_mtime_ns, st.st_ctime_ns, st.st_size)
+        except OSError:
+            return None
+
+    def _snapshot_meta(self):
+        return {
+            "opf_path": self.opf_path, "opf_dir": self.opf_dir,
+            "title": self.title, "author": self.author, "series": self.series,
+            "publisher": self.publisher, "language": self.language,
+            "description": self.description,
+            "manifest": {k: dict(v) for k, v in self.manifest.items()},
+            "spine_paths": list(self.spine_paths),
+            "nav_path": self.nav_path, "ncx_path": self.ncx_path,
+            "cover_href": self.cover_href,
+        }
+
+    def _restore_meta(self, meta):
+        for k, v in meta.items():
+            if k == "manifest":
+                v = {kk: dict(vv) for kk, vv in v.items()}
+            elif k == "spine_paths":
+                v = list(v)
+            setattr(self, k, v)
+
     def __init__(self, path):
         self.path = path
         self.z = zipfile.ZipFile(path)
@@ -1641,7 +1676,23 @@ class EpubBook:
         self.nav_path = ""
         self.ncx_path = ""
         self.cover_href = ""
-        self._load()
+        self._sig = self._file_sig(path)
+        cached = None
+        if self._sig:
+            with EpubBook._META_CACHE_LOCK:
+                cached = EpubBook._META_CACHE.get(self._sig)
+                if cached is not None:
+                    EpubBook._META_CACHE.move_to_end(self._sig)
+        if cached is not None:
+            self._restore_meta(cached)
+        else:
+            self._load()
+            if self._sig:
+                snap = self._snapshot_meta()
+                with EpubBook._META_CACHE_LOCK:
+                    EpubBook._META_CACHE[self._sig] = snap
+                    while len(EpubBook._META_CACHE) > EpubBook._META_CACHE_MAX:
+                        EpubBook._META_CACHE.popitem(last=False)
 
     def close(self):
         try:
@@ -2032,6 +2083,11 @@ class EpubBook:
         spine = self.spine_paths
         if idx < 0 or idx >= len(spine):
             raise IndexError("章节越界")
+        cache_key = ("html", self._sig, idx, str(bid)) if self._sig else None
+        if cache_key:
+            hit = EpubBook._RENDER_CACHE.get(cache_key)
+            if hit is not None:
+                return hit
         p = spine[idx]
         data = self.read(p)
         if data is None:
@@ -2066,6 +2122,8 @@ class EpubBook:
         out = "".join(san.out)
         if not out.strip():
             out = "<p>（本章内容为空）</p>"
+        if cache_key:
+            EpubBook._RENDER_CACHE.put(cache_key, out)
         return out
 
     def _css_resolver(self, bid, base_dir):
@@ -2129,7 +2187,7 @@ class EpubBook:
         # 按文档顺序收集 <style> 与 <link rel="stylesheet">，保持原书层叠顺序
         for m in re.finditer(r"<style\b[^>]*>(.*?)</style>|<link\b[^>]*>", txt, re.S | re.I):
             if m.group(1) is not None:
-                parts.append((m.group(1), ch_dir))
+                parts.append((m.group(1), ch_dir, ("inline", p.lower(), m.start())))
                 continue
             d = _html_tag_attrs(m.group(0))
             rel = str(d.get("rel") or "").lower().split()
@@ -2142,12 +2200,18 @@ class EpubBook:
             seen_links.add(cp.lower())
             cd = self.read(cp)
             if cd and len(cd) <= _EPUB_CSS_MAX_BYTES:
-                parts.append((_decode_css_bytes(cd), posixpath.dirname(cp)))
+                parts.append((_decode_css_bytes(cd), posixpath.dirname(cp), ("link", cp.lower())))
         if not parts:
             return ""
+        # 同一份 EPUB 里多个章节常引用同一批 CSS：按来源签名复用作用域化结果，翻章无需重算
+        css_key = ("css", self._sig, str(bid), tuple(src for _, _, src in parts)) if self._sig else None
+        if css_key:
+            hit = EpubBook._RENDER_CACHE.get(css_key)
+            if hit is not None:
+                return hit
         seen_imports = set()
         merged, total = [], 0
-        for raw_css, base_dir in parts:
+        for raw_css, base_dir, _src in parts:
             if len(raw_css) > _EPUB_CSS_MAX_BYTES:
                 raw_css = raw_css[:_EPUB_CSS_MAX_BYTES]
             try:
@@ -2165,6 +2229,8 @@ class EpubBook:
         scoped = _scope_epub_css("\n".join(merged), "#r-content")
         if len(scoped) > _EPUB_CSS_MAX_BYTES:
             scoped = scoped[:_EPUB_CSS_MAX_BYTES]
+        if css_key:
+            EpubBook._RENDER_CACHE.put(css_key, scoped)
         return scoped
 
     def asset(self, p):

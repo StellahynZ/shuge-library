@@ -12,8 +12,55 @@
 """
 import html as htmlmod
 import re
+import threading
 import urllib.parse
+from collections import OrderedDict
 from html.parser import HTMLParser
+
+
+class TextLRU:
+    """线程安全的有界字符串缓存：按条目数与总字符预算淘汰，供渲染层热路径复用。"""
+
+    def __init__(self, max_entries=128, max_chars=4_000_000, max_entry_chars=800_000):
+        self.max_entries = int(max_entries)
+        self.max_chars = int(max_chars)
+        self.max_entry_chars = int(max_entry_chars)
+        self._data = OrderedDict()
+        self._chars = 0
+        self._lock = threading.Lock()
+
+    def get(self, key):
+        with self._lock:
+            val = self._data.get(key)
+            if val is not None:
+                self._data.move_to_end(key)
+            return val
+
+    def put(self, key, value):
+        if not isinstance(value, str):
+            return
+        size = len(value)
+        if size > self.max_entry_chars:
+            return
+        with self._lock:
+            old = self._data.pop(key, None)
+            if old is not None:
+                self._chars -= len(old)
+            self._data[key] = value
+            self._chars += size
+            while self._data and (len(self._data) > self.max_entries
+                                  or (self._chars > self.max_chars and len(self._data) > 1)):
+                _, dropped = self._data.popitem(last=False)
+                self._chars -= len(dropped)
+
+    def clear(self):
+        with self._lock:
+            self._data.clear()
+            self._chars = 0
+
+    def __len__(self):
+        with self._lock:
+            return len(self._data)
 
 # --------------------------------------------------------------------------
 # 资源引用安全判定
@@ -180,7 +227,40 @@ def _scope_one_css_selector(sel, scope):
     s = re.sub(r"\s+", " ", str(sel or "").strip())
     if not s:
         return ""
-    # html / body / :root 在星流书阁里统一映射到章节容器，保留原书正文布局规则
+    # 原书常见 html body p / html > body > p / :root 链：折叠成单一阅读容器作用域，
+    # 保留最后一个组合符（body > p → #r-content > p），避免出现 "#r-content body p" 失效。
+    rest = s
+    matched_root = False
+    last_sep = " "
+    while rest:
+        m = re.match(r"^(?:html|body|:root)(?=$|[\s>+~])", rest, re.I)
+        if not m:
+            break
+        matched_root = True
+        tail = rest[m.end():]
+        if not tail.strip():
+            rest = ""
+            break
+        if tail[0].isspace() or tail[0] in ">+~":
+            lead = tail.lstrip()
+            if lead and lead[0] in ">+~":
+                op = lead[0]
+                rest = lead[1:].lstrip()
+                last_sep = " " + op + " "
+            else:
+                rest = lead
+                last_sep = " "
+        else:
+            break
+    if matched_root:
+        if not rest:
+            return scope
+        # html body.foo p → #r-content.foo p（保留 body 限定，行为与旧版一致）
+        mq = re.match(r"^body(?=[.#\[:])", rest, re.I)
+        if mq:
+            return scope + rest[4:]
+        return scope + last_sep + rest
+    # 兼容 html/body/:root 带限定或伪类开头的旧行为
     s = re.sub(r"^(?:html\s+)?(?:html|body|:root)(?=$|[\s>+~.#\[:])", scope, s, flags=re.I)
     if not s.startswith(scope):
         s = scope + " " + s
@@ -357,7 +437,8 @@ class Sanitizer(HTMLParser):
         "figcaption", "small", "big", "center", "dl", "dt", "dd",
         "section", "article", "aside", "header", "footer", "nav", "main",
         "details", "summary", "mark", "q", "cite", "abbr", "time", "wbr",
-        "colgroup", "col", "hgroup",
+        "colgroup", "col", "hgroup", "address", "kbd", "samp", "var", "dfn",
+        "bdo", "menu", "dir",
     }
     VOID = {"br", "hr", "img", "wbr", "col"}
     # 这些标签连同内部文本整段跳过：脚本、样式、嵌入文档、SVG 主动画与事件处理器
@@ -423,15 +504,30 @@ class Sanitizer(HTMLParser):
                 v = str(d.get(k) or "").strip()
                 if re.match(r"^\d{1,3}$", v):
                     out.append(' %s="%s"' % (k, v))
+            sc = str(d.get("scope") or "").strip().lower()
+            if sc in ("row", "col", "rowgroup", "colgroup"):
+                out.append(' scope="%s"' % sc)
         if tag in ("img", "table", "td", "th", "col", "colgroup"):
             for k in ("width", "height"):
                 v = str(d.get(k) or "").strip()
                 if re.match(r"^\d{1,4}%?$", v):
                     out.append(' %s="%s"' % (k, v))
+        if tag == "table":
+            for k in ("border", "cellpadding", "cellspacing"):
+                v = str(d.get(k) or "").strip()
+                if re.match(r"^\d{1,3}%?$", v):
+                    out.append(' %s="%s"' % (k, v))
         if tag == "ol":
             v = str(d.get("start") or "").strip()
             if re.match(r"^-?\d{1,6}$", v):
                 out.append(' start="%s"' % v)
+            tp = str(d.get("type") or "").strip()
+            if tp in ("1", "a", "A", "i", "I"):
+                out.append(' type="%s"' % tp)
+        if tag == "li":
+            v = str(d.get("value") or "").strip()
+            if re.match(r"^-?\d{1,6}$", v):
+                out.append(' value="%s"' % v)
         if tag in ("p", "div", "td", "th", "h1", "h2", "h3", "h4", "h5", "h6"):
             al = str(d.get("align") or "").lower()
             if al in ("left", "right", "center", "justify"):

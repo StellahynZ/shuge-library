@@ -24,6 +24,9 @@ import zipfile
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.dirname(HERE)
+if REPO not in sys.path:
+    sys.path.insert(0, REPO)
+import shuge_epub_render as ER
 PORT = 18859
 BASE = "http://127.0.0.1:%d" % PORT
 PASS = 0
@@ -63,6 +66,18 @@ def main():
     cfg = os.path.join(tmp, "config.json")
     os.makedirs(lib)
     os.makedirs(data)
+    # ---- 渲染层纯标准库单测（不依赖服务/浏览器）----
+    scoped_chain = ER.scope_epub_css(
+        'html body section.x{color:red}html > body > p{margin:0}html body{margin:1px}'
+        'html body.dark p{color:#111}', '#r-content')
+    ok("CSS html/body 根链折叠",
+       '#r-content section.x' in scoped_chain and '#r-content > p' in scoped_chain
+       and '#r-content{margin:1px' in scoped_chain and '#r-content.dark p' in scoped_chain,
+       scoped_chain)
+    lru = ER.TextLRU(max_entries=2, max_chars=100, max_entry_chars=60)
+    lru.put("a", "x" * 40); lru.put("b", "y" * 40); lru.put("c", "z" * 40)
+    ok("TextLRU 字符预算淘汰", lru.get("a") is None and lru.get("b") == "y" * 40
+       and lru.get("c") == "z" * 40, len(lru))
 
     png = base64.b64decode(
         "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMB/6X8ZQAAAABJRU5ErkJggg==")
@@ -80,6 +95,8 @@ def main():
         '@font-face{font-family:"Book Serif";src:url("../fonts/book.woff2") format("woff2")}'
         '@media (max-width: 600px){p.big{font-size:1.0em}}'
         '.dropcap-path{stroke:rgb(10, 20, 30)}'
+        'html body .chain-a{color:rgb(1, 2, 3)}'
+        'html > body > section.chapter .chain-b{color:rgb(4, 5, 6)}'
     )
     css_extra = (
         'aside.epub-note{border-left:3px solid #999;padding-left:0.6em}'
@@ -95,8 +112,10 @@ def main():
         '<h1 id="top">第一章</h1>'
         '<p class="big" style="background-color:#f5f5dc">正文段落 '
         '<ruby>汉字<rt>hàn zì</rt></ruby> <a class="footnote" href="#note1">[1]</a></p>'
-        '<ol start="3"><li>第三项</li></ol>'
-        '<table><tr><td colspan="2">表格</td></tr></table>'
+        '<ol start="3" type="a"><li value="5">第三项</li></ol>'
+        '<table border="1"><tr><th scope="col">头</th><td colspan="2">表格</td></tr></table>'
+        '<p><span class="chain-a">链式A</span><span class="chain-b">链式B</span>'
+        '<kbd>Ctrl</kbd><samp>out</samp><var>x</var><dfn>dfn</dfn><address>addr</address></p>'
         '<aside class="epub-note" id="note1" epub:type="footnote">注释</aside>'
         '<img src="../images/pic.png" alt="图" style="width:60%">'
         '<img src="https://evil.example/a.png" alt="bad">'
@@ -211,8 +230,12 @@ def main():
         ok("content 接口返回 css 字段", st == 200 and isinstance(css, str) and bool(css))
         ok("HTML 保留 section/class/id", '<section class="chapter">' in html and 'id="top"' in html, html[:200])
         ok("HTML 保留内联 style", 'background-color:#f5f5dc' in html, html[:400])
-        ok("HTML 保留 ruby/rt 与 colspan/start", '<ruby>' in html and '<rt>' in html
-           and 'colspan="2"' in html and 'start="3"' in html, html[:500])
+        ok("HTML 保留 ruby/rt 与 colspan/start",
+           '<ruby>' in html and '<rt>' in html and 'colspan="2"' in html
+           and 'start="3"' in html and 'type="a"' in html and 'value="5"' in html, html[:500])
+        ok("HTML 保留语义标签与表格语义属性",
+           all(t in html for t in ('<kbd>', '<samp>', '<var>', '<dfn>', '<address>'))
+           and 'scope="col"' in html, html[:500])
         ok("HTML 保留 epub:type→data-epub-type", 'data-epub-type="footnote"' in html, html[:500])
         ok("HTML 保留内部链接 data-epub-href", 'data-epub-href="ch2.xhtml#anchor"' in html, html[:700])
         ok("HTML 无 script / 外链 / xss", '<script' not in html and 'evil.example' not in html
@@ -227,7 +250,14 @@ def main():
            and '<use' not in html.lower() and 'badlink' in html, html[:900])
         ok("HTML 保留 MathML 结构",
            '<math>' in html and '<mfrac>' in html and '<mi>x</mi>' in html, html[:900])
-        ok("CSS 选择器作用域化", '#r-content section.chapter h1' in css and '#r-content p.big' in css, css[:300])
+        ok("CSS 选择器作用域化",
+           '#r-content section.chapter h1' in css and '#r-content p.big' in css
+           and '#r-content .chain-a' in css
+           and '#r-content > section.chapter .chain-b' in css, css[:400])
+        st2, body2 = req("/api/book/%s/content/0" % bid)
+        d2 = json.loads(body2.decode())
+        ok("重复章节请求命中缓存且结果一致",
+           st2 == 200 and d2.get("html") == html and d2.get("css") == css, (st2, len(body2)))
         ok("CSS @import 本地展开", '#r-content aside.epub-note' in css and '@import' not in css, css[:400])
         ok("CSS 字体/背景 url 改写为本地 asset",
            '/api/book/%s/asset?p=OEBPS/fonts/book.woff2' % bid in css
@@ -289,6 +319,8 @@ def main():
                 rtfs: getComputedStyle(rt).fontSize,
                 tdb: getComputedStyle(td).borderTopWidth,
                 nbl: getComputedStyle(note).borderLeftWidth,
+                chainA: getComputedStyle(rc.querySelector('.chain-a')).color,
+                chainB: getComputedStyle(rc.querySelector('.chain-b')).color,
                 dtp: note.getAttribute('data-epub-type'),
                 imgOk: img ? img.complete && img.naturalWidth > 0 : false,
                 extImgs: rc.querySelectorAll('img[src*="evil"], a[href^="http"], svg image[href*="evil"]').length,
@@ -311,6 +343,8 @@ def main():
             ok("原书标题/注音/表格/旁注规则生效",
                vals["hls"] == "2.2px" and vals["h1c"] == "rgb(12, 34, 56)"
                and vals["rtfs"] == "13.2px" and vals["tdb"] == "1px" and vals["nbl"] == "3px", vals)
+            ok("原书 html/body 链式选择器实际生效",
+               vals["chainA"] == "rgb(1, 2, 3)" and vals["chainB"] == "rgb(4, 5, 6)", vals)
             ok("脚注属性与本地图片正常", vals["dtp"] == "footnote" and vals["imgOk"] and vals["extImgs"] == 0, vals)
             ok("内联 SVG 渲染且原书 CSS 可命中",
                vals["svgOk"] and vals["svgVb"] == "0 0 120 40"
