@@ -6,7 +6,7 @@
 - **复杂 EPUB 排版**：章节支持安全内联 SVG（`svg/g/path/rect/text/linearGradient/image/use#id/...`，保留 `viewBox`、渐变、原书 class/CSS 命中与本地图片资源改写）与 MathML（`math/mrow/mi/mo/mfrac/...`，Chromium 原生排版）；`script/foreignObject/animate/set/use 外链/外域 href/javascript:` 等危险内容一并清除。
 - **真正零第三方运行依赖**：`shuge_maint._placeholder_cover` 改为标准库 zlib/struct 生成 600×800 占位 PNG（不再可选 import Pillow）；`shuge_purify.detect_encoding_candidates` 改为纯标准库启发式评分（不再可选 import charset_normalizer），并增强日/韩编码候选排序。
 - **工程守卫**：新增 `scripts/audit_dependencies.py`（运行时 import 白名单 + 前端入口外域资源检查），接入 Windows/Linux 两条 CI；`scripts/package_release.py` 必含清单补充 `shuge_epub_render.py` / `shuge_iteration.py`。
-- **CI 稳定性**：Service Worker 只缓存成功响应并在回退时忽略 query；前端 GET 对本机连接瞬时抖动重试一次（写操作不重放）；v32/v56/v57 测试屏蔽 SW 并等待首扫/初始化就绪。
+- **CI 稳定性**：Service Worker 只缓存成功响应并在回退时忽略 query；前端 GET 与可安全重放的幂等写入（整份独立排版 POST/DELETE）对本机连接瞬时抖动重试（普通写操作不重放）；v32/v56/v57 测试屏蔽 SW 并等待首扫/初始化就绪；v34 屏蔽 SW 并轮询等待独立排版落库；v57 回收站调用校验结果并在失败时重试。
 - **回归**：`regression_v58_epub_css.py` 扩充到 31 项（含 SVG/MathML 渲染与恶意 SVG 清洗）；v56 53/0、v32 163/0、v33 72/0、依赖审计 3/0。
 
 ## V2.5.20270101.29（2027-01-01）· 新手教程 + Phase 1B–4 全量迭代 + 深度排障

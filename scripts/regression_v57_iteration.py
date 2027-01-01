@@ -262,7 +262,13 @@ def main():
         ok("撤销随身包导入", st == 200 and ur.get("ok"), ur)
         # 新书导入：先导出 b，再把 b 移入回收站，再导入应新书入库
         st, zb, _ = http_raw("/api/iteration/portable/export?ids=" + b["id"])
-        http_json("/api/ops/quarantine", "POST", {"ids": [b["id"]], "reason": "测试"}, csrf)
+        qr = {}
+        for _ in range(3):
+            st, qr = http_json("/api/ops/quarantine", "POST", {"ids": [b["id"]], "reason": "测试"}, csrf)
+            if qr.get("moved", 0) >= 1:
+                break
+            time.sleep(0.4)
+        ok("随身包测试书已移入回收站", qr.get("moved", 0) >= 1, qr)
         st, ir2 = http_json_raw("/api/iteration/portable/import", zb, csrf, "pack2.zip")
         ok("随身包导入失踪书为新书", st == 200 and ir2.get("imported", 0) >= 1, ir2)
         if ir2.get("job_id"):

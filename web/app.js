@@ -581,13 +581,16 @@ async function api(path, opt) {
   if (opt.method && opt.method !== 'GET' && S.csrf) headers['X-CSRF-Token'] = S.csrf;
   opt.headers = headers;
   const isGet = !opt.method || opt.method === 'GET';
+  const retryWrites = Math.max(0, Math.min(2, +opt.retry || 0));
+  delete opt.retry;
+  const maxAttempts = isGet ? 2 : (1 + retryWrites);
   let r = null, netErr = null;
-  // GET 遇到本机连接瞬时抖动（如浏览器复用空闲连接被重置）时自动重试一次；写操作绝不自动重放
-  for (let attempt = 0; attempt < (isGet ? 2 : 1); attempt++) {
+  // GET 与显式标记可安全重放的幂等写入（如整份排版覆盖）遇到本机连接瞬时抖动时自动重试；普通写操作绝不重放
+  for (let attempt = 0; attempt < maxAttempts; attempt++) {
     try { r = await fetch(path, opt); netErr = null; break; }
     catch (e) {
       netErr = e;
-      if (attempt === 0 && isGet && !(opt.signal && opt.signal.aborted)) {
+      if (attempt < maxAttempts - 1 && !(opt.signal && opt.signal.aborted)) {
         await new Promise(res => setTimeout(res, 180));
       } else break;
     }
@@ -5119,12 +5122,12 @@ function syncBookLayoutServer() {
   clearTimeout(layoutTimer);
   if (R.ownFmt) {
     layoutTimer = setTimeout(() => {
-      api('/api/book/' + id + '/layout', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ layout: layoutPayload() }) })
+      api('/api/book/' + id + '/layout', { method: 'POST', retry: 1, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ layout: layoutPayload() }) })
         .catch(() => {}); // 服务端暂不可用/校验拒绝：保留本机覆盖，不打扰阅读
     }, 500);
   } else {
     layoutTimer = setTimeout(() => {
-      api('/api/book/' + id + '/layout', { method: 'DELETE' }).catch(() => {});
+      api('/api/book/' + id + '/layout', { method: 'DELETE', retry: 1 }).catch(() => {});
     }, 500);
   }
 }

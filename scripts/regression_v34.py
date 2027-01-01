@@ -341,7 +341,7 @@ def run_ui(epub_id, gbk_id, utf8_id):
             return
 
         def scenario(viewport, tag):
-            ctx = browser.new_context(viewport=viewport)
+            ctx = browser.new_context(viewport=viewport, service_workers="block")
             pg = ctx.new_page()
             perr = []
             outbound = []
@@ -457,9 +457,15 @@ def run_ui(epub_id, gbk_id, utf8_id):
                 pg.click('[data-bookfmt="on"]')
                 pg.wait_for_timeout(100)
                 pg.click('[data-fs="1"]')
-                pg.wait_for_timeout(900)  # 等待服务端防抖 POST
-                st, body, _ = req("GET", "/api/book/%s/layout" % utf8_id)
-                lay = jget(st, body).get("layout") or {}
+                # 等待 500ms 防抖 + 服务端落库；GH Linux runner 偶发慢于固定 900ms，改为轮询
+                lay = {}
+                deadline = time.time() + 8.0
+                while time.time() < deadline:
+                    pg.wait_for_timeout(250)
+                    st, body, _ = req("GET", "/api/book/%s/layout" % utf8_id)
+                    lay = jget(st, body).get("layout") or {}
+                    if lay.get("fs") is not None and lay.get("fs") >= 20:
+                        break
                 results.append((tag + " 独立排版已 POST 服务端", lay.get("fs") is not None and lay.get("fs") >= 20))
                 fs_saved = lay.get("fs")
 
@@ -469,7 +475,12 @@ def run_ui(epub_id, gbk_id, utf8_id):
                 pg.wait_for_timeout(200)
                 pg.evaluate("(id) => openReader(id)", utf8_id)
                 pg.wait_for_function("() => R.open", timeout=15000)
-                pg.wait_for_timeout(400)
+                try:
+                    if fs_saved is not None:
+                        pg.wait_for_function("(fs) => R.settings && +R.settings.fs === fs", arg=fs_saved, timeout=6000)
+                except Exception:
+                    pass
+                pg.wait_for_timeout(150)
                 restored = pg.evaluate("() => R.settings.fs")
                 results.append((tag + " 清缓存后从服务端还原排版", fs_saved is not None and restored == fs_saved))
                 results.append((tag + " 还原后仍为独立排版", pg.evaluate("() => R.ownFmt") is True))
