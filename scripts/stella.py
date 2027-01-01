@@ -3,14 +3,20 @@
 """星流引擎 · STELLA 命令行诊断入口（纯标准库、只读、离线）。
 
 用法：
-    python scripts/stella.py check [--json]            # 能力清单实时状态 + 运行引擎自检
-    python scripts/stella.py list [--json]             # 只列六大舱 · 三十项能力清单（不发探测）
-    python scripts/stella.py inspect <文本文件> [--json]   # 对文本文件跑一遍只读总成体检
+    python scripts/stella.py check [--json] [--layer 舱] [--state 状态] [--q 关键词]
+                                             # 能力清单实时状态 + 运行引擎自检（可筛选总览）
+    python scripts/stella.py list [--json] [--layer 舱] [--q 关键词]
+                                             # 只列六大舱 · 三十项能力清单（不发探测，可筛舱/关键词）
+    python scripts/stella.py inspect <文本文件> [--json] [--book-id ID]
+                                             # 对文本文件跑一遍只读总成体检
+    python scripts/stella.py report [--format md|json] [--out 文件] [--json]
+                                             # 生成只读总成报告（总览 + 能力明细 + 自检）
 
 说明：
   - 不启动服务、不联网、不写书库、不改配置；未加载服务端上下文时，
     数据目录 / 书库数据库等检查按源码目录的 data/ 如实探测或跳过；
-  - check 在自检出现 fail 时返回退出码 1，便于本地或 CI 当门禁用。
+  - check 在自检出现 fail 时返回退出码 1，便于本地或 CI 当门禁用；
+  - 舱 id：ingest / clean / index / curate / guard / lan；状态：ready / degraded / unavailable。
 """
 import argparse
 import json
@@ -35,21 +41,56 @@ def _print_json(obj):
     print(json.dumps(obj, ensure_ascii=False, indent=2))
 
 
-def cmd_list(args):
-    info = STELLA.engine_info()
+def _static_layers():
     layers = []
     for ly in STELLA.LAYERS:
         caps = [STELLA._public_cap(c) for c in STELLA.CAPABILITIES if c["layer"] == ly["id"]]
         row = dict(ly)
         row["capabilities"] = caps
         layers.append(row)
-    data = {"engine": info, "layers": layers, "capability_count": len(STELLA.CAPABILITIES)}
+    return layers
+
+
+def cmd_list(args):
+    info = STELLA.engine_info()
+    layer_ids = [ly["id"] for ly in STELLA.LAYERS]
+    lf = str(getattr(args, "layer", "") or "").strip().lower()
+    qs = str(getattr(args, "q", "") or "").strip()
+    if lf and lf not in layer_ids:
+        print("未知的舱：%s（可选：%s）" % (lf, " / ".join(layer_ids)), file=sys.stderr)
+        return 2
+    tokens = [t for t in qs.lower().split() if t]
+    layers = []
+    matched = 0
+    for ly in _static_layers():
+        if lf and ly["id"] != lf:
+            continue
+        if tokens:
+            caps = []
+            for c in ly["capabilities"]:
+                hay = " ".join([c["id"], c["name"], c["name_en"], c["summary"], c["entry"],
+                                " ".join(c["modules"]), ly["name"], ly["name_en"], ly["badge"]]).lower()
+                if all(t in hay for t in tokens):
+                    caps.append(c)
+            ly = dict(ly)
+            ly["capabilities"] = caps
+        if not ly["capabilities"]:
+            continue
+        matched += len(ly["capabilities"])
+        layers.append(ly)
+    active = bool(lf or tokens)
+    data = {"engine": info, "layers": layers, "capability_count": len(STELLA.CAPABILITIES),
+            "matched": matched, "filter": {"layer": lf, "q": qs, "active": active}}
     if args.json:
         return _print_json(data)
-    print("%s · %s v%s（%d 个舱 · %d 项核心能力）" % (
-        info["name"], info["code"], info["version"], info["layer_count"], info["capability_count"]))
+    print("%s · %s v%s（%d 个舱 · %d 项核心能力）%s" % (
+        info["name"], info["code"], info["version"], info["layer_count"], info["capability_count"],
+        ("；当前筛选命中 %d 项" % matched) if active else ""))
     print(info["tagline"])
     print(info["boundary"])
+    if not layers:
+        print("\n没有匹配的能力（可去掉 --layer / --q 重试）。")
+        return 0
     for ly in layers:
         print("\n[%s] %s %s（%d 项）— %s" % (ly["badge"], ly["name"], ly["name_en"],
                                              len(ly["capabilities"]), ly["summary"]))
@@ -60,7 +101,12 @@ def cmd_list(args):
 
 
 def cmd_check(args):
-    ov = STELLA.overview(None)
+    try:
+        ov = STELLA.overview(None, q=getattr(args, "q", ""), layer=getattr(args, "layer", ""),
+                             state=getattr(args, "state", ""))
+    except ValueError as e:
+        print(str(e), file=sys.stderr)
+        return 2
     sc = STELLA.selfcheck(None)
     if args.json:
         _print_json({"overview": ov, "selfcheck": sc})
@@ -73,6 +119,12 @@ def cmd_check(args):
         print("%s" % info["tagline"])
         print("能力：%d 项 · %d 舱；就绪 %d · 部分 %d · 缺失 %d" % (
             sm["capabilities"], sm["layers"], sm["ready"], sm["degraded"], sm["unavailable"]))
+        flt = sm.get("filter") or {}
+        if flt.get("active"):
+            print("筛选：q=%s layer=%s state=%s → 命中 %d 项" % (
+                flt.get("q") or "-", flt.get("layer") or "-", flt.get("state") or "-", sm.get("matched", 0)))
+        if not ov["layers"]:
+            print("\n没有匹配的能力（可去掉 --layer / --state / --q 重试）。")
         for ly in ov["layers"]:
             print("\n[%s] %s %s  (就绪 %d / 部分 %d / 缺失 %d)" % (
                 ly["badge"], ly["name"], ly["name_en"], ly["counts"]["ready"],
@@ -86,6 +138,38 @@ def cmd_check(args):
         for ck in sc["checks"]:
             print("  %s %s — %s" % (mark.get(ck["level"], ck["level"]), ck["name"], ck["detail"]))
     return 1 if sc["summary"]["fail"] else 0
+
+
+def cmd_report(args):
+    try:
+        res = STELLA.build_report(None, fmt=args.format)
+    except ValueError as e:
+        print(str(e), file=sys.stderr)
+        return 2
+    if args.out:
+        out = os.path.abspath(args.out)
+        parent = os.path.dirname(out)
+        if parent and not os.path.isdir(parent):
+            print("目标目录不存在：%s" % parent, file=sys.stderr)
+            return 2
+        with open(out, "w", encoding="utf-8", newline="\n") as f:
+            f.write(res["content"])
+        if args.json:
+            meta = {k: v for k, v in res.items() if k != "content"}
+            meta["out"] = out
+            _print_json(meta)
+        else:
+            print("已写出 %s（%d 字节，格式 %s）" % (os.path.basename(out), res["bytes"], res["format"]))
+        return 0
+    if args.json:
+        _print_json(res)
+        return 0
+    try:
+        sys.stdout.reconfigure(encoding="utf-8")
+    except Exception:
+        pass
+    sys.stdout.write(res["content"])
+    return 0
 
 
 def cmd_inspect(args):
@@ -142,17 +226,27 @@ def cmd_inspect(args):
 def build_parser():
     ap = argparse.ArgumentParser(prog="stella", description="星流引擎 · STELLA 命令行诊断（只读、离线）")
     sub = ap.add_subparsers(dest="cmd")
-    p1 = sub.add_parser("check", help="能力清单实时状态 + 运行引擎自检")
+    p1 = sub.add_parser("check", help="能力清单实时状态 + 运行引擎自检（可筛选总览）")
     p1.add_argument("--json", action="store_true", help="输出 JSON")
+    p1.add_argument("--layer", default="", help="可选：只看某个舱（ingest/clean/index/curate/guard/lan）")
+    p1.add_argument("--state", default="", help="可选：只看某种状态（ready/degraded/unavailable）")
+    p1.add_argument("--q", default="", help="可选：关键词筛选（空格分隔多个词）")
     p1.set_defaults(func=cmd_check)
-    p2 = sub.add_parser("list", help="只列能力清单（不发探测）")
+    p2 = sub.add_parser("list", help="只列能力清单（不发探测，可筛舱/关键词）")
     p2.add_argument("--json", action="store_true", help="输出 JSON")
+    p2.add_argument("--layer", default="", help="可选：只看某个舱（ingest/clean/index/curate/guard/lan）")
+    p2.add_argument("--q", default="", help="可选：关键词筛选（空格分隔多个词）")
     p2.set_defaults(func=cmd_list)
     p3 = sub.add_parser("inspect", help="对文本文件跑只读总成体检")
     p3.add_argument("path", help="文本文件路径")
     p3.add_argument("--book-id", default="", help="可选：按指定书 ID 应用每本净化设置")
     p3.add_argument("--json", action="store_true", help="输出 JSON")
     p3.set_defaults(func=cmd_inspect)
+    p4 = sub.add_parser("report", help="生成只读总成报告（总览 + 能力明细 + 自检）")
+    p4.add_argument("--format", default="md", choices=["md", "json"], help="报告格式：md（默认）或 json")
+    p4.add_argument("--out", default="", help="写入指定文件；不传则输出到标准输出")
+    p4.add_argument("--json", action="store_true", help="以 JSON 结构输出（配合 --out 时只输出元信息）")
+    p4.set_defaults(func=cmd_report)
     return ap
 
 

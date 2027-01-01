@@ -126,3 +126,7 @@ jobs:
       - name: Regression v61 (STELLA engine: capability map / self-check / read-only inspect / UI)
         shell: pwsh
         run: python scripts/regression_v61_stella_engine.py
+
+      - name: Regression v62 (STELLA evolution: catalog filter / book inspect / report / UI)
+        shell: pwsh
+        run: python scripts/regression_v62_stella_evolution.py

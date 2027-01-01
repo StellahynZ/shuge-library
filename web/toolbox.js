@@ -86,7 +86,14 @@
     stella: null,     // /api/engine 星流引擎清单与实时状态
     stellaSelf: null, // /api/engine/selfcheck 引擎自检
     stellaInspect: null, // /api/engine/inspect 总成体检结果
-    stellaText: ''    // 体检输入框草稿（刷新状态时保留）
+    stellaText: '',   // 体检输入框草稿（刷新状态时保留）
+    stellaQuery: '',  // 能力目录检索关键词
+    stellaLayer: '',  // 能力目录舱筛选（空 = 全部）
+    stellaState: '',  // 能力目录状态筛选（空 = 全部）
+    stellaBooks: null, // /api/engine/books 可体检书单
+    stellaBookId: '', // 当前选中的书籍 id
+    stellaBookInspect: null, // /api/engine/inspect_book 书籍体检结果
+    stellaReport: null // 上次导出的报告元信息
   };
 
   const KIND_LABEL = {
@@ -237,7 +244,18 @@
       '.tb-st-chk:last-child{border-bottom:none}',
       '.tb-st-ta{width:100%;min-height:96px;background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:8px;color:var(--tx);font-size:12.5px;resize:vertical;box-sizing:border-box}',
       '.tb-st-prev{margin:4px 0 8px;padding:8px 10px;background:var(--bg);border:1px solid var(--line);border-radius:8px;font-size:12px;line-height:1.8;white-space:pre-wrap;word-break:break-word;color:var(--tx2);max-height:180px;overflow:auto}',
-      '.tb-badge.warn{color:var(--amber,#c98a2b)}'
+      '.tb-badge.warn{color:var(--amber,#c98a2b)}',
+      /* 第9波 STELLA v1.1：目录检索 / 书籍体检 / 报告导出 */
+      '.tb-st-q{width:100%;box-sizing:border-box;background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:7px 10px;color:var(--tx);font-size:12.5px;margin:8px 0 4px}',
+      '.tb-st-q:focus{outline:none;border-color:var(--gold)}',
+      '.tb-st-chips{display:flex;flex-wrap:wrap;gap:5px;margin:4px 0}',
+      '.tb-st-chips .tb-chip{cursor:pointer;background:transparent;font-family:inherit;line-height:1.7;padding:2px 8px;border-radius:999px}',
+      '.tb-st-chips .tb-chip.on{color:var(--gold2);border-color:var(--gold);background:var(--panel2);font-weight:600}',
+      '.tb-st-match{font-size:11.5px;color:var(--tx3);margin:2px 0 6px}',
+      '.tb-st-filter{border:1px solid var(--line);border-radius:8px;padding:4px 10px 8px;margin:8px 0}',
+      '.tb-st-sel{flex:1;min-width:180px;max-width:100%;min-height:36px;background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:6px 8px;color:var(--tx);font-size:12.5px}',
+      '.tb-st-book-meta{font-size:11.5px;color:var(--tx3);margin:2px 0 4px;line-height:1.7}',
+      '.tb-st-report-msg{font-size:12px;color:var(--tx3);line-height:1.8;margin:2px 0 4px;word-break:break-all}'
     ].join('\n');
     document.head.appendChild(st);
   }
@@ -2190,6 +2208,11 @@
     if (act === 'stella-selfcheck') return stellaSelfcheck();
     if (act === 'stella-inspect') return stellaInspectRun();
     if (act === 'stella-clear') return stellaInspectClear();
+    if (act === 'stella-filter-layer') return stellaFilterSet('layer', el && el.dataset ? el.dataset.layer : '');
+    if (act === 'stella-filter-state') return stellaFilterSet('state', el && el.dataset ? el.dataset.state : '');
+    if (act === 'stella-filter-reset') return stellaFilterReset();
+    if (act === 'stella-inspect-book') return stellaInspectBookRun();
+    if (act === 'stella-report') return stellaReport();
     if (act === 'lan-refresh') return loadLan();
     if (act === 'pair') return pairAction();
     if (act === 'inbox-toggle') return inboxToggle();
@@ -2717,6 +2740,8 @@
   function openStellaModal() {
     injectStyle();
     TB.stella = null; TB.stellaSelf = null; TB.stellaInspect = null; TB.stellaText = '';
+    TB.stellaQuery = ''; TB.stellaLayer = ''; TB.stellaState = '';
+    TB.stellaBooks = null; TB.stellaBookId = ''; TB.stellaBookInspect = null; TB.stellaReport = null;
     modalCardP('<div id="tb-st-body"><div class="v2-msg">正在读取星流引擎总成…</div></div>', 'tb-st-card');
     stellaLoad();
   }
@@ -2727,13 +2752,204 @@
     const cur = g$('#tb-st-text');
     if (cur) TB.stellaText = cur.value || '';
     try {
-      const r = await apiP('/api/engine');
-      TB.stella = r || {};
+      const res = await Promise.all([
+        apiP('/api/engine'),
+        apiP('/api/engine/books').catch(function () { return null; })
+      ]);
+      TB.stella = res[0] || {};
+      TB.stellaBooks = res[1] || null;
       renderStella();
     } catch (e) {
       body.innerHTML = '<div class="tb-warn">读取星流引擎总成失败：' + escP(errText(e)) + '</div>' +
         '<div class="tb-act-row"><button type="button" class="btn ghost" data-tb-act="close">关闭</button></div>';
     }
+  }
+
+  /* ---- 第9波：目录检索（关键词 / 舱 / 状态）---- */
+  function stellaTokens() {
+    const q = String(TB.stellaQuery || '').trim().toLowerCase();
+    return q ? q.split(/\s+/).filter(Boolean) : [];
+  }
+
+  function stellaFilterState() {
+    const layers = (TB.stella && TB.stella.layers) || [];
+    const tokens = stellaTokens();
+    const lf = TB.stellaLayer || '';
+    const st = TB.stellaState || '';
+    const rows = [];
+    let matched = 0;
+    layers.forEach(function (ly) {
+      if (lf && ly.id !== lf) return;
+      const caps = (ly.capabilities || []).filter(function (c) {
+        if (st && c.state !== st) return false;
+        if (!tokens.length) return true;
+        const hay = [c.id, c.name, c.name_en, c.summary, c.entry, c.detail, c.state_text,
+          (c.modules || []).join(' '), ly.name, ly.name_en, ly.badge].join(' ').toLowerCase();
+        return tokens.every(function (t) { return hay.indexOf(t) >= 0; });
+      });
+      if (!caps.length) return;
+      rows.push({ ly: ly, caps: caps });
+      matched += caps.length;
+    });
+    return {
+      rows: rows, matched: matched,
+      total: (TB.stella && TB.stella.summary && TB.stella.summary.capabilities) || 30,
+      layerCount: layers.length,
+      q: String(TB.stellaQuery || '').trim(),
+      layer: lf, state: st,
+      active: !!(tokens.length || lf || st)
+    };
+  }
+
+  function stellaMatchText() {
+    const f = stellaFilterState();
+    if (!f.active) return '共 ' + f.total + ' 项能力 · ' + f.layerCount + ' 个舱';
+    let s = '匹配 ' + f.matched + ' / ' + f.total + ' 项能力';
+    const bits = [];
+    if (f.q) bits.push('关键词「' + f.q + '」');
+    if (f.layer) bits.push('舱=' + f.layer);
+    if (f.state) bits.push('状态=' + f.state);
+    if (bits.length) s += '（' + bits.join(' · ') + '）';
+    if (!f.matched) s += ' · 没有命中，可点「清除筛选」恢复全部';
+    return s;
+  }
+
+  function stellaLayerChipsInner() {
+    const layers = (TB.stella && TB.stella.layers) || [];
+    let h = '<button type="button" class="tb-chip' + (!TB.stellaLayer ? ' on' : '') +
+      '" data-tb-act="stella-filter-layer" data-layer="">全部舱</button>';
+    layers.forEach(function (ly) {
+      h += '<button type="button" class="tb-chip' + (TB.stellaLayer === ly.id ? ' on' : '') +
+        '" data-tb-act="stella-filter-layer" data-layer="' + escP(ly.id || '') + '">' +
+        escP((ly.badge || '') + ' ' + (ly.name || '')) + '</button>';
+    });
+    return h;
+  }
+
+  function stellaStateChipsInner() {
+    const sm = (TB.stella && TB.stella.summary) || {};
+    const items = [
+      ['', '全部状态', sm.capabilities || 0], ['ready', '就绪', sm.ready || 0],
+      ['degraded', '部分可用', sm.degraded || 0], ['unavailable', '不可用', sm.unavailable || 0]
+    ];
+    let h = '';
+    items.forEach(function (it) {
+      h += '<button type="button" class="tb-chip' + (TB.stellaState === it[0] ? ' on' : '') +
+        '" data-tb-act="stella-filter-state" data-state="' + escP(it[0]) + '">' +
+        escP(it[1]) + ' ' + escP(String(it[2])) + '</button>';
+    });
+    return h;
+  }
+
+  function stellaLayersInner() {
+    const f = stellaFilterState();
+    if (!f.rows.length) {
+      return '<div class="v2-msg">没有匹配的能力。试试换个关键词，或点下方按钮清除筛选。</div>' +
+        '<div class="tb-act-row"><button type="button" class="btn ghost" data-tb-act="stella-filter-reset">清除筛选</button></div>';
+    }
+    let h = '';
+    f.rows.forEach(function (row) {
+      const ly = row.ly, caps = row.caps;
+      const cnt = { ready: 0, degraded: 0, unavailable: 0 };
+      caps.forEach(function (c) { cnt[c.state] = (cnt[c.state] || 0) + 1; });
+      h += '<details class="tb-st-layer" open>' +
+        '<summary><span class="tb-st-badge">' + escP(ly.badge || '') + '</span>' + escP(ly.name || '') +
+        ' <span class="tb-st-cap-en">' + escP(ly.name_en || '') + '</span> ' +
+        '<span class="tb-badge ok">就绪 ' + escP(String(cnt.ready || 0)) + '</span>' +
+        (cnt.degraded ? ' <span class="tb-badge warn">部分 ' + escP(String(cnt.degraded)) + '</span>' : '') +
+        (cnt.unavailable ? ' <span class="tb-badge err">缺失 ' + escP(String(cnt.unavailable)) + '</span>' : '') +
+        '</summary>' +
+        '<div class="tb-tip">' + escP(ly.summary || '') + '</div>';
+      caps.forEach(function (c) {
+        h += '<div class="tb-st-cap">' +
+          '<div class="tb-st-cap-h"><span class="tb-st-cap-n">' + escP(c.name || '') + '</span>' +
+          '<span class="tb-st-cap-en">' + escP(c.name_en || '') + '</span>' +
+          stellaBadge(c.state, c.state_text) + '</div>' +
+          '<div class="tb-st-cap-d">' + escP(c.detail || '') + '</div>' +
+          '<div class="tb-st-cap-s">' + escP(c.summary || '') + '</div>' +
+          '</div>';
+      });
+      h += '</details>';
+    });
+    return h;
+  }
+
+  function stellaApplyFilter() {
+    const f = stellaFilterState();
+    const lay = g$('#tb-st-layers'); if (lay) lay.innerHTML = stellaLayersInner();
+    const m = g$('#tb-st-match'); if (m) m.textContent = stellaMatchText();
+    const lc = g$('#tb-st-layer-chips'); if (lc) lc.innerHTML = stellaLayerChipsInner();
+    const sc = g$('#tb-st-state-chips'); if (sc) sc.innerHTML = stellaStateChipsInner();
+    const rst = g$('#tb-st-filter-reset'); if (rst) rst.style.display = f.active ? '' : 'none';
+  }
+
+  function stellaFilterSet(kind, val) {
+    const v = String(val || '');
+    if (kind === 'layer') TB.stellaLayer = (TB.stellaLayer === v) ? '' : v;
+    else if (kind === 'state') TB.stellaState = (TB.stellaState === v) ? '' : v;
+    stellaApplyFilter();
+  }
+
+  function stellaFilterReset() {
+    TB.stellaQuery = ''; TB.stellaLayer = ''; TB.stellaState = '';
+    const q = g$('#tb-st-q'); if (q) q.value = '';
+    stellaApplyFilter();
+  }
+
+  /* ---- 第9波：书籍一键体检 / 可体检书单 / 总成报告 ---- */
+  function stellaBookOptionsInner() {
+    const bk = TB.stellaBooks;
+    const books = (bk && bk.books) || [];
+    let h = '<option value="">' + (books.length ? '选择一本书…' : '暂无可体检的书籍') + '</option>';
+    books.forEach(function (b) {
+      const label = (b.title || b.id || '') + (b.author ? ' · ' + b.author : '') +
+        ' [' + String(b.format || '').toUpperCase() + ']';
+      h += '<option value="' + escP(b.id || '') + '"' + (TB.stellaBookId === b.id ? ' selected' : '') + '>' +
+        escP(label) + '</option>';
+    });
+    return h;
+  }
+
+  function stellaBookMetaText() {
+    const bk = TB.stellaBooks;
+    if (!bk) return '可体检书籍清单暂不可用（刷新状态可重试）。';
+    const n = (bk.books || []).length;
+    let s = '书库共 ' + String(bk.total_books || 0) + ' 本，可用于总成体检的文字类书籍 ' +
+      String(bk.total_inspectable || 0) + ' 本';
+    if (bk.truncated) s += '（当前列出前 ' + String(n) + ' 本）';
+    return s + '。';
+  }
+
+  function stellaReportText() {
+    const r = TB.stellaReport;
+    if (!r) return '';
+    return '上次导出：' + (r.filename || '') + '（' + String(r.bytes || 0) + ' 字节，格式 ' + (r.format || 'md') + '）';
+  }
+
+  async function stellaReport() {
+    const msg = g$('#tb-st-report');
+    const btn = g$('#tb-st-report-btn');
+    if (btn) btn.disabled = true;
+    try {
+      const r = await apiP('/api/engine/report?format=md');
+      if (!r || !r.content) throw new Error('报告内容为空');
+      const blob = new Blob([r.content], { type: r.mime || 'text/markdown;charset=utf-8' });
+      const obj = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = obj; a.download = r.filename || 'stella-report.md';
+      document.body.appendChild(a); a.click(); a.remove();
+      setTimeout(function () { URL.revokeObjectURL(obj); }, 1500);
+      TB.stellaReport = { filename: r.filename || '', bytes: r.bytes || 0, format: r.format || 'md' };
+      const m2 = g$('#tb-st-report');
+      if (m2) m2.textContent = stellaReportText();
+      toastP('已导出 ' + (r.filename || '报告') + '（' + String(r.bytes || 0) + ' 字节）');
+    } catch (e) {
+      const m2 = g$('#tb-st-report');
+      if (m2) m2.textContent = '导出失败：' + errText(e);
+      toastP('导出失败：' + errText(e));
+    }
+    const b2 = g$('#tb-st-report-btn');
+    if (b2) b2.disabled = false;
   }
 
   function stellaSelfInner() {
@@ -2761,7 +2977,6 @@
     if (!body) return;
     const info = (TB.stella && TB.stella.engine) || {};
     const sm = (TB.stella && TB.stella.summary) || {};
-    const layers = (TB.stella && TB.stella.layers) || [];
     let h = '';
     h += '<div class="tb-st-title">星流引擎 · STELLA <span class="tb-badge on">v' + escP(info.version || '') + '</span>' +
       (info.app_version ? ' <span class="tb-badge">星流书阁 ' + escP(info.app_version) + '</span>' : '') + '</div>' +
@@ -2776,50 +2991,60 @@
     h += '<div class="tb-act-row">' +
       '<button type="button" class="btn" data-tb-act="stella-refresh">刷新状态</button>' +
       '<button type="button" class="btn" data-tb-act="stella-selfcheck">运行引擎自检</button>' +
+      '<button type="button" class="btn" data-tb-act="stella-report" id="tb-st-report-btn">导出总成报告（Markdown）</button>' +
       '</div>';
+    h += '<div id="tb-st-report" class="tb-st-report-msg">' + escP(stellaReportText()) + '</div>';
     h += '<div id="tb-st-self">' + stellaSelfInner() + '</div>';
-    h += '<div class="tb-st-layers">';
-    layers.forEach(function (ly) {
-      const caps = ly.capabilities || [];
-      const cnt = ly.counts || {};
-      h += '<details class="tb-st-layer" open>' +
-        '<summary><span class="tb-st-badge">' + escP(ly.badge || '') + '</span>' + escP(ly.name || '') +
-        ' <span class="tb-st-cap-en">' + escP(ly.name_en || '') + '</span> ' +
-        '<span class="tb-badge ok">就绪 ' + escP(String(cnt.ready || 0)) + '</span>' +
-        (cnt.degraded ? ' <span class="tb-badge warn">部分 ' + escP(String(cnt.degraded)) + '</span>' : '') +
-        (cnt.unavailable ? ' <span class="tb-badge err">缺失 ' + escP(String(cnt.unavailable)) + '</span>' : '') +
-        '</summary>' +
-        '<div class="tb-tip">' + escP(ly.summary || '') + '</div>';
-      caps.forEach(function (c) {
-        h += '<div class="tb-st-cap">' +
-          '<div class="tb-st-cap-h"><span class="tb-st-cap-n">' + escP(c.name || '') + '</span>' +
-          '<span class="tb-st-cap-en">' + escP(c.name_en || '') + '</span>' +
-          stellaBadge(c.state, c.state_text) + '</div>' +
-          '<div class="tb-st-cap-d">' + escP(c.detail || '') + '</div>' +
-          '<div class="tb-st-cap-s">' + escP(c.summary || '') + '</div>' +
-          '</div>';
-      });
-      h += '</details>';
-    });
-    h += '</div>';
-    h += '<h4 style="margin-top:12px">总成体检（只读）</h4>' +
+    h += '<div class="tb-st-filter">' +
+      '<input id="tb-st-q" class="tb-st-q" type="search" autocomplete="off" aria-label="检索星流引擎能力" placeholder="检索能力：名称 / 英文名 / 模块 / 说明 / 入口（空格分隔多个词）">' +
+      '<div class="tb-st-chips" id="tb-st-layer-chips">' + stellaLayerChipsInner() + '</div>' +
+      '<div class="tb-st-chips" id="tb-st-state-chips">' + stellaStateChipsInner() + '</div>' +
+      '<div id="tb-st-match" class="tb-st-match">' + escP(stellaMatchText()) + '</div>' +
+      '<div class="tb-act-row" style="margin:2px 0 0"><button type="button" class="btn ghost" data-tb-act="stella-filter-reset" id="tb-st-filter-reset" style="' +
+      (stellaFilterState().active ? '' : 'display:none') + '">清除筛选</button></div>' +
+      '</div>';
+    h += '<div class="tb-st-layers" id="tb-st-layers">' + stellaLayersInner() + '</div>';
+    h += '<h4 style="margin-top:12px">书籍一键体检（只读）</h4>' +
+      '<div class="tb-tip">从书库里选一本文字类书籍（TXT / EPUB / FB2 / DOCX 等），星流引擎只读提取正文后体检；最多体检前 12 万字符并如实显示原文长度，不改原书、不写进度与批注。</div>' +
+      '<div class="tb-act-row"><select id="tb-st-book" class="tb-st-sel" aria-label="选择要体检的书籍">' + stellaBookOptionsInner() + '</select>' +
+      '<button type="button" class="btn" data-tb-act="stella-inspect-book" id="tb-st-book-run">体检这本书</button></div>' +
+      '<div class="tb-st-book-meta" id="tb-st-book-meta">' + escP(stellaBookMetaText()) + '</div>' +
+      '<div id="tb-st-book-out">' + stellaInspectInner(TB.stellaBookInspect) + '</div>';
+    h += '<h4 style="margin-top:12px">总成体检（粘贴文本 · 只读）</h4>' +
       '<div class="tb-tip">粘贴一段正文，星流引擎把编码诊断、不可见字符、净化试算、乱码修复预览与 TXT 排版诊所串成一条只读管线；不改原文、不写书库。</div>' +
       '<textarea id="tb-st-text" class="tb-st-ta" placeholder="把要体检的文本粘贴到这里…"></textarea>' +
       '<div class="tb-act-row"><button type="button" class="btn gold" data-tb-act="stella-inspect" id="tb-st-run">开始体检</button>' +
       '<button type="button" class="btn ghost" data-tb-act="stella-clear">清空结果</button></div>' +
-      '<div id="tb-st-inspect">' + stellaInspectInner() + '</div>';
+      '<div id="tb-st-inspect">' + stellaInspectInner(TB.stellaInspect) + '</div>';
     body.innerHTML = h;
     const ta = g$('#tb-st-text');
     if (ta && TB.stellaText) ta.value = TB.stellaText;
+    const q = g$('#tb-st-q');
+    if (q) {
+      q.value = TB.stellaQuery || '';
+      q.addEventListener('input', function () { TB.stellaQuery = q.value || ''; stellaApplyFilter(); });
+    }
+    const sel = g$('#tb-st-book');
+    if (sel) {
+      if (TB.stellaBookId) sel.value = TB.stellaBookId;
+      sel.addEventListener('change', function () { TB.stellaBookId = sel.value || ''; });
+    }
   }
 
-  function stellaInspectInner() {
-    const r = TB.stellaInspect;
+  function stellaInspectInner(r) {
+    r = r || TB.stellaInspect;
     if (!r) return '';
     const inp = r.input || {}, enc = r.encoding || {}, inv = r.invisible || {}, pf = r.purify || {};
     const mj = r.mojibake || {}, cl = r.clinic || {}, tx = r.text || {};
     const ch = cl.changes || {};
+    const bk = inp.book || null;
     let h = '';
+    if (bk) {
+      h += '<div class="tb-tip">书籍：《' + escP(bk.title || bk.id || '') + '》' +
+        (bk.author ? ' · ' + escP(bk.author) : '') +
+        ' · ' + escP(String(bk.format || '').toUpperCase()) +
+        ' · 原文 ' + escP(String(bk.source_chars || 0)) + ' 字符（只读提取，不改原书）</div>';
+    }
     (r.warnings || []).forEach(function (w) { h += '<div class="tb-warn">' + escP(w) + '</div>'; });
     h += '<div class="tb-st-kv">' +
       '<div><b>' + escP(String(tx.chars || 0)) + '</b><span>字符 · ' + escP(String(tx.paragraphs || 0)) + ' 段 · ' + escP(String(tx.cjk || 0)) + ' 汉字</span></div>' +
@@ -2900,6 +3125,27 @@
     TB.stellaInspect = null;
     const out = g$('#tb-st-inspect');
     if (out) out.innerHTML = '';
+  }
+
+  async function stellaInspectBookRun() {
+    const sel = g$('#tb-st-book');
+    const out = g$('#tb-st-book-out');
+    const btn = g$('#tb-st-book-run');
+    const bid = sel ? sel.value : '';
+    if (!bid) { toastP('请先选择一本要体检的书'); return; }
+    TB.stellaBookId = bid;
+    if (btn) { btn.disabled = true; btn.textContent = '体检中…'; }
+    if (out) out.innerHTML = '<div class="v2-msg">星流引擎正在读书体检…</div>';
+    try {
+      const r = await postP('/api/engine/inspect_book', { book_id: bid });
+      TB.stellaBookInspect = r || {};
+      if (out) out.innerHTML = stellaInspectInner(r || {});
+    } catch (e) {
+      TB.stellaBookInspect = null;
+      if (out) out.innerHTML = '<div class="tb-warn">书籍体检失败：' + escP(errText(e)) + '</div>';
+    }
+    const b2 = g$('#tb-st-book-run');
+    if (b2) { b2.disabled = false; b2.textContent = '体检这本书'; }
   }
 
   /* ================= 启动 ================= */

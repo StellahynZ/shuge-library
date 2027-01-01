@@ -9,11 +9,18 @@
        整理 / 守护 / 联通），每项写清模块、入口、能力说明与边界；
     2. 如实自检 selfcheck：运行时检查 Python / SQLite FTS5 / 核心模块 /
        随包引擎 / 7-Zip / 数据目录 / 书库数据结构 / 安全 XML 入口 / 净化自测 /
-       错误目录 / 静态资源 / 零外联；探测不到就如实写 warn，不编造指标；
+       错误目录 / 静态资源 / 离线说明书 / 离线外壳 Service Worker / 零外联；
+       探测不到就如实写 warn，不编造指标；
     3. 只读体检 inspect_text：把编码诊断、不可见字符清理计数、净化试算、
        乱码修复预览、TXT 排版诊所与文本统计串成一条管线，不改原文、不写库；
-    4. 统一入口：GET /api/engine、GET /api/engine/selfcheck、
-       POST /api/engine/inspect，以及 scripts/stella.py 命令行诊断。
+       也可用 inspect_book 直接对书库里的一本文字类书籍做只读体检；
+    4. 目录检索 filter_overview：在不发新探测的前提下，按关键词 / 舱 / 状态
+       对能力清单做即时筛选；
+    5. 总成报告 build_report：把当前实测的总览与自检整理成可保存的
+       Markdown / JSON 报告（内容全部来自当场实测，不编造指标）；
+    6. 统一入口：GET /api/engine（可带 q / layer / state）、GET /api/engine/selfcheck、
+       GET /api/engine/report、GET /api/engine/books、POST /api/engine/inspect、
+       POST /api/engine/inspect_book，以及 scripts/stella.py 命令行诊断。
 
 红线：
   - 纯标准库；零外联、零遥测；
@@ -22,6 +29,7 @@
   - 不编造：能力状态来自运行时探测，缺失 / 降级一律如实说明。
 """
 import importlib
+import json
 import os
 import pathlib
 import platform
@@ -35,9 +43,9 @@ CORE = None
 ENGINE_ID = "stella"
 ENGINE_CODE = "STELLA"
 ENGINE_NAME = "星流引擎"
-ENGINE_VERSION = "1.0.0"
+ENGINE_VERSION = "1.1.0"
 ENGINE_TAGLINE = "解析 · 净化 · 检索 · 整理 · 守护 · 联通"
-ENGINE_BOUNDARY = ("总成层：统一清单、如实自检、只读体检与统一入口；底层能力仍由各 shuge_* 模块实现，"
+ENGINE_BOUNDARY = ("总成层：统一清单、如实自检、只读体检、目录检索、总成报告与统一入口；底层能力仍由各 shuge_* 模块实现，"
                    "不改原书、不改配置、不联网。")
 
 MAX_INSPECT_RAW = 1_000_000       # 单次最多接收的字符数（超过直接 413）
@@ -56,7 +64,21 @@ _STELLA_ERRORS = [
      "请粘贴要体检的文本（不能为空）", "粘贴一段正文后再点开始体检", False),
     ("SH-STELLA-002", 413, "引擎体检：文本超过单次接收上限（1,000,000 字符）",
      "文本太长，请分段粘贴后再体检", "把文本分成几段，或到 TXT 排版诊所按书处理", True),
+    ("SH-STELLA-003", 400, "引擎报告：不支持的导出格式（仅 md / json）",
+     "导出格式只支持 Markdown（md）或 JSON（json）", "改用 md 或 json 重新导出", False),
+    ("SH-STELLA-004", 400, "引擎目录：不支持的筛选条件（layer 须为舱 id，state 须为 ready/degraded/unavailable）",
+     "筛选条件无效，请重新选择舱或状态", "清除筛选条件后重试", False),
 ]
+
+
+class BookInspectError(Exception):
+    """书籍只读体检 / 书库列表的业务错误（带统一错误目录编码与 HTTP 状态）。"""
+
+    def __init__(self, code, status, message):
+        super().__init__(message)
+        self.code = code
+        self.status = int(status or 400)
+        self.message = message
 
 
 def core_init(core):
@@ -673,8 +695,79 @@ def _probe_cap(cap, uid, ctx):
     return out
 
 
-def overview(uid=None):
-    """GET /api/engine：引擎信息 + 六大舱能力清单 + 每项能力的实时探测状态。"""
+def _norm_filter(q, layer, state):
+    """校验并归一化目录筛选条件；非法舱 / 状态抛 ValueError。"""
+    qs = str(q or "").strip()[:120]
+    lf = str(layer or "").strip().lower()
+    st = str(state or "").strip().lower()
+    if lf and lf not in [ly["id"] for ly in LAYERS]:
+        raise ValueError("未知的舱：%s（可选：%s）" % (lf, " / ".join(ly["id"] for ly in LAYERS)))
+    if st and st not in STATE_TEXT:
+        raise ValueError("未知的状态：%s（可选：ready / degraded / unavailable）" % st)
+    tokens = [t for t in re.split(r"\s+", qs.lower()) if t]
+    return qs, lf, st, tokens
+
+
+def _cap_haystack(cap, layer):
+    parts = [cap.get("id"), cap.get("name"), cap.get("name_en"), cap.get("summary"),
+             cap.get("entry"), cap.get("detail"), cap.get("state_text"),
+             (layer or {}).get("name"), (layer or {}).get("name_en"), (layer or {}).get("badge")]
+    for m in (cap.get("modules") or []):
+        parts.append(str(m))
+    return " ".join(str(p) for p in parts if p).lower()
+
+
+def filter_overview(ov, q=None, layer=None, state=None):
+    """按关键词 / 舱 / 状态筛选 overview 的结果（纯函数，不修改入参）。
+
+    - q：按空白拆成多个关键词（全部命中才算匹配，英文不区分大小写）；
+    - layer：舱 id（ingest / clean / index / curate / guard / lan）；
+    - state：ready / degraded / unavailable；
+    - summary 的 ready / degraded / unavailable 始终是全部 30 项的全局计数，
+      另附 matched（命中数）、matched_counts（命中项内计数）与 filter 条件本身。
+    """
+    qs, lf, st, tokens = _norm_filter(q, layer, state)
+    layers_out = []
+    matched = 0
+    mcounts = {STATE_READY: 0, STATE_DEGRADED: 0, STATE_UNAVAILABLE: 0}
+    for ly in (ov.get("layers") or []):
+        if lf and ly.get("id") != lf:
+            continue
+        caps = []
+        for cap in (ly.get("capabilities") or []):
+            if st and cap.get("state") != st:
+                continue
+            if tokens and not all(t in _cap_haystack(cap, ly) for t in tokens):
+                continue
+            caps.append(cap)
+        if not caps:
+            continue
+        lc = {STATE_READY: 0, STATE_DEGRADED: 0, STATE_UNAVAILABLE: 0}
+        for it in caps:
+            lc[it["state"]] = lc.get(it["state"], 0) + 1
+        matched += len(caps)
+        for k in lc:
+            mcounts[k] += lc[k]
+        row = dict(ly)
+        row["capabilities"] = caps
+        row["counts"] = lc
+        layers_out.append(row)
+    out = dict(ov)
+    sm = dict(ov.get("summary") or {})
+    sm["matched"] = matched
+    sm["matched_counts"] = mcounts
+    sm["filter"] = {"q": qs, "layer": lf, "state": st, "active": bool(tokens or lf or st)}
+    out["summary"] = sm
+    out["layers"] = layers_out
+    return out
+
+
+def overview(uid=None, q=None, layer=None, state=None):
+    """GET /api/engine：引擎信息 + 六大舱能力清单 + 每项能力的实时探测状态。
+
+    可选 q / layer / state 对结果做筛选（不额外发探测）；不传筛选条件时与全量结果一致，
+    仅多出 summary.matched（=30）、summary.matched_counts 与 summary.filter 三个字段。
+    """
     ctx = {"core": CORE}
     by_layer = {}
     counts = {STATE_READY: 0, STATE_DEGRADED: 0, STATE_UNAVAILABLE: 0}
@@ -692,7 +785,7 @@ def overview(uid=None):
         row["capabilities"] = items
         row["counts"] = lc
         layers_out.append(row)
-    return {
+    full = {
         "ok": True,
         "engine": engine_info(),
         "generated_at": int(time.time()),
@@ -704,6 +797,7 @@ def overview(uid=None):
         },
         "layers": layers_out,
     }
+    return filter_overview(full, q=q, layer=layer, state=state)
 
 
 def _check(cid, name, level, detail):
@@ -836,6 +930,49 @@ def selfcheck(uid=None):
         checks.append(_check("static", "前端静态资源", "fail", "缺少：" + "、".join(missing)))
     else:
         checks.append(_check("static", "前端静态资源", "ok", "%d 个前端外壳文件齐全" % len(need)))
+
+    try:
+        help_path = os.path.join(BASE_DIR, "web", "help-data.js")
+        with open(help_path, "r", encoding="utf-8", errors="replace") as f:
+            help_src = f.read()
+        key_i = help_src.find("window.SHUGE_HELP")
+        eq_i = help_src.find("=", key_i) if key_i >= 0 else -1
+        help_obj = None
+        if eq_i >= 0:
+            body = help_src[eq_i + 1:].strip()
+            if body.endswith(";"):
+                body = body[:-1].strip()
+            try:
+                help_obj = json.loads(body)
+            except Exception:
+                help_obj = None
+        if isinstance(help_obj, dict):
+            secs = help_obj.get("sections") or []
+            srcs = help_obj.get("sources") or []
+            if len(secs) >= 40:
+                checks.append(_check("manual", "离线说明书", "ok",
+                                     "离线说明书 %d 节 · %d 份来源（web/help-data.js 可离线检索）" % (len(secs), len(srcs))))
+            else:
+                checks.append(_check("manual", "离线说明书", "warn",
+                                     "离线说明书仅 %d 节（少于 40 节，可运行 scripts/docs2help.py 重新生成）" % len(secs)))
+        else:
+            checks.append(_check("manual", "离线说明书", "warn",
+                                 "web/help-data.js 无法解析出 SHUGE_HELP 数据（可运行 scripts/docs2help.py 重新生成）"))
+    except OSError as e:
+        checks.append(_check("manual", "离线说明书", "warn", "无法读取 web/help-data.js：%s" % _short_err(e)))
+
+    try:
+        with open(os.path.join(BASE_DIR, "web", "sw.js"), "r", encoding="utf-8", errors="replace") as f:
+            sw_src = f.read()
+        mm = re.search(r"const\s+CACHE\s*=\s*['\"]([^'\"]+)['\"]", sw_src)
+        if mm:
+            checks.append(_check("sw", "离线外壳 Service Worker", "ok",
+                                 "离线外壳就绪（Service Worker 缓存 %s）" % mm.group(1)))
+        else:
+            checks.append(_check("sw", "离线外壳 Service Worker", "warn",
+                                 "web/sw.js 未找到 CACHE 缓存名，离线外壳可能未启用"))
+    except OSError as e:
+        checks.append(_check("sw", "离线外壳 Service Worker", "warn", "无法读取 web/sw.js：%s" % _short_err(e)))
 
     try:
         with open(os.path.join(BASE_DIR, "web", "index.html"), "r", encoding="utf-8", errors="replace") as f:
@@ -1006,6 +1143,212 @@ def inspect_text(text, uid=None, book_id=None, clinic_opts=None):
 
 
 # ===========================================================================
+# 书籍只读体检 / 可体检书单 / 总成报告
+# ===========================================================================
+def _require_core_for_books():
+    core = CORE
+    if core is None or not hasattr(core, "db") or not hasattr(core, "get_book"):
+        raise BookInspectError("SH-SYSTEM-003", 503, "星流书阁服务尚未就绪，暂时读不到书库")
+    return core
+
+
+def _inspectable_ext_check(core, ext):
+    """返回 (是否可体检, 是否 EPUB 容器)；只认文字类格式，漫画 / PDF 等不走总成体检。"""
+    ext = str(ext or "").lower()
+    try:
+        fm = importlib.import_module("shuge_formats")
+        if fm.is_epub_container(ext):
+            return True, True
+    except Exception:
+        pass
+    text_exts = set(getattr(core, "TEXT_READ_EXTS", set()) or set())
+    return (ext in text_exts), False
+
+
+def list_inspectable_books(uid=None, limit=2000):
+    """只读书库目录：列出可用于总成体检的文字类书籍（跳过加密 / 残缺 / 不可提取正文的格式）。"""
+    core = _require_core_for_books()
+    limit = max(1, min(int(limit or 2000), 5000))
+    try:
+        conn = core.db()
+        try:
+            sql = (getattr(core, "BOOK_SELECT", "") or "") + \
+                "WHERE COALESCE(b.missing,0)=0 AND b.kind='book' " \
+                "ORDER BY COALESCE(NULLIF(TRIM(b.title),''), b.name) COLLATE NOCASE, b.id"
+            rows = conn.execute(sql, (uid if uid is not None else 1,)).fetchall()
+        finally:
+            conn.close()
+    except Exception:
+        raise BookInspectError("SH-SYSTEM-001", 500, "读取书库目录失败，请稍后重试")
+    total_books = 0
+    items = []
+    for r in rows:
+        total_books += 1
+        b = core.row_to_book(r) if hasattr(core, "row_to_book") else dict(r)
+        ext = str(b.get("ext") or "").lower()
+        ok_ext, _is_epub = _inspectable_ext_check(core, ext)
+        if not ok_ext or b.get("broken") or b.get("drm"):
+            continue
+        items.append({
+            "id": str(b.get("id") or ""),
+            "title": str(b.get("title") or b.get("name") or "").strip()[:200],
+            "author": str(b.get("author") or "").strip()[:120],
+            "format": ext,
+            "size": int(b.get("size") or 0),
+        })
+    total_inspectable = len(items)
+    return {"ok": True, "books": items[:limit], "total_inspectable": total_inspectable,
+            "total_books": total_books, "limit": limit, "truncated": total_inspectable > limit}
+
+
+def inspect_book(book_id, uid=None, clinic_opts=None):
+    """只读体检书库里的一本文字类书籍（TXT / EPUB / FB2 / DOCX 等）；不改原书、不写库、不写进度。"""
+    bid = str(book_id or "").strip()[:64]
+    if not bid:
+        raise BookInspectError("SH-VALIDATION-005", 400, "请先选择一本要体检的书")
+    core = _require_core_for_books()
+    try:
+        conn = core.db()
+        try:
+            b = core.get_book(conn, bid, uid if uid is not None else 1)
+        finally:
+            conn.close()
+    except Exception:
+        raise BookInspectError("SH-SYSTEM-001", 500, "读取书库失败，请稍后重试")
+    if not b:
+        raise BookInspectError("SH-BOOK-001", 404, "书库里找不到这本书，可能已被移走或删除")
+    if b.get("broken"):
+        raise BookInspectError("SH-BOOK-003", 400, "这本书的文件不完整或已损坏，无法做总成体检")
+    try:
+        if hasattr(core, "_book_drm") and core._book_drm(b):
+            raise BookInspectError("SH-BOOK-004", 400, "这本书带有版权保护（加密），不能读取正文做体检")
+    except BookInspectError:
+        raise
+    except Exception:
+        pass
+    ext = str(b.get("ext") or "").lower()
+    ok_ext, is_epub = _inspectable_ext_check(core, ext)
+    if not ok_ext:
+        raise BookInspectError("SH-BOOK-002", 400, "该格式不支持总成体检，请改选文字类书籍或把文本粘贴到体检框")
+    lib_dir = getattr(core, "LIB_DIR", "") or ""
+    full = os.path.join(lib_dir, str(b.get("relpath") or ""))
+    if not os.path.isfile(full):
+        raise BookInspectError("SH-BOOK-001", 404, "这本书的文件不在书库目录里了，请重新整理书库")
+    try:
+        if is_epub:
+            text = core.epub_to_text(full) or ""
+        else:
+            item = core.txt_get(bid, full) or {}
+            text = item.get("text") or ""
+    except Exception:
+        raise BookInspectError("SH-BOOK-003", 400, "这本书提取不出可读正文（文件可能已损坏或是纯图片）")
+    if not str(text).strip():
+        raise BookInspectError("SH-BOOK-003", 400, "这本书提取不出可读正文（可能是纯图片或空文件）")
+    res = inspect_text(text, uid=uid, book_id=bid, clinic_opts=clinic_opts)
+    res["input"]["book"] = {
+        "id": bid,
+        "title": str(b.get("title") or b.get("name") or "").strip()[:200],
+        "author": str(b.get("author") or "").strip()[:120],
+        "format": ext,
+        "source_chars": len(text),
+    }
+    return res
+
+
+def _md_cell(s):
+    return str(s or "").replace("|", "\\|").replace("\r", " ").replace("\n", " ").strip()
+
+
+def build_report(uid=None, fmt="md"):
+    """生成只读总成报告（Markdown 或 JSON 文本）：总览 + 能力明细 + 自检。
+
+    内容全部来自当场实测的 overview / selfcheck，不编造任何数字；不落盘、不联网。
+    """
+    fmt = str(fmt or "md").strip().lower()
+    if fmt == "markdown":
+        fmt = "md"
+    if fmt not in ("md", "json"):
+        raise ValueError("导出格式只支持 Markdown（md）或 JSON（json）")
+    ov = overview(uid)
+    sc = selfcheck(uid)
+    ts = int(time.time())
+    stamp = time.strftime("%Y%m%d-%H%M%S", time.localtime(ts))
+    stem = "stella-report-" + stamp
+    if fmt == "json":
+        obj = {"ok": True, "engine": ov.get("engine"), "generated_at": ts, "overview": ov, "selfcheck": sc}
+        content = json.dumps(obj, ensure_ascii=False, indent=2)
+        mime = "application/json; charset=utf-8"
+        filename = stem + ".json"
+    else:
+        info = ov.get("engine") or {}
+        sm = ov.get("summary") or {}
+        ss = sc.get("summary") or {}
+        lvl_text = {"ok": "通过", "warn": "留意", "fail": "异常", "skip": "跳过"}
+        lines = []
+        lines.append("# 星流书阁 · 星流引擎 STELLA 总成报告")
+        lines.append("")
+        lines.append("- 引擎：%s · %s v%s" % (info.get("name") or ENGINE_NAME, info.get("code") or ENGINE_CODE,
+                                             info.get("version") or ENGINE_VERSION))
+        lines.append("- 星流书阁版本：%s" % (info.get("app_version") or "（未加载服务端上下文）"))
+        lines.append("- 生成时间：%s（本机时间）" % time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(ts)))
+        lines.append("- 总成标签：%s" % (info.get("tagline") or ""))
+        lines.append("- 引擎边界：%s" % (info.get("boundary") or ""))
+        lines.append("")
+        lines.append("## 一、能力总览")
+        lines.append("")
+        lines.append("%d 项能力 · %d 个舱：就绪 %d · 部分可用 %d · 不可用 %d" % (
+            int(sm.get("capabilities") or 0), int(sm.get("layers") or 0),
+            int(sm.get("ready") or 0), int(sm.get("degraded") or 0), int(sm.get("unavailable") or 0)))
+        lines.append("")
+        lines.append("| 舱 | 徽标 | 项数 | 就绪 | 部分可用 | 不可用 |")
+        lines.append("|---|---|---:|---:|---:|---:|")
+        for ly in (ov.get("layers") or []):
+            cnt = ly.get("counts") or {}
+            lines.append("| %s %s | %s | %d | %d | %d | %d |" % (
+                _md_cell(ly.get("name")), _md_cell(ly.get("name_en")), _md_cell(ly.get("badge")),
+                len(ly.get("capabilities") or []), int(cnt.get("ready") or 0),
+                int(cnt.get("degraded") or 0), int(cnt.get("unavailable") or 0)))
+        lines.append("")
+        lines.append("## 二、能力明细")
+        for ly in (ov.get("layers") or []):
+            lines.append("")
+            lines.append("### %s %s（%s）" % (ly.get("name") or "", ly.get("name_en") or "", ly.get("badge") or ""))
+            lines.append("")
+            lines.append("> %s" % str(ly.get("summary") or "").strip())
+            lines.append("")
+            lines.append("| 能力 | 状态 | 实测明细 | 入口 |")
+            lines.append("|---|---|---|---|")
+            for cap in (ly.get("capabilities") or []):
+                lines.append("| %s %s | %s | %s | %s |" % (
+                    _md_cell(cap.get("name")), _md_cell(cap.get("name_en")), _md_cell(cap.get("state_text")),
+                    _md_cell(cap.get("detail")), _md_cell(cap.get("entry"))))
+        lines.append("")
+        lines.append("## 三、引擎自检")
+        lines.append("")
+        lines.append("结论：%s（通过 %d · 留意 %d · 异常 %d · 跳过 %d）" % (
+            ss.get("verdict_text") or "", int(ss.get("ok") or 0), int(ss.get("warn") or 0),
+            int(ss.get("fail") or 0), int(ss.get("skip") or 0)))
+        lines.append("")
+        lines.append("| 检查项 | 结果 | 明细 |")
+        lines.append("|---|---|---|")
+        for ck in (sc.get("checks") or []):
+            lines.append("| %s | %s | %s |" % (
+                _md_cell(ck.get("name")), lvl_text.get(ck.get("level"), str(ck.get("level") or "")),
+                _md_cell(ck.get("detail"))))
+        lines.append("")
+        lines.append("---")
+        lines.append("")
+        lines.append("本报告由星流引擎 STELLA 在本机只读生成，完全离线，不含任何外发数据。")
+        content = "\n".join(lines) + "\n"
+        mime = "text/markdown; charset=utf-8"
+        filename = stem + ".md"
+    raw = content.encode("utf-8")
+    return {"ok": True, "format": fmt, "generated_at": ts, "filename": filename, "mime": mime,
+            "bytes": len(raw), "summary": dict(ov.get("summary") or {}),
+            "selfcheck": dict(sc.get("summary") or {}), "content": content}
+
+
+# ===========================================================================
 # HTTP 入口（EXTAPI 分发）
 # ===========================================================================
 def _api_inspect(handler, body):
@@ -1035,22 +1378,110 @@ def _api_inspect(handler, body):
     return handler.send_json(res)
 
 
+def _qs_get(qs, key, default=""):
+    if not isinstance(qs, dict):
+        return default
+    v = qs.get(key)
+    if isinstance(v, (list, tuple)):
+        v = v[0] if v else default
+    if v is None:
+        return default
+    return str(v)
+
+
+def _log_err(msg):
+    try:
+        if CORE is not None and hasattr(CORE, "log"):
+            CORE.log(msg)
+    except Exception:
+        pass
+
+
+def _send_book_error(handler, e):
+    # 带上自定义 message（人话短句）时 send_json 会保留它，同时沿用统一错误目录里的 code 与 HTTP 状态。
+    return handler.send_json({"code": e.code, "error": e.message, "message": e.message}, e.status)
+
+
+def _api_inspect_book(handler, body):
+    bid = str((body or {}).get("book_id") or "").strip()[:64]
+    uid = getattr(handler, "uid", None)
+    try:
+        res = inspect_book(bid, uid=uid)
+    except BookInspectError as e:
+        _send_book_error(handler, e)
+        return
+    except Exception as e:
+        _log_err("stella inspect_book failed: %s" % _short_err(e))
+        handler.send_json({"code": "SH-SYSTEM-001", "error": "星流引擎书籍体检失败，已经记录下来"}, 500)
+        return
+    handler.send_json(res)
+
+
+def _api_books(handler):
+    uid = getattr(handler, "uid", None)
+    try:
+        res = list_inspectable_books(uid)
+    except BookInspectError as e:
+        _send_book_error(handler, e)
+        return
+    except Exception as e:
+        _log_err("stella books failed: %s" % _short_err(e))
+        handler.send_json({"code": "SH-SYSTEM-001", "error": "读取可体检书单失败，已经记录下来"}, 500)
+        return
+    handler.send_json(res)
+
+
+def _api_report(handler, qs):
+    fmt = _qs_get(qs, "format", "md") or "md"
+    try:
+        rep = build_report(getattr(handler, "uid", None), fmt)
+    except ValueError:
+        handler.send_json({"code": "SH-STELLA-003", "error": "unsupported report format"}, 400)
+        return
+    except Exception as e:
+        _log_err("stella report failed: %s" % _short_err(e))
+        handler.send_json({"code": "SH-SYSTEM-001", "error": "生成引擎报告失败，已经记录下来"}, 500)
+        return
+    handler.send_json(rep)
+
+
 def handle(handler, method, path, qs, body):
     # 约定：已发送响应必须返回 True，否则 EXTAPI 会继续落到主程序兜底路由，
     # 在同一条 keep-alive 连接上二次写响应导致浏览器 fetch 报 ERR_CONNECTION_RESET。
+    uid = getattr(handler, "uid", None)
     if path == "/api/engine":
         if method != "GET":
             return False
-        handler.send_json(overview(getattr(handler, "uid", None)))
+        try:
+            ov = overview(uid, q=_qs_get(qs, "q"), layer=_qs_get(qs, "layer"), state=_qs_get(qs, "state"))
+        except ValueError as e:
+            handler.send_json({"code": "SH-STELLA-004", "error": str(e)}, 400)
+            return True
+        handler.send_json(ov)
         return True
     if path == "/api/engine/selfcheck":
         if method != "GET":
             return False
-        handler.send_json(selfcheck(getattr(handler, "uid", None)))
+        handler.send_json(selfcheck(uid))
         return True
     if path == "/api/engine/inspect":
         if method != "POST":
             return False
         _api_inspect(handler, body if isinstance(body, dict) else {})
+        return True
+    if path == "/api/engine/inspect_book":
+        if method != "POST":
+            return False
+        _api_inspect_book(handler, body if isinstance(body, dict) else {})
+        return True
+    if path == "/api/engine/books":
+        if method != "GET":
+            return False
+        _api_books(handler)
+        return True
+    if path == "/api/engine/report":
+        if method != "GET":
+            return False
+        _api_report(handler, qs)
         return True
     return False

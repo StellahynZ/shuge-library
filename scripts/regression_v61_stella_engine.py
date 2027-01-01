@@ -7,7 +7,7 @@ r"""星流书阁 v61 回归：星流引擎 · STELLA 总成层（清单 / 如实
      EXTAPI.MODULES / package_release.REQUIRED_FILES 已挂接；
   2) 运行时探测 overview：容量统计自洽、可判定能力就绪、facts 来自实测（格式数 / 净化开关 / 远控默认关闭）、
      不回传服务器绝对路径；
-  3) 如实自检 selfcheck：12 项固定检查、级别合法、必需项全部通过、verdict 与计数一致、health_brief 无路径；
+  3) 如实自检 selfcheck：14 项固定检查、级别合法、必需项全部通过、verdict 与计数一致、health_brief 无路径；
   4) 只读体检 inspect_text：编码诊断 / 不可见字符 / 净化试算（默认关闭 + 临时启用后命中 2 处）/
      乱码修复预览 / TXT 诊所 / 文本统计；空文本报错、超长截断并 warning、原文只读；
   5) 错误码：core_init 动态注册 SH-STELLA-001 / SH-STELLA-002 进统一错误目录；
@@ -16,7 +16,7 @@ r"""星流书阁 v61 回归：星流引擎 · STELLA 总成层（清单 / 如实
      /api/engine/inspect 只读体检不改书库与配置、/api/purify/config 开启后试算命中、空文本 400 / 超长 413、
      错误目录可查、前端入口与 SW 缓存名；
   8) 浏览器 UI（Playwright，Chromium/Edge）：设置中心 → 「星流引擎 · STELLA」入口 → 面板 6 舱 30 项 →
-     运行引擎自检 12 项 → 粘贴文本体检（5 项明细 + 诊所预览）→ 刷新后草稿与结果保留 → 清空结果 →
+     运行引擎自检 14 项 → 粘贴文本体检（5 项明细 + 诊所预览）→ 刷新后草稿与结果保留 → 清空结果 →
      空文本提示；全程无 JS 报错、无外联请求。
 
 用法:
@@ -71,9 +71,9 @@ def ok(name, cond, detail=""):
 # ---------------------------------------------------------------------------
 def run_unit(tmp):
     # ---------- 1. 声明式清单 ----------
-    ok("引擎标识常量一致（STELLA / 星流引擎 / 1.0.0）",
+    ok("引擎标识常量一致（STELLA / 星流引擎 / 1.1.0）",
        STELLA.ENGINE_ID == "stella" and STELLA.ENGINE_CODE == "STELLA"
-       and STELLA.ENGINE_NAME == "星流引擎" and STELLA.ENGINE_VERSION == "1.0.0",
+       and STELLA.ENGINE_NAME == "星流引擎" and STELLA.ENGINE_VERSION == "1.1.0",
        (STELLA.ENGINE_ID, STELLA.ENGINE_CODE, STELLA.ENGINE_NAME, STELLA.ENGINE_VERSION))
     layer_ids = [l["id"] for l in STELLA.LAYERS]
     ok("六大舱 id 与顺序固定（解析/净化/检索/整理/守护/联通）",
@@ -164,17 +164,17 @@ def run_unit(tmp):
     # ---------- 3. 如实自检 selfcheck ----------
     sc = STELLA.selfcheck(None)
     sm2 = sc["summary"]
-    ok("selfcheck 12 项检查且汇总自洽",
-       len(sc["checks"]) == 12 and sm2["total"] == len(sc["checks"])
+    ok("selfcheck 14 项检查且汇总自洽",
+       len(sc["checks"]) == 14 and sm2["total"] == len(sc["checks"])
        and sm2["ok"] + sm2["warn"] + sm2["fail"] + sm2["skip"] == sm2["total"], sm2)
     levels = {ck["level"] for ck in sc["checks"]}
     ok("自检级别只取 ok/warn/fail/skip", levels <= {"ok", "warn", "fail", "skip"}, levels)
     need_ids = ["runtime", "sqlite", "modules", "engines", "archive", "data_dir",
-                "library", "safety", "purify", "errors", "static", "no_outbound"]
-    ok("自检覆盖全部 12 项固定检查（id 与顺序固定）",
+                "library", "safety", "purify", "errors", "static", "manual", "sw", "no_outbound"]
+    ok("自检覆盖全部 14 项固定检查（id 与顺序固定）",
        [ck["id"] for ck in sc["checks"]] == need_ids, [ck["id"] for ck in sc["checks"]])
     byid = {ck["id"]: ck for ck in sc["checks"]}
-    must_ok = ("runtime", "sqlite", "modules", "safety", "purify", "errors", "static", "no_outbound")
+    must_ok = ("runtime", "sqlite", "modules", "safety", "purify", "errors", "static", "manual", "sw", "no_outbound")
     ok("必需自检项全部通过",
        all(byid[k]["level"] == "ok" for k in must_ok),
        {k: byid[k]["level"] for k in must_ok})
@@ -337,7 +337,7 @@ def run_cli(tmp):
     ovj = cj.get("overview") or {}
     scj = cj.get("selfcheck") or {}
     ok("CLI check --json 退出码 0（自检无异常）",
-       rc == 0 and (scj.get("summary") or {}).get("fail") == 0 and (scj.get("summary") or {}).get("total") == 12,
+       rc == 0 and (scj.get("summary") or {}).get("fail") == 0 and (scj.get("summary") or {}).get("total") == 14,
        (rc, scj.get("summary"), err[:200]))
     ok("CLI check --json 总览 30 项能力 · 6 舱",
        (ovj.get("summary") or {}).get("capabilities") == 30 and (ovj.get("summary") or {}).get("layers") == 6,
@@ -561,9 +561,9 @@ def run_http_e2e(tmp):
         st, sj = c.get_json("/api/engine/selfcheck")
         s2 = sj.get("summary") or {}
         sby = {x["id"]: x for x in sj.get("checks") or []}
-        ok("GET /api/engine/selfcheck 200 且 12 项无异常",
+        ok("GET /api/engine/selfcheck 200 且 14 项无异常",
            st == 200 and sj.get("ok") is True and s2.get("fail") == 0
-           and s2.get("total") == len(sj.get("checks") or []) == 12, (st, s2))
+           and s2.get("total") == len(sj.get("checks") or []) == 14, (st, s2))
         ok("隔离实例自检：书库数据库与数据目录就绪",
            sby.get("library", {}).get("level") == "ok"
            and sby.get("data_dir", {}).get("level") == "ok",
@@ -651,8 +651,8 @@ def run_http_e2e(tmp):
            and "which === 'stella'" in tb, "")
         st, body, _ = c.req("GET", "/sw.js")
         sw = body.decode("utf-8", "replace")
-        ok("GET /sw.js 缓存名已升 shell-27",
-           st == 200 and "shuge-v29-20270101-shell-27" in sw, st)
+        ok("GET /sw.js 缓存名已升 shell-28",
+           st == 200 and "shuge-v29-20270101-shell-28" in sw, st)
         st, body, _ = c.req("GET", "/index.html")
         idx = body.decode("utf-8", "replace")
         ok("GET /index.html 引用 toolbox.js 且无外域资源",
@@ -712,8 +712,8 @@ def run_http_e2e(tmp):
               layerHeads: Array.from(document.querySelectorAll('.tb-st-layer > summary')).map(x => x.textContent.replace(/\\s+/g, ' ').trim()),
               badges: Array.from(document.querySelectorAll('.tb-st-cap .tb-badge')).map(x => x.textContent.trim())
             })""")
-            ok("STELLA 面板渲染：标题含 v1.0.0、6 舱展开、30 项能力卡片",
-               v["card"] and "星流引擎 · STELLA" in v["title"] and "v1.0.0" in v["title"]
+            ok("STELLA 面板渲染：标题含 v1.1.0、6 舱展开、30 项能力卡片",
+               v["card"] and "星流引擎 · STELLA" in v["title"] and "v1.1.0" in v["title"]
                and v["layers"] == 6 and v["caps"] == 30 and v["ta"] and v["run"], v)
             ok("六舱标题含徽标与舱名（解析/净化/检索/整理/守护/联通）",
                all(x.startswith(b + " ") or b in x for x, b in
@@ -727,15 +727,15 @@ def run_http_e2e(tmp):
             pg.click('[data-tb-act="stella-selfcheck"]')
             pg.wait_for_function(
                 "() => { const b = document.getElementById('tb-st-self');"
-                " return !!b && b.querySelectorAll('.tb-st-chk').length === 12; }", timeout=15000)
+                " return !!b && b.querySelectorAll('.tb-st-chk').length === 14; }", timeout=15000)
             sc_ui = pg.evaluate("""() => ({
               title: (document.querySelector('#tb-st-self .tb-st-title') || {}).textContent || '',
               rows: document.querySelectorAll('#tb-st-self .tb-st-chk').length,
               okRows: document.querySelectorAll('#tb-st-self .tb-chk-ok, #tb-st-self .tb-badge.ok').length
             })""")
-            ok("UI 点击「运行引擎自检」：12 项检查结果渲染进面板",
-               sc_ui["rows"] == 12 and ("健康" in sc_ui["title"] or "需留意" in sc_ui["title"])
-               and sc_ui["okRows"] >= 8, sc_ui)
+            ok("UI 点击「运行引擎自检」：14 项检查结果渲染进面板",
+               sc_ui["rows"] == 14 and ("健康" in sc_ui["title"] or "需留意" in sc_ui["title"])
+               and sc_ui["okRows"] >= 10, sc_ui)
 
             # 粘贴文本体检
             pg.fill("#tb-st-text", SAMPLE)
@@ -778,7 +778,7 @@ def run_http_e2e(tmp):
             })""")
             ok("刷新状态后：体检输入草稿、体检结果与自检结果都保留",
                keep["ta"] == SAMPLE and keep["chks"] == 5 and keep["prevs"] == 1
-               and keep["selfRows"] == 12 and keep["layers"] == 6, keep)
+               and keep["selfRows"] == 14 and keep["layers"] == 6, keep)
 
             # 清空结果 + 空文本提示
             pg.click('[data-tb-act="stella-clear"]')
