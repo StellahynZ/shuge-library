@@ -106,3 +106,7 @@ jobs:
       - name: Regression v57 (tutorial + Phase 1B–4 iteration, Windows Edge/Chromium)
         shell: pwsh
         run: python scripts/regression_v57_iteration.py
+
+      - name: Regression v58 (EPUB CSS / semantics / embedded fonts, Windows Edge/Chromium)
+        shell: pwsh
+        run: python scripts/regression_v58_epub_css.py

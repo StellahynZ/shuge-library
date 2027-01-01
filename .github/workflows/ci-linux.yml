@@ -122,3 +122,6 @@ jobs:
 
       - name: Regression v57 (tutorial / reconciliation / storage ledger / reviews / TXT clinic / author bucket & alias / portable pack)
         run: python3 scripts/regression_v57_iteration.py
+
+      - name: Regression v58 (EPUB CSS / semantics / embedded fonts)
+        run: python3 scripts/regression_v58_epub_css.py

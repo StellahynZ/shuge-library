@@ -1623,6 +1623,243 @@ def _decode_html_bytes(b):
     return b.decode("utf-8", "replace")
 
 
+# --------------------------------------------------------------------------
+# EPUB 原书样式还原：保留书籍 CSS、内联样式、语义标签与内嵌字体，同时维持零外联
+# --------------------------------------------------------------------------
+_EPUB_CSS_MAX_BYTES = 2 * 1024 * 1024
+_CSS_COMMENT_RE = re.compile(r"/\*.*?\*/", re.S)
+_CSS_URL_RE = re.compile(r"url\(\s*(?:\"([^\"]*)\"|'([^']*)'|([^)]*?))\s*\)", re.I | re.S)
+_CSS_IMPORT_RE = re.compile(
+    r"@import\s+(?:url\(\s*(?:\"([^\"]*)\"|'([^']*)'|([^)]*?))\s*\)|[\"']([^\"']+)[\"'])[^;{}]*;?",
+    re.I | re.S)
+_CSS_DANGER_RE = re.compile(r"expression\s*\(|javascript\s*:|vbscript\s*:|behavior\s*:|-moz-binding|@import", re.I)
+_CSS_ATTR_RE = re.compile(r"""([A-Za-z_:][-A-Za-z0-9_:.]*)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+))""")
+
+
+def _decode_css_bytes(b):
+    """CSS 默认 UTF-8；否则尊重 @charset，最后按 Latin-1 无损回退。"""
+    if b[:3] == b"\xef\xbb\xbf":
+        return b[3:].decode("utf-8", "replace")
+    try:
+        return b.decode("utf-8")
+    except UnicodeDecodeError:
+        pass
+    m = re.match(rb'\s*@charset\s+["\']([\w-]+)["\']', b[:300])
+    if m:
+        try:
+            return b.decode(m.group(1).decode("ascii", "ignore"), "replace")
+        except Exception:
+            pass
+    return b.decode("latin-1", "replace")
+
+
+def _html_tag_attrs(tag_text):
+    d = {}
+    for m in _CSS_ATTR_RE.finditer(tag_text or ""):
+        val = next((g for g in m.groups()[1:] if g is not None), "")
+        d[m.group(1).lower()] = htmlmod.unescape(val)
+    return d
+
+
+def _split_top_level_css(text, sep):
+    parts, buf = [], []
+    depth = 0
+    quote = ""
+    i = 0
+    n = len(text or "")
+    while i < n:
+        ch = text[i]
+        if quote:
+            buf.append(ch)
+            if ch == "\\" and i + 1 < n:
+                buf.append(text[i + 1])
+                i += 2
+                continue
+            if ch == quote:
+                quote = ""
+        elif ch in ("\"", "'"):
+            quote = ch
+            buf.append(ch)
+        elif ch in "([{":
+            depth += 1
+            buf.append(ch)
+        elif ch in ")]}":
+            depth = max(0, depth - 1)
+            buf.append(ch)
+        elif ch == sep and depth == 0:
+            parts.append("".join(buf))
+            buf = []
+        else:
+            buf.append(ch)
+        i += 1
+    parts.append("".join(buf))
+    return parts
+
+
+def _find_matching_css_brace(s, open_idx):
+    depth = 0
+    quote = ""
+    i = open_idx
+    n = len(s)
+    while i < n:
+        ch = s[i]
+        if quote:
+            if ch == "\\" and i + 1 < n:
+                i += 2
+                continue
+            if ch == quote:
+                quote = ""
+        elif ch in ("\"", "'"):
+            quote = ch
+        elif ch == "{":
+            depth += 1
+        elif ch == "}":
+            depth -= 1
+            if depth == 0:
+                return i
+        i += 1
+    return -1
+
+
+def _safe_css_url(raw, resolver):
+    u = str(raw or "").strip()
+    if not u:
+        return 'url("data:,")'
+    if u.startswith("#"):
+        frag = re.sub(r"[^A-Za-z0-9_\-.]", "", u[1:])
+        return ('url("#' + frag + '")') if frag else 'url("data:,")'
+    low = u.lower()
+    if low.startswith("data:"):
+        return ('url("' + u.replace('"', "%22") + '")') if _DATA_BITMAP_RE.match(low) else 'url("data:,")'
+    if _is_blocked_resource(u):
+        return 'url("data:,")'
+    out = resolver(u)
+    if not out:
+        return 'url("data:,")'
+    return 'url("' + str(out).replace('"', "%22") + '")'
+
+
+def _rewrite_css_urls(css, resolver):
+    def repl(m):
+        raw = next((g for g in m.groups() if g is not None), "")
+        return _safe_css_url(raw, resolver)
+    return _CSS_URL_RE.sub(repl, str(css or ""))
+
+
+def _sanitize_css_declarations(text):
+    out = []
+    for part in _split_top_level_css(str(text or ""), ";"):
+        p = part.strip()
+        if not p:
+            continue
+        if _CSS_DANGER_RE.search(p):
+            continue
+        p = re.sub(r"(?i)(position\s*:\s*)(fixed|sticky)\b", r"\1static", p)
+        out.append(p)
+    return ";".join(out) + (";" if out else "")
+
+
+def _scope_one_css_selector(sel, scope):
+    s = re.sub(r"\s+", " ", str(sel or "").strip())
+    if not s:
+        return ""
+    # html / body / :root 在星流书阁里统一映射到章节容器，保留原书正文布局规则
+    s = re.sub(r"^(?:html\s+)?(?:html|body|:root)(?=$|[\s>+~.#\[:])", scope, s, flags=re.I)
+    if not s.startswith(scope):
+        s = scope + " " + s
+    return s
+
+
+def _scope_epub_css(css, scope="#r-content"):
+    """给书籍 CSS 的每个选择器加上阅读容器作用域，避免污染应用界面。
+    支持 @media / @supports / @layer / @font-face / @keyframes；丢弃 @import、@page 等不适用规则。"""
+    s = _CSS_COMMENT_RE.sub(" ", str(css or "")).replace("<!--", " ").replace("-->", " ")
+    out = []
+    i = 0
+    n = len(s)
+    while i < n:
+        while i < n and s[i].isspace():
+            i += 1
+        if i >= n:
+            break
+        j = i
+        quote = ""
+        paren = 0
+        bracket = 0
+        while j < n:
+            ch = s[j]
+            if quote:
+                if ch == "\\" and j + 1 < n:
+                    j += 2
+                    continue
+                if ch == quote:
+                    quote = ""
+            elif ch in ("\"", "'"):
+                quote = ch
+            elif ch == "(":
+                paren += 1
+            elif ch == ")":
+                paren = max(0, paren - 1)
+            elif ch == "[":
+                bracket += 1
+            elif ch == "]":
+                bracket = max(0, bracket - 1)
+            elif paren == 0 and bracket == 0 and ch in "{;":
+                break
+            j += 1
+        if j >= n:
+            break
+        prelude = s[i:j].strip()
+        if s[j] == ";":
+            i = j + 1
+            continue
+        end = _find_matching_css_brace(s, j)
+        if end < 0:
+            break
+        block = s[j + 1:end]
+        i = end + 1
+        if not prelude:
+            continue
+        if prelude.startswith("@"):
+            m = re.match(r"@([-\w]+)\s*(.*)$", prelude, re.S)
+            if not m:
+                continue
+            name = m.group(1).lower()
+            rest = m.group(2).strip()
+            if name in ("media", "supports", "layer", "container"):
+                inner = _scope_epub_css(block, scope)
+                if inner.strip():
+                    out.append("@" + name + ((" " + rest) if rest else "") + "{" + inner + "}")
+            elif name == "font-face" or name.endswith("keyframes"):
+                body = _sanitize_css_declarations(block)
+                if body:
+                    out.append("@" + name + ((" " + rest) if rest else "") + "{" + body + "}")
+            # 其它 at-rule（@page、@charset、@namespace 等）不注入阅读页
+            continue
+        body = _sanitize_css_declarations(block)
+        if not body:
+            continue
+        sels = []
+        for part in _split_top_level_css(prelude, ","):
+            sc = _scope_one_css_selector(part, scope)
+            if sc and sc not in sels:
+                sels.append(sc)
+        if sels:
+            out.append(", ".join(sels) + "{" + body + "}")
+    res = "".join(out)
+    # 防止样式文本提前闭合 <style> 标签
+    return res.replace("</", "<\\/")
+
+
+def _sanitize_inline_style(style, resolver):
+    s = _CSS_COMMENT_RE.sub(" ", str(style or ""))
+    if not s.strip():
+        return ""
+    s = _rewrite_css_urls(s, resolver)
+    out = _sanitize_css_declarations(s).replace("</", "<\\/")
+    return out[:4000]
+
+
 class DRMError(ValueError):
     """书籍受 DRM / 加密保护，本程序不破解、不解密，按 broken 明确拒绝。"""
 
@@ -2061,6 +2298,8 @@ class EpubBook:
                 return ""
             raw = urllib.parse.unquote(str(src or ""), errors="ignore")
             raw = re.sub(r"\s+", "", raw).replace("\\", "/")
+            if raw.lower().startswith("data:"):
+                return raw if _DATA_BITMAP_RE.match(raw.lower()) else ""
             s = re.sub(r"/{2,}", "/", raw)
             fp = _resolve(ch_dir, s)
             return "/api/book/%s/asset?p=%s" % (bid, urllib.parse.quote(fp))
@@ -2075,6 +2314,105 @@ class EpubBook:
         if not out.strip():
             out = "<p>（本章内容为空）</p>"
         return out
+
+    def _css_resolver(self, bid, base_dir):
+        def resolver(href):
+            if _is_blocked_resource(href):
+                return ""
+            raw = urllib.parse.unquote(str(href or ""), errors="ignore")
+            raw = re.sub(r"\s+", "", raw).replace("\\", "/")
+            if raw.lower().startswith("data:"):
+                return raw if _DATA_BITMAP_RE.match(raw.lower()) else ""
+            s = re.sub(r"/{2,}", "/", raw)
+            fp = _resolve(base_dir, s)
+            if not fp:
+                return ""
+            return "/api/book/%s/asset?p=%s" % (bid, urllib.parse.quote(fp))
+        return resolver
+
+    def _collect_css_imports(self, css, base_dir, bid, seen, resolver, depth):
+        css = _CSS_COMMENT_RE.sub(" ", str(css or ""))
+        if depth > 4:
+            return _rewrite_css_urls(css, resolver)
+        pieces, last = [], 0
+        for m in _CSS_IMPORT_RE.finditer(css):
+            pre = css[last:m.start()]
+            if pre:
+                pieces.append(_rewrite_css_urls(pre, resolver))
+            href = next((g for g in m.groups() if g), "")
+            href = urllib.parse.unquote(str(href or "").strip(), errors="ignore").replace("\\", "/")
+            if href and not _is_blocked_resource(href) and len(seen) < 24:
+                p = _resolve(base_dir, href)
+                if p and p.lower() not in seen:
+                    seen.add(p.lower())
+                    cdata = self.read(p)
+                    if cdata and len(cdata) <= _EPUB_CSS_MAX_BYTES:
+                        child_base = posixpath.dirname(p)
+                        child_res = self._css_resolver(bid, child_base)
+                        child = self._collect_css_imports(
+                            _decode_css_bytes(cdata), child_base, bid, seen, child_res, depth + 1)
+                        if child:
+                            pieces.append(child)
+            last = m.end()
+        tail = css[last:]
+        if tail:
+            pieces.append(_rewrite_css_urls(tail, resolver))
+        return "\n".join(pieces)
+
+    def chapter_css(self, idx, bid):
+        """返回章节关联的原书 CSS（已做作用域隔离、URL 改写与安全过滤）。"""
+        spine = self.spine_paths
+        if idx < 0 or idx >= len(spine):
+            return ""
+        p = spine[idx]
+        data = self.read(p)
+        if not data:
+            return ""
+        txt = _decode_html_bytes(data)
+        txt = re.sub(r"<script\b[^>]*>.*?</script>", "", txt, flags=re.S | re.I)
+        ch_dir = posixpath.dirname(p)
+        parts = []
+        seen_links = set()
+        # 按文档顺序收集 <style> 与 <link rel="stylesheet">，保持原书层叠顺序
+        for m in re.finditer(r"<style\b[^>]*>(.*?)</style>|<link\b[^>]*>", txt, re.S | re.I):
+            if m.group(1) is not None:
+                parts.append((m.group(1), ch_dir))
+                continue
+            d = _html_tag_attrs(m.group(0))
+            rel = str(d.get("rel") or "").lower().split()
+            href = str(d.get("href") or "").strip()
+            if "stylesheet" not in rel or not href or _is_blocked_resource(href):
+                continue
+            cp = _resolve(ch_dir, href)
+            if not cp or cp.lower() in seen_links:
+                continue
+            seen_links.add(cp.lower())
+            cd = self.read(cp)
+            if cd and len(cd) <= _EPUB_CSS_MAX_BYTES:
+                parts.append((_decode_css_bytes(cd), posixpath.dirname(cp)))
+        if not parts:
+            return ""
+        seen_imports = set()
+        merged, total = [], 0
+        for raw_css, base_dir in parts:
+            if len(raw_css) > _EPUB_CSS_MAX_BYTES:
+                raw_css = raw_css[:_EPUB_CSS_MAX_BYTES]
+            try:
+                resolver = self._css_resolver(bid, base_dir)
+                cleaned = self._collect_css_imports(raw_css, base_dir, bid, seen_imports, resolver, 0)
+            except Exception:
+                continue
+            if cleaned:
+                merged.append(cleaned)
+                total += len(cleaned)
+                if total > _EPUB_CSS_MAX_BYTES:
+                    break
+        if not merged:
+            return ""
+        scoped = _scope_epub_css("\n".join(merged), "#r-content")
+        if len(scoped) > _EPUB_CSS_MAX_BYTES:
+            scoped = scoped[:_EPUB_CSS_MAX_BYTES]
+        return scoped
 
     def asset(self, p):
         data = self.read(p)
@@ -2110,12 +2448,15 @@ class _Sanitizer(HTMLParser):
         "p", "div", "span", "br", "hr", "h1", "h2", "h3", "h4", "h5", "h6",
         "b", "strong", "i", "em", "u", "s", "del", "ins", "blockquote", "img",
         "sub", "sup", "ruby", "rt", "rp", "ol", "ul", "li", "pre", "code",
-        "table", "thead", "tbody", "tr", "td", "th", "caption", "figure",
+        "table", "thead", "tbody", "tfoot", "tr", "td", "th", "caption", "figure",
         "figcaption", "small", "big", "center", "dl", "dt", "dd",
+        "section", "article", "aside", "header", "footer", "nav", "main",
+        "details", "summary", "mark", "q", "cite", "abbr", "time", "wbr",
+        "colgroup", "col", "hgroup",
     }
-    VOID = {"br", "hr", "img"}
+    VOID = {"br", "hr", "img", "wbr", "col"}
     SKIP = {"script", "style", "noscript", "head"}
-    SAFE_ID_RE = re.compile(r"^[A-Za-z][A-Za-z0-9_\-:.]{0,80}$")
+    SAFE_ID_RE = re.compile(r"^[\w\u4e00-\u9fff.\-:]{1,120}$")
     INTERNAL_LINK_EXT = (".xhtml", ".html", ".htm", ".xht")
 
     def __init__(self, resolver):
@@ -2129,16 +2470,74 @@ class _Sanitizer(HTMLParser):
         v = str(d.get("id") or "").strip()
         return v if self.SAFE_ID_RE.match(v) else ""
 
+    @staticmethod
+    def _safe_class(v):
+        s = re.sub(r"[^\w\-\u4e00-\u9fff]+", " ", str(v or "")).strip()
+        parts = s.split()[:12]
+        return " ".join(parts)[:160]
+
     def _open_attrs(self, tag, d):
-        """输出允许元素上的安全属性（目前仅保留合法 id）。"""
+        """输出允许元素上的安全属性：id/class、清洗后的内联样式及少量无脚本语义属性。"""
+        out = []
         sid = self._safe_id(d)
-        return (' id="%s"' % htmlmod.escape(sid, quote=True)) if sid else ""
+        if sid:
+            out.append(' id="%s"' % htmlmod.escape(sid, quote=True))
+        cls = self._safe_class(d.get("class"))
+        if cls:
+            out.append(' class="%s"' % htmlmod.escape(cls, quote=True))
+        st = _sanitize_inline_style(d.get("style"), self.resolver)
+        if st:
+            out.append(' style="%s"' % htmlmod.escape(st, quote=True))
+        lang = re.sub(r"[^\w\s\-]", "", str(d.get("lang") or d.get("xml:lang") or "")).strip()[:40]
+        if lang:
+            out.append(' lang="%s"' % htmlmod.escape(lang, quote=True))
+        title = str(d.get("title") or "").strip()
+        if title:
+            out.append(' title="%s"' % htmlmod.escape(title[:160], quote=True))
+        dr = str(d.get("dir") or "").lower()
+        if dr in ("ltr", "rtl", "auto"):
+            out.append(' dir="%s"' % dr)
+        ep = re.sub(r"[^\w\-\s]", " ", str(d.get("epub:type") or d.get("data-epub-type") or "")).strip()[:80]
+        if ep:
+            out.append(' data-epub-type="%s"' % htmlmod.escape(ep, quote=True))
+        role = re.sub(r"[^\w\-\s]", " ", str(d.get("role") or "")).strip()[:60]
+        if role:
+            out.append(' role="%s"' % htmlmod.escape(role, quote=True))
+        if tag in ("td", "th"):
+            for k in ("colspan", "rowspan"):
+                v = str(d.get(k) or "").strip()
+                if re.match(r"^\d{1,3}$", v):
+                    out.append(' %s="%s"' % (k, v))
+        if tag in ("img", "table", "td", "th", "col", "colgroup"):
+            for k in ("width", "height"):
+                v = str(d.get(k) or "").strip()
+                if re.match(r"^\d{1,4}%?$", v):
+                    out.append(' %s="%s"' % (k, v))
+        if tag == "ol":
+            v = str(d.get("start") or "").strip()
+            if re.match(r"^-?\d{1,6}$", v):
+                out.append(' start="%s"' % v)
+        if tag in ("p", "div", "td", "th", "h1", "h2", "h3", "h4", "h5", "h6"):
+            al = str(d.get("align") or "").lower()
+            if al in ("left", "right", "center", "justify"):
+                out.append(' align="%s"' % al)
+        return "".join(out)
+
+    def _emit_img(self, src, d):
+        url = self.resolver(src)
+        if not url:
+            return
+        alt = str(d.get("alt") or "")
+        self.out.append('<img src="%s" alt="%s" loading="lazy" decoding="async"%s>'
+                        % (htmlmod.escape(url, quote=True),
+                           htmlmod.escape(alt, quote=True),
+                           self._open_attrs("img", d)))
 
     def _handle_anchor(self, d):
         href = str(d.get("href") or "").strip()
         if not href:
             # 无链接目标：退化为普通 span，不保留任何 href
-            self.out.append("<span>")
+            self.out.append("<span%s>" % self._open_attrs("span", d))
             self._stack.append("span")
             return
         if _is_blocked_resource(href):
@@ -2149,20 +2548,13 @@ class _Sanitizer(HTMLParser):
         # 包内链接：#anchor 或相对 .xhtml/.html；原相对路径放进 data-epub-href，前端走 resolve-link
         clean = urllib.parse.unquote(href, errors="ignore")
         clean = re.sub(r"\s+", "", clean).replace("\\", "/")
-        if clean.startswith("#"):
-            self.out.append('<a class="epub-link" data-epub-href="%s" href="#">'
-                            % htmlmod.escape(clean, quote=True))
-            self._stack.append("a")
-            return
-        low = clean.lower().split("#", 1)[0].split("?", 1)[0]
-        if low.endswith(self.INTERNAL_LINK_EXT) or low.startswith("/"):
-            self.out.append('<a class="epub-link" data-epub-href="%s" href="#">'
-                            % htmlmod.escape(clean, quote=True))
-            self._stack.append("a")
-            return
-        # 其余包内未知相对路径也按内部链接保留，交给 resolve-link 判 missing
-        self.out.append('<a class="epub-link" data-epub-href="%s" href="#">'
-                        % htmlmod.escape(clean, quote=True))
+        dd = dict(d)
+        orig_cls = self._safe_class(dd.pop("class", ""))
+        cls = "epub-link" + ((" " + orig_cls) if orig_cls else "")
+        self.out.append('<a class="%s" data-epub-href="%s" href="#"%s>'
+                        % (htmlmod.escape(cls, quote=True),
+                           htmlmod.escape(clean, quote=True),
+                           self._open_attrs("a", dd)))
         self._stack.append("a")
 
     def handle_starttag(self, tag, attrs):
@@ -2178,15 +2570,12 @@ class _Sanitizer(HTMLParser):
         if tag == "image":  # SVG 图片
             href = d.get("xlink:href") or d.get("href") or d.get("src")
             if href:
-                self.out.append('<img src="%s" alt="" loading="lazy" decoding="async">' % htmlmod.escape(self.resolver(href), quote=True))
+                self._emit_img(href, d)
             return
         if tag == "img":
             src = d.get("src") or d.get("data-src") or ""
             if src:
-                self.out.append(
-                    '<img src="%s" alt="%s" loading="lazy" decoding="async">'
-                    % (htmlmod.escape(self.resolver(src), quote=True), htmlmod.escape(d.get("alt") or "", quote=True))
-                )
+                self._emit_img(src, d)
             return
         if tag == "a":
             self._handle_anchor(d)
@@ -2203,19 +2592,23 @@ class _Sanitizer(HTMLParser):
             return
         if self.skip:
             return
+        d = {k.lower(): v for k, v in (attrs or [])}
+        if tag == "image":
+            href = d.get("xlink:href") or d.get("href") or d.get("src")
+            if href:
+                self._emit_img(href, d)
+            return
         if tag == "img":
-            d = {k.lower(): v for k, v in (attrs or [])}
             src = d.get("src") or d.get("data-src") or ""
             if src:
-                self.out.append(
-                    '<img src="%s" alt="%s" loading="lazy" decoding="async">'
-                    % (htmlmod.escape(self.resolver(src), quote=True), htmlmod.escape(d.get("alt") or "", quote=True))
-                )
+                self._emit_img(src, d)
             return
         if tag == "a":
             return
-        if tag in self.ALLOWED and tag not in self.VOID:
-            self.out.append("<" + tag + self._open_attrs(tag, {}) + ">")
+        if tag in self.ALLOWED:
+            self.out.append("<" + tag + self._open_attrs(tag, d) + ">")
+            if tag not in self.VOID:
+                self.out.append("</" + tag + ">")
 
     def handle_endtag(self, tag):
         tag = (tag or "").lower()
@@ -7144,11 +7537,14 @@ class Handler(BaseHTTPRequestHandler):
                 eb = EpubBook(full)
                 try:
                     html_out = eb.chapter_html(idx, bid)
+                    css_out = eb.chapter_css(idx, bid)
                     chs = None
                 finally:
                     eb.close()
                 html_out, fmeta = self._purify_html_safe(self.uid, bid, enc, html_out, target="body", qs=qs)
                 resp = {"i": idx, "html": html_out, "filter": fmeta}
+                if css_out:
+                    resp["css"] = css_out
                 warn = self._encoding_warning(html_out)
                 if warn:
                     resp["text_warning"] = warn
@@ -11809,11 +12205,19 @@ class Handler(BaseHTTPRequestHandler):
                     eb = EpubBook(full)
                     try:
                         html_out = eb.chapter_html(i, b["id"])
+                        css_out = eb.chapter_css(i, b["id"])
                     finally:
                         eb.close()
                     html_out = html_out.replace("/api/book/%s/" % b["id"], "/api/share/%s/" % token)
+                    if css_out:
+                        css_out = css_out.replace("/api/book/%s/" % b["id"], "/api/share/%s/" % token)
+                        # 分享阅读页正文容器为 #wrap；将主阅读器作用域改写过去
+                        css_out = css_out.replace("#r-content", "#wrap")
                     html_out, fmeta = self._purify_html_safe(sh["user_id"], b["id"], None, html_out, target="body")
-                    return self.send_json({"i": i, "html": html_out, "filter": fmeta})
+                    resp = {"i": i, "html": html_out, "filter": fmeta}
+                    if css_out:
+                        resp["css"] = css_out
+                    return self.send_json(resp)
                 except Exception as e:
                     return self.send_json({"i": i, "html": "<p>加载失败：%s</p>" % htmlmod.escape(str(e))})
             if b["ext"] in TEXT_READ_EXTS:

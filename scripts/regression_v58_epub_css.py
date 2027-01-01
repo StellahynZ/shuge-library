@@ -1,0 +1,313 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+"""星流书阁 v5.8 回归：EPUB 原书 CSS / 语义标签 / 内嵌字体还原（离线、零外联）。
+
+覆盖:
+  API: 章节 HTML 保留语义标签/class/style/colspan/start/epub:type；脚本、外链、危险样式被清洗；
+       CSS 接口返回正确作用域、@import 本地展开、相对 url() 改写为本地 asset、@font-face/@media 保留、
+       外链与 expression()/fixed 被处理；字体 asset 可读取。
+  UI : 阅读器注入 #r-epub-css；原书 p.big 字体/字号/缩进/背景、ruby、表格、aside 规则实际生效；
+       用户字号设置仍能覆盖容器字号并联动 em 子元素；翻章后样式仍存在；无外联请求、无 JS 报错。
+"""
+import base64
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+import time
+import urllib.parse
+import urllib.request
+import zipfile
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+REPO = os.path.dirname(HERE)
+PORT = 18859
+BASE = "http://127.0.0.1:%d" % PORT
+PASS = 0
+FAIL = []
+
+
+def ok(name, cond, detail=""):
+    global PASS
+    if cond:
+        PASS += 1
+        print("PASS %s" % name)
+    else:
+        FAIL.append(name)
+        print("FAIL %s :: %s" % (name, detail))
+
+
+def find_chrome():
+    cands = [
+        os.environ.get("CHROME_PATH", ""),
+        shutil.which("chromium") or "",
+        "/usr/local/bin/chromium",
+        r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe",
+        r"C:\Program Files\Microsoft\Edge\Application\msedge.exe",
+        r"C:\Program Files\Google\Chrome\Application\chrome.exe",
+        r"C:\Program Files (x86)\Google\Chrome\Application\chrome.exe",
+    ]
+    for p in cands:
+        if p and os.path.exists(p):
+            return p
+    return ""
+
+
+def main():
+    tmp = tempfile.mkdtemp(prefix="shuge_v58_")
+    lib = os.path.join(tmp, "library")
+    data = os.path.join(tmp, "data")
+    cfg = os.path.join(tmp, "config.json")
+    os.makedirs(lib)
+    os.makedirs(data)
+
+    png = base64.b64decode(
+        "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMB/6X8ZQAAAABJRU5ErkJggg==")
+    css_main = (
+        '@import url("extra.css");'
+        'body{background:url("https://evil.example/x.png");color:#222;margin:0;padding:0}'
+        'p{text-indent:2em;margin:0.2em 0}'
+        'p.big{font-size:1.1em;font-family:"Book Serif",serif;color:#333}'
+        'section.chapter h1{letter-spacing:0.1em}'
+        'ruby rt{font-size:0.6em}'
+        'table td{border:1px solid #999;padding:4px}'
+        '.hero{background:url("../images/pic.png") no-repeat}'
+        '.danger{background:url(https://evil.example/x.png);width:expression(alert(1));position:fixed}'
+        '@font-face{font-family:"Book Serif";src:url("../fonts/book.woff2") format("woff2")}'
+        '@media (max-width: 600px){p.big{font-size:1.0em}}'
+    )
+    css_extra = (
+        'aside.epub-note{border-left:3px solid #999;padding-left:0.6em}'
+        '@keyframes fade{from{opacity:0}to{opacity:1}}'
+    )
+    ch_html = (
+        '<?xml version="1.0" encoding="utf-8"?>'
+        '<html xmlns="http://www.w3.org/1999/xhtml" xmlns:epub="http://www.idpf.org/2007/ops">'
+        '<head><title>第一章</title>'
+        '<link rel="stylesheet" type="text/css" href="../styles/main.css"/>'
+        '<style>.inline-class{color:red}</style></head>'
+        '<body class="book-body"><section class="chapter">'
+        '<h1 id="top">第一章</h1>'
+        '<p class="big" style="background-color:#f5f5dc">正文段落 '
+        '<ruby>汉字<rt>hàn zì</rt></ruby> <a class="footnote" href="#note1">[1]</a></p>'
+        '<ol start="3"><li>第三项</li></ol>'
+        '<table><tr><td colspan="2">表格</td></tr></table>'
+        '<aside class="epub-note" id="note1" epub:type="footnote">注释</aside>'
+        '<img src="../images/pic.png" alt="图" style="width:60%">'
+        '<img src="https://evil.example/a.png" alt="bad">'
+        '<a class="outside" href="https://evil.example/link">外链</a>'
+        '<p><a href="ch2.xhtml#anchor">第二章</a></p>'
+        '<script>window.__xss=1</script></section></body></html>'
+    )
+    ch2_html = ch_html.replace("第一章", "第二章")
+
+    epub = os.path.join(lib, "排版测试.epub")
+    with zipfile.ZipFile(epub, "w") as z:
+        zi = zipfile.ZipInfo("mimetype")
+        zi.compress_type = zipfile.ZIP_STORED
+        z.writestr(zi, "application/epub+zip")
+        z.writestr("META-INF/container.xml",
+                   '<?xml version="1.0"?><container version="1.0" '
+                   'xmlns="urn:oasis:names:tc:opendocument:xmlns:container"><rootfiles>'
+                   '<rootfile full-path="OEBPS/content.opf" '
+                   'media-type="application/oebps-package+xml"/></rootfiles></container>')
+        z.writestr("OEBPS/content.opf",
+                   '<?xml version="1.0" encoding="UTF-8"?>'
+                   '<package xmlns="http://www.idpf.org/2007/opf" version="3.0" unique-identifier="bid">'
+                   '<metadata xmlns:dc="http://purl.org/dc/elements/1.1/">'
+                   '<dc:identifier id="bid">urn:uuid:22222222-2222-5222-8222-222222222222</dc:identifier>'
+                   '<dc:title>排版测试</dc:title><dc:creator>回归测试</dc:creator>'
+                   '<dc:language>zh-CN</dc:language>'
+                   '<meta property="dcterms:modified">2027-01-01T00:00:00Z</meta></metadata>'
+                   '<manifest>'
+                   '<item id="nav" href="nav.xhtml" media-type="application/xhtml+xml" properties="nav"/>'
+                   '<item id="ch1" href="text/ch1.xhtml" media-type="application/xhtml+xml"/>'
+                   '<item id="ch2" href="text/ch2.xhtml" media-type="application/xhtml+xml"/>'
+                   '<item id="css1" href="styles/main.css" media-type="text/css"/>'
+                   '</manifest><spine><itemref idref="ch1"/><itemref idref="ch2"/></spine></package>')
+        z.writestr("OEBPS/nav.xhtml",
+                   '<?xml version="1.0" encoding="UTF-8"?>'
+                   '<html xmlns="http://www.w3.org/1999/xhtml" '
+                   'xmlns:epub="http://www.idpf.org/2007/ops"><head><title>目录</title></head>'
+                   '<body><nav epub:type="toc"><ol>'
+                   '<li><a href="text/ch1.xhtml">第一章</a></li>'
+                   '<li><a href="text/ch2.xhtml">第二章</a></li>'
+                   '</ol></nav></body></html>')
+        z.writestr("OEBPS/styles/main.css", css_main)
+        z.writestr("OEBPS/styles/extra.css", css_extra)
+        z.writestr("OEBPS/text/ch1.xhtml", ch_html)
+        z.writestr("OEBPS/text/ch2.xhtml", ch2_html)
+        z.writestr("OEBPS/images/pic.png", png)
+        z.writestr("OEBPS/fonts/book.woff2", b"wOF2" + b"\x00" * 20)
+
+    proc = subprocess.Popen(
+        [sys.executable, "server.py", "--port", str(PORT), "--library", lib,
+         "--data-dir", data, "--config", cfg, "--host", "127.0.0.1", "--no-browser"],
+        cwd=REPO, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    try:
+        boot = None
+        for _ in range(80):
+            try:
+                boot = json.load(urllib.request.urlopen(BASE + "/api/bootstrap", timeout=2))
+                break
+            except Exception:
+                time.sleep(0.25)
+        ok("临时实例启动", bool(boot))
+        if not boot:
+            return
+        csrf = (boot.get("auth") or {}).get("csrf", "")
+
+        def req(path):
+            r = urllib.request.Request(BASE + path, headers={"Accept": "*/*"})
+            try:
+                resp = urllib.request.urlopen(r, timeout=15)
+                return resp.status, resp.read()
+            except Exception as e:
+                return -1, str(e).encode()
+
+        bid = None
+        for _ in range(80):
+            st, body = req("/api/books?limit=100")
+            try:
+                items = json.loads(body.decode()).get("items", [])
+            except Exception:
+                items = []
+            for it in items:
+                if it.get("ext") == "epub" and not it.get("broken"):
+                    bid = it["id"]
+                    break
+            if bid:
+                break
+            time.sleep(0.25)
+        ok("EPUB 入库", bool(bid))
+        if not bid:
+            return
+
+        st, body = req("/api/book/%s/content/0" % bid)
+        d = json.loads(body.decode())
+        html = d.get("html", "")
+        css = d.get("css", "")
+        ok("content 接口返回 css 字段", st == 200 and isinstance(css, str) and bool(css))
+        ok("HTML 保留 section/class/id", '<section class="chapter">' in html and 'id="top"' in html, html[:200])
+        ok("HTML 保留内联 style", 'background-color:#f5f5dc' in html, html[:400])
+        ok("HTML 保留 ruby/rt 与 colspan/start", '<ruby>' in html and '<rt>' in html
+           and 'colspan="2"' in html and 'start="3"' in html, html[:500])
+        ok("HTML 保留 epub:type→data-epub-type", 'data-epub-type="footnote"' in html, html[:500])
+        ok("HTML 保留内部链接 data-epub-href", 'data-epub-href="ch2.xhtml#anchor"' in html, html[:700])
+        ok("HTML 无 script / 外链 / xss", '<script' not in html and 'evil.example' not in html
+           and 'window.__xss' not in html, html[:500])
+        ok("CSS 选择器作用域化", '#r-content section.chapter h1' in css and '#r-content p.big' in css, css[:300])
+        ok("CSS @import 本地展开", '#r-content aside.epub-note' in css and '@import' not in css, css[:400])
+        ok("CSS 字体/背景 url 改写为本地 asset",
+           '/api/book/%s/asset?p=OEBPS/fonts/book.woff2' % bid in css
+           and '/api/book/%s/asset?p=OEBPS/images/pic.png' % bid in css, css[:600])
+        ok("CSS 保留 @font-face/@media/@keyframes",
+           '@font-face' in css and '@media (max-width: 600px)' in css and '@keyframes fade' in css, css[:600])
+        ok("CSS 拦截外链/expression/fixed",
+           'evil.example' not in css and 'expression' not in css and 'position:fixed' not in css, css[:800])
+        ok("CSS 保持 link 在 style 之前的层叠顺序",
+           css.find('#r-content aside.epub-note') < css.find('#r-content .inline-class'), css[:600])
+        st, raw = req("/api/book/%s/asset?p=OEBPS/fonts/book.woff2" % bid)
+        ok("本地字体 asset 可读取", st == 200 and raw.startswith(b"wOF2"), (st, raw[:8]))
+
+        # ---- 浏览器渲染 ----
+        try:
+            from playwright.sync_api import sync_playwright
+        except Exception as e:
+            ok("Playwright 可用", False, repr(e))
+            return
+        chrome = find_chrome()
+        ok("Chromium/Edge 可定位", bool(chrome), chrome)
+        if not chrome:
+            return
+        with sync_playwright() as pw:
+            browser = pw.chromium.launch(executable_path=chrome, headless=True,
+                                         args=["--no-sandbox", "--disable-extensions", "--no-proxy-server"])
+            pg = browser.new_page(viewport={"width": 1440, "height": 900})
+            perr, outbound = [], []
+
+            def _track(url):
+                # 本机杀毒软件（如 Kaspersky）可能向浏览器注入自身脚本；不属于应用外联
+                host = (urllib.parse.urlparse(url).hostname or "").lower()
+                if url.startswith(BASE) or host.endswith("kaspersky-labs.com"):
+                    return
+                outbound.append(url)
+
+            pg.on("pageerror", lambda e: perr.append(str(e)))
+            pg.on("request", lambda r: _track(r.url))
+            pg.goto(BASE + "/", wait_until="domcontentloaded")
+            pg.wait_for_function("() => typeof S !== 'undefined' && Array.isArray(S.books)", timeout=20000)
+            pg.evaluate("(id) => openReader(id)", bid)
+            pg.wait_for_function("() => R.open && document.querySelector('#r-epub-css')", timeout=15000)
+            pg.wait_for_timeout(500)
+            vals = pg.evaluate("""() => {
+              const rc = document.getElementById('r-content');
+              const p = rc.querySelector('p.big'); const h1 = rc.querySelector('h1');
+              const rt = rc.querySelector('rt'); const td = rc.querySelector('td');
+              const note = rc.querySelector('aside.epub-note');
+              const img = rc.querySelector('img[alt="图"]');
+              return {
+                hasStyle: !!document.getElementById('r-epub-css'),
+                fs: getComputedStyle(rc).fontSize,
+                pfs: getComputedStyle(p).fontSize,
+                pff: getComputedStyle(p).fontFamily,
+                pti: getComputedStyle(p).textIndent,
+                pbg: getComputedStyle(p).backgroundColor,
+                hls: getComputedStyle(h1).letterSpacing,
+                rtfs: getComputedStyle(rt).fontSize,
+                tdb: getComputedStyle(td).borderTopWidth,
+                nbl: getComputedStyle(note).borderLeftWidth,
+                dtp: note.getAttribute('data-epub-type'),
+                imgOk: img ? img.complete && img.naturalWidth > 0 : false,
+                extImgs: rc.querySelectorAll('img[src*="evil"], a[href^="http"]').length
+              };
+            }""")
+            ok("阅读器注入 #r-epub-css", vals["hasStyle"], vals)
+            ok("原书正文规则生效（字号/字体/缩进/背景）",
+               vals["pfs"] == "22px" and "Book Serif" in vals["pff"]
+               and vals["pti"] == "44px" and vals["pbg"] == "rgb(245, 245, 220)", vals)
+            ok("原书标题/注音/表格/旁注规则生效",
+               vals["hls"] == "2.2px" and vals["rtfs"] == "13.2px"
+               and vals["tdb"] == "1px" and vals["nbl"] == "3px", vals)
+            ok("脚注属性与本地图片正常", vals["dtp"] == "footnote" and vals["imgOk"] and vals["extImgs"] == 0, vals)
+            ok("未产生外联请求", not outbound, outbound[:5])
+            ok("无 JS 报错", not perr, perr[:3])
+
+            # 用户字号设置仍应覆盖阅读容器，并联动 em 子元素
+            pg.evaluate("() => { R.settings.fs = 28; applyReaderSettings(); }")
+            pg.wait_for_timeout(120)
+            fs2, pfs2 = pg.evaluate(
+                "() => [getComputedStyle(document.getElementById('r-content')).fontSize,"
+                "getComputedStyle(document.querySelector('#r-content p.big')).fontSize]")
+            ok("用户字号设置仍生效并联动子元素", fs2 == "28px" and pfs2 == "30.8px", (fs2, pfs2))
+            # 翻章后样式仍在
+            pg.evaluate("() => loadChapter(1)")
+            pg.wait_for_timeout(400)
+            chk = pg.evaluate("""() => ({
+              has: !!document.getElementById('r-epub-css'),
+              txt: document.getElementById('r-content').innerText,
+              pfs: getComputedStyle(document.querySelector('#r-content p.big')).fontSize
+            })""")
+            ok("翻章后注入样式仍存在且生效", chk["has"] and "第二章" in chk["txt"]
+               and chk["pfs"] == "30.8px", chk)
+            browser.close()
+    finally:
+        try:
+            proc.terminate()
+            proc.wait(timeout=5)
+        except Exception:
+            try:
+                proc.kill()
+            except Exception:
+                pass
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
+main()
+print("\n==== v58 EPUB CSS: PASS=%d FAIL=%d ====" % (PASS, len(FAIL)))
+if FAIL:
+    print("FAILED:", FAIL)
+    sys.exit(1)

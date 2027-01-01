@@ -48,7 +48,15 @@ iframe.pdf{width:100%;height:calc(100vh - 56px);border:0;display:block}
       if(S.kind === 'cbz'){ w.innerHTML = '<div style="text-align:center"><img src="/api/share/'+token+'/content/'+i+'" alt=""></div>'; }
       else {
         const d = await api('/api/share/'+token+'/content/'+i);
-        if(S.kind === 'epub') w.innerHTML = d.html || '<p>（无内容）</p>';
+        if(S.kind === 'epub'){
+          w.innerHTML = d.html || '<p>（无内容）</p>';
+          if(d.css){
+            const st=document.createElement('style');
+            st.id='share-epub-css';
+            st.textContent = d.css + '\n#wrap{max-width:760px!important;margin-left:auto!important;margin-right:auto!important;padding-top:26px!important;padding-bottom:80px!important;background:transparent!important;}';
+            w.insertBefore(st, w.firstChild);
+          }
+        }
         else { const raw=(d.text||'').replace(/\r/g,''); const ps=raw.split(/\n+/).map(x=>x.trim()).filter(Boolean); w.innerHTML = ps.length ? ps.map(p=>'<p>'+esc(p)+'</p>').join('') : '<p>（无内容）</p>'; }
       }
       history.replaceState(null,'','#p'+(i+1));

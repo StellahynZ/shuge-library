@@ -5573,6 +5573,22 @@ async function openReader(id, opt) {
 }
 
 let chapterReq = 0;
+const EPUB_BASE_CSS = [
+  '#r-content{max-width:var(--rw)!important;margin-left:auto!important;margin-right:auto!important;',
+  'padding-top:46px!important;padding-bottom:60px!important;background:transparent!important;',
+  'box-sizing:border-box!important;color:var(--rtx)!important;font-size:var(--rfs)!important;',
+  'line-height:var(--rlh)!important;font-family:var(--rff)!important;}'
+].join('');
+function setEpubBookCss(el, css) {
+  if (!el) return;
+  const old = el.querySelector('#r-epub-css');
+  if (old) old.remove();
+  if (!css) return;
+  const st = document.createElement('style');
+  st.id = 'r-epub-css';
+  st.textContent = css + '\n' + EPUB_BASE_CSS;
+  el.insertBefore(st, el.firstChild);
+}
 function contentUrl(i) {
   let url = '/api/book/' + R.book.id + '/content/' + i;
   if (R.kind === 'txt' && R.encoding && R.encoding !== 'auto') {
@@ -5628,8 +5644,10 @@ async function loadChapter(i, frac, first) {
   try {
     if (!data) { data = await api(contentUrl(i)); if (data && !data.error) chapterCachePut(b.id, i, data); }
     if (req !== chapterReq || R.book !== b) return;
-    if (R.kind === 'epub') el.innerHTML = data.html || '<p>（本章无内容）</p>';
-    else {
+    if (R.kind === 'epub') {
+      el.innerHTML = data.html || '<p>（本章无内容）</p>';
+      setEpubBookCss(el, data.css || '');
+    } else {
       const raw = (data.text || '').replace(/\r/g, '');
       const paras = raw.split(/\n+/).map(p => p.trim()).filter(Boolean);
       el.innerHTML = paras.length ? paras.map(p => '<p>' + esc(p) + '</p>').join('') : '<p>（本章无内容）</p>';
