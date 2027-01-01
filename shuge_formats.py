@@ -358,7 +358,7 @@ def html_to_text(s):
         p.feed(s)
         p.close()
     except Exception:
-        return _clean_text(htmlmod.unescape(re.sub(r"<[^>]+>", "", s)))
+        return _clean_text(htmlmod.unescape(re.sub(r"<[^>]+>", "", s))), ""
     return p.result(), p.title.strip()
 
 
@@ -1652,7 +1652,18 @@ def _fb2zip_text(path):
 # 第6波：冷门格式原生解析（PML/PMLZ/FBZ/TXTZ/HTMLZ/OEB/LRS）
 # 全部纯标准库；PMLZ 若只含 PDB 副本等特殊变体，仍可回退随包引擎。
 # ---------------------------------------------------------------------------
-_PML_QUOTED_RE = re.compile(r'\\[CmqQTwW](?:[0-4])?="[^"]*"')
+_COLD_RAW_LIMIT = MAX_TEXT_CHARS * 4 + 16 * 1024 * 1024
+_PML_QUOTED_RE = re.compile(r'\\(Fn|Sd|[CmqQTwWF][0-4]?)="[^"]*"')
+_PML_NOTE_START_RE = re.compile(r"(?im)^[ \t]*<(?:footnote|sidebar)\b")
+_PML_NOTE_BLOCK_RE = re.compile(r"(?is)<(footnote|sidebar)\b[^>]*>(.*?)</\1\s*>")
+
+
+def _looks_zlib(raw):
+    """按 RFC 1950 头两字节判断是否为 zlib 流（CMF/FLG 校验）。"""
+    if len(raw) < 2:
+        return False
+    cmf, flg = raw[0], raw[1]
+    return (cmf & 0x0F) == 8 and (cmf >> 4) <= 7 and ((cmf << 8) + flg) % 31 == 0
 
 
 def _decompress_maybe(raw, limit=MAX_TEXT_CHARS * 4):
@@ -1665,6 +1676,38 @@ def _decompress_maybe(raw, limit=MAX_TEXT_CHARS * 4):
     else:
         data = zlib.decompressobj().decompress(raw, limit + 1)
     return data[:limit] if len(data) > limit else data
+
+
+def _zip_open_cold(path, label):
+    """打开冷门 ZIP 容器；失败统一转为中文 FormatError。"""
+    try:
+        return zipfile.ZipFile(path)
+    except zipfile.BadZipFile:
+        raise FormatError("%s 不是有效的 ZIP 包" % label)
+    except Exception as e:
+        raise FormatError("%s 无法打开：%s" % (label, str(e)[:80]))
+
+
+def _zip_read_limited(zf, name, limit=_COLD_RAW_LIMIT):
+    """有上限地读取 ZIP 条目，避免解压炸弹或加密条目把整本书拖垮。"""
+    try:
+        info = zf.getinfo(name)
+        if info.file_size > limit:
+            raise FormatError("压缩包条目过大，超过安全上限，暂不处理")
+        with zf.open(info) as f:
+            data = f.read(limit + 1)
+    except FormatError:
+        raise
+    except RuntimeError as e:
+        msg = str(e)
+        if "encrypted" in msg.lower():
+            raise FormatError("压缩包条目已加密，内置解析器无法读取")
+        raise FormatError("压缩包条目读取失败：%s" % msg[:80])
+    except Exception as e:
+        raise FormatError("压缩包条目损坏或无法读取：%s" % str(e)[:80])
+    if len(data) > limit:
+        raise FormatError("压缩包条目解压后过大，超过安全上限，暂不处理")
+    return data
 
 
 def _zip_pick(names, preferred=(), suffixes=()):
@@ -1690,13 +1733,8 @@ def _zip_pick(names, preferred=(), suffixes=()):
     return ""
 
 
-def _pml_to_text(s):
-    """把 Palm Markup Language 文本转成可读纯文本。
-
-    PML 是 Peanut Press / eReader 的标记语言：\\p 分页，\\x 章节，\\Uxxxx 为
-    Unicode 码点，\\v...\\v 为不可见注释，其余 \\b/\\i/\\c/\\q/\\m 等只影响样式或插图。
-    只保留正文与段落/章节边界，不执行任何内容。
-    """
+def _pml_scan(s):
+    """扫描 PML 标记并输出纯文本（不处理文末 footnote/sidebar 定义块）。"""
     out = []
     i = 0
     n = len(s)
@@ -1712,6 +1750,9 @@ def _pml_to_text(s):
             break
         m = _PML_QUOTED_RE.match(s, i)
         if m:
+            # \w="..." 是水平分隔线，前后应换行；链接/图片/章节标题/脚注引用只保留可见文字
+            if m.group(1) in ("w", "W") and not hidden:
+                out.append("\n")
             i = m.end()
             continue
         nxt = s[i + 1]
@@ -1732,27 +1773,40 @@ def _pml_to_text(s):
             m = re.match(r"\d{1,3}", s[i + 2:])
             if m:
                 try:
-                    cp = int(m.group(0))
-                    if 0 <= cp <= 0x10FFFF and not hidden:
-                        out.append(chr(cp))
-                except ValueError:
+                    code = int(m.group(0))
+                    if not hidden:
+                        if 0 <= code <= 255:
+                            try:
+                                ch2 = bytes([code]).decode("cp1252")
+                            except UnicodeDecodeError:
+                                ch2 = chr(code)
+                        else:
+                            ch2 = ""
+                        if ch2:
+                            out.append(ch2)
+                except (ValueError, OverflowError):
                     pass
                 i += 2 + len(m.group(0))
                 continue
+            i += 2
+            continue
         if nxt in ("x", "p"):
-            out.append("\n\n")
+            if not hidden:
+                out.append("\n\n")
             i += 2
             continue
         if nxt == "X":
             m = re.match(r"[0-4]?", s[i + 2:])
+            if not hidden:
+                out.append("\n\n")
             i += 2 + (len(m.group(0)) if m else 0)
-            out.append("\n")
             continue
         if nxt == "v":
             hidden = not hidden
             i += 2
             continue
-        if nxt == "S" and s[i + 2:i + 3] == "p":
+        if s[i + 1:i + 3] in ("Sp", "Sb", "Fn", "Sd"):
+            # 上标/下标/脚注或侧栏链接（闭合标签同样两字母）
             i += 3
             continue
         if nxt == "-":
@@ -1764,13 +1818,36 @@ def _pml_to_text(s):
             i += 2
             continue
         if nxt.isalpha():
-            # 其余字体/对齐/链接/缩进命令只影响样式：\b \B \i \u \o \c \r \t \n \s \l \q ...
+            # 其余字体/对齐/缩进/索引/链接命令只影响样式：\b \B \i \u \o \c \r \t \n \s \l \k \I ...
             i += 2
             continue
         if not hidden:
             out.append(nxt)
         i += 2
-    return _clean_text(htmlmod.unescape("".join(out)))
+    return "".join(out)
+
+
+def _pml_to_text(s):
+    """把 Palm Markup Language 文本转成可读纯文本。
+
+    PML 是 Peanut Press / eReader 的标记语言：\\p 分页，\\x / \\Xn 章节，\\Uxxxx 为
+    Unicode 码点，\\aNNN 为 Windows-1252 码位，\\v...\\v 为不可见注释，其余字体、
+    对齐、链接、图片命令只影响样式。文末 <footnote>/<sidebar> 定义块不属于正文流，
+    这里单独提取为「注释」附在末尾，避免原始 XML 标签混进正文。
+    """
+    m = _PML_NOTE_START_RE.search(s)
+    main, note_part = (s[:m.start()], s[m.start():]) if m else (s, "")
+    combined = _pml_scan(main)
+    if note_part:
+        notes = []
+        for nm in _PML_NOTE_BLOCK_RE.finditer(note_part):
+            inner = _pml_scan(nm.group(2))
+            inner = _clean_text(re.sub(r"<[^>]+>", "", inner))
+            if inner:
+                notes.append(inner)
+        if notes:
+            combined += "\n\n【注释】\n" + "\n\n".join(notes)
+    return _clean_text(htmlmod.unescape(combined))
 
 
 def _pml_result(raw):
@@ -1786,76 +1863,78 @@ def _pml_text(path, ext="pml"):
     with open(path, "rb") as f:
         raw = f.read(64 * 1024 * 1024)
     if raw[:2] == b"PK":
-        try:
-            zf = zipfile.ZipFile(path)
-        except zipfile.BadZipFile:
-            raise FormatError("PMLZ 不是有效的 ZIP 包")
-        with zf:
+        with _zip_open_cold(path, "PMLZ") as zf:
             names = zf.namelist()
             if len(names) > ARCHIVE_MAX_ENTRIES:
                 raise FormatError("PMLZ 内条目过多，超过安全上限，暂不处理")
             entry = _zip_pick(names, ("content.pml", "index.pml"), (".pml",))
             if not entry:
                 raise FormatError("PMLZ 压缩包内没有 .pml 正文（可能是只含 PDB 副本的变体）")
-            raw = zf.read(entry)
+            raw = _zip_read_limited(zf, entry)
     elif ext == "pmlz":
-        try:
-            raw = _decompress_maybe(raw)
-        except Exception:
-            pass  # 少数 PMLZ 实际是未压缩 PML 文本，直接按文本读取
+        if raw[:2] == b"\x1f\x8b" or raw[:3] == b"BZh" or _looks_zlib(raw):
+            try:
+                raw = _decompress_maybe(raw)
+            except Exception:
+                raise FormatError("PMLZ 压缩数据损坏，无法解压")
+        else:
+            # 少数 PMLZ 实际是未压缩 PML 文本；拒绝明显二进制乱码，避免把损坏文件读成乱文
+            s, _enc = decode_bytes(raw)
+            sample = s[:2000]
+            printable = sum(1 for ch in sample if ch.isprintable() or ch in "\r\n\t")
+            if not sample.strip() or "\x00" in sample or printable / max(1, len(sample)) < 0.85:
+                raise FormatError("PMLZ 不是有效的 ZIP/GZIP/BZ2/ZLIB 压缩包，也不是 PML 文本")
     return _pml_result(raw)
 
 
 def _fbz_text(path):
     """FBZ 通常是 ZIP 压缩的 FB2；兼容 gzip/bz2/zlib 与误用扩展名的裸 FB2。"""
     with open(path, "rb") as f:
-        raw = f.read(MAX_TEXT_CHARS * 4 + 16 * 1024 * 1024)
+        raw = f.read(_COLD_RAW_LIMIT + 1)
+    if len(raw) > _COLD_RAW_LIMIT:
+        raise FormatError("FBZ 文件过大，超过安全上限，暂不处理")
     if raw[:2] == b"PK":
-        try:
-            zf = zipfile.ZipFile(path)
-        except zipfile.BadZipFile:
-            raise FormatError("FBZ 不是有效的 ZIP 包")
-        with zf:
+        with _zip_open_cold(path, "FBZ") as zf:
             names = zf.namelist()
             if len(names) > ARCHIVE_MAX_ENTRIES:
                 raise FormatError("FBZ 内条目过多，超过安全上限，暂不处理")
             entry = _zip_pick(names, (), (".fb2",))
             if not entry:
                 raise FormatError("FBZ 内没有找到 .fb2 正文文件")
-            body = zf.read(entry)
-    elif raw[:2] == b"\x1f\x8b" or raw[:3] == b"BZh" or raw[:1] == b"\x78":
+            body = _zip_read_limited(zf, entry)
+    elif raw[:2] == b"\x1f\x8b" or raw[:3] == b"BZh" or _looks_zlib(raw):
         try:
             body = _decompress_maybe(raw)
         except Exception:
             raise FormatError("FBZ 压缩数据损坏，无法解压")
     else:
         if b"<fictionbook" not in raw[:4096].lower():
-            raise FormatError("FBZ 不是有效的 ZIP/GZIP/BZ2 压缩包，也不是 FB2 XML")
+            raise FormatError("FBZ 不是有效的 ZIP/GZIP/BZ2/ZLIB 压缩包，也不是 FB2 XML")
         body = raw
     return _fb2_result(body)
 
 
 def _txtz_text(path):
     with open(path, "rb") as f:
-        raw = f.read(MAX_TEXT_CHARS * 4 + 16 * 1024 * 1024)
+        raw = f.read(_COLD_RAW_LIMIT + 1)
+    if len(raw) > _COLD_RAW_LIMIT:
+        raise FormatError("TXTZ 文件过大，超过安全上限，暂不处理")
     if raw[:2] == b"PK":
-        try:
-            zf = zipfile.ZipFile(path)
-        except zipfile.BadZipFile:
-            raise FormatError("TXTZ 不是有效的 ZIP 包")
-        with zf:
+        with _zip_open_cold(path, "TXTZ") as zf:
             names = zf.namelist()
             if len(names) > ARCHIVE_MAX_ENTRIES:
                 raise FormatError("TXTZ 内条目过多，超过安全上限，暂不处理")
             entry = _zip_pick(names, ("content.txt", "index.txt", "txtz.txt"), (".txt",))
             if not entry:
                 raise FormatError("TXTZ 压缩包内没有 .txt 正文")
-            body = zf.read(entry)
-    else:
+            body = _zip_read_limited(zf, entry)
+    elif raw[:2] == b"\x1f\x8b" or raw[:3] == b"BZh" or _looks_zlib(raw):
         try:
             body = _decompress_maybe(raw)
         except Exception:
-            raise FormatError("TXTZ 不是有效的 ZIP/GZ/BZ2/ZLIB 压缩包")
+            raise FormatError("TXTZ 压缩数据损坏，无法解压（支持 ZIP/GZIP/BZ2/ZLIB）")
+    else:
+        raise FormatError("TXTZ 不是有效的 ZIP/GZIP/BZ2/ZLIB 压缩包")
     text, enc = decode_bytes(body)
     text = _clean_text(text.replace("\r\n", "\n").replace("\r", "\n"))
     if len(text) < 1:
@@ -1896,23 +1975,22 @@ def _norm_zip_path(name):
 
 
 def _htmlz_text(path):
-    try:
-        zf = zipfile.ZipFile(path)
-    except zipfile.BadZipFile:
-        raise FormatError("HTMLZ 不是有效的 ZIP 包")
-    title = author = ""
-    with zf:
+    with _zip_open_cold(path, "HTMLZ") as zf:
         names = zf.namelist()
         if len(names) > ARCHIVE_MAX_ENTRIES:
             raise FormatError("HTMLZ 内条目过多，超过安全上限，暂不处理")
         entry = _zip_pick(names, ("index.html", "index.htm"), (".html", ".htm", ".xhtml"))
         if not entry:
             raise FormatError("HTMLZ 压缩包内没有 .html 正文")
-        body = zf.read(entry)
+        body = _zip_read_limited(zf, entry)
+        title = author = ""
         meta_entry = _zip_pick(names, ("metadata.opf",), (".opf",))
         if meta_entry:
-            info = _opf_info(zf.read(meta_entry))
-            title, author = info["title"], info["author"]
+            try:
+                info = _opf_info(_zip_read_limited(zf, meta_entry))
+                title, author = info["title"], info["author"]
+            except FormatError:
+                pass
     text, html_title = _html_bytes_text(body)
     if len(text) < 10:
         raise FormatError("HTMLZ 中几乎没有可读正文")
@@ -1920,12 +1998,8 @@ def _htmlz_text(path):
 
 
 def _oeb_text(path):
-    try:
-        zf = zipfile.ZipFile(path)
-    except zipfile.BadZipFile:
-        raise FormatError("OEB 不是有效的 ZIP 包")
     warnings = []
-    with zf:
+    with _zip_open_cold(path, "OEB") as zf:
         names = zf.namelist()
         if len(names) > ARCHIVE_MAX_ENTRIES:
             raise FormatError("OEB 内条目过多，超过安全上限，暂不处理")
@@ -1947,7 +2021,11 @@ def _oeb_text(path):
         title = author = ""
         pages = []
         if opf_entry:
-            info = _opf_info(zf.read(opf_entry))
+            info = {"title": "", "author": "", "manifest": {}, "spine": []}
+            try:
+                info = _opf_info(_zip_read_limited(zf, opf_entry))
+            except FormatError:
+                warnings.append("OEB 的 OPF 清单无法读取，已按文件名顺序提取 HTML 正文")
             title, author = info["title"], info["author"]
             base = posixpath.dirname(_norm_zip_path(opf_entry))
             for idref in info["spine"]:
@@ -1960,23 +2038,30 @@ def _oeb_text(path):
                     pages.append(orig)
         if not pages:
             pages = sorted([n for n in names if not n.endswith("/")
-                            and n.lower().endswith((".html", ".htm", ".xhtml"))],
+                            and n.lower().endswith((".html", ".htm", ".xhtml"))
+                            and n.replace("\\", "/").rsplit("/", 1)[-1].lower()
+                            not in ("nav.xhtml", "toc.html", "toc.xhtml")],
                            key=_natural_key)
-            warnings.append("OEB 未找到可用的 OPF spine 顺序，已按文件名顺序提取 HTML 正文")
+            if not any("OPF 清单无法读取" in w for w in warnings):
+                warnings.append("OEB 未找到可用的 OPF spine 顺序，已按文件名顺序提取 HTML 正文")
         blocks = []
+        failed_pages = 0
         total = 0
         for n in pages:
             if total >= MAX_TEXT_CHARS:
                 break
             try:
-                body = zf.read(n)
-            except Exception:
+                body = _zip_read_limited(zf, n)
+            except FormatError:
+                failed_pages += 1
                 continue
             text, _t = _html_bytes_text(body)
             text = _clean_text(text)
             if text:
                 blocks.append(text)
                 total += len(text)
+        if failed_pages:
+            warnings.append("OEB 有 %d 个页面条目无法读取，已跳过" % failed_pages)
     text = "\n\n".join(blocks)
     if len(text.strip()) < 10:
         raise FormatError("OEB 中没有找到可读的 HTML/XHTML 正文")
@@ -1991,7 +2076,7 @@ def _lrs_text(path):
     lines = []
     skip = {"bookinformation", "metadata", "head", "style", "booksetting"}
     para_tags = {"paragraph", "par", "p", "line", "subtitle", "title", "author", "date",
-                 "verse", "text-author", "td"}
+                 "verse", "text-author", "td", "blockquote", "li"}
     try:
         root = _sx(raw)
         for el in root.iter():

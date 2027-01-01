@@ -2733,17 +2733,30 @@ def expected_kind(name):
     return "other"
 
 
+def _magic_zlib(first):
+    """按 RFC 1950 头两字节判断 zlib 流（与 shuge_formats._looks_zlib 同口径）。"""
+    if len(first) < 2:
+        return False
+    cmf, flg = first[0], first[1]
+    return (cmf & 0x0F) == 8 and (cmf >> 4) <= 7 and ((cmf << 8) + flg) % 31 == 0
+
+
 def magic_check(ext, first, path=""):
     """新增格式魔数/结构校验；通过返回 None，否则返回中文拒绝原因。"""
     ext = (ext or "").lower()
     if ext in ("epub", "zip", "docx", "docm", "odt", "cbz", "ibooks", "oebzip", "kepub",
-               "jar", "fb2.zip", "txtz", "htmlz", "oeb"):
+               "jar", "fb2.zip", "htmlz", "oeb"):
         if not first.startswith(b"PK"):
             return "不是有效的 %s 文件（缺少 ZIP 包文件头）" % ext.upper()
-    elif ext == "fbz":
-        # FBZ 通常为 ZIP 压缩的 FB2，也有 gzip/BZ2 变体
-        if not (first.startswith(b"PK") or first[:2] == b"\x1f\x8b" or first[:3] == b"BZh"):
-            return "不是有效的 FBZ 文件（缺少 ZIP/GZIP/BZ2 文件头）"
+    elif ext in ("txtz", "fbz"):
+        # TXTZ/FBZ 主流是 ZIP，但也兼容 gzip/BZ2/zlib 单层压缩变体（原生解析器同样支持）
+        if not (first.startswith(b"PK") or first[:2] == b"\x1f\x8b"
+                or first[:3] == b"BZh" or _magic_zlib(first)):
+            return "不是有效的 %s 文件（缺少 ZIP/GZIP/BZ2/ZLIB 文件头）" % ext.upper()
+    elif ext == "pmlz":
+        if not (first.startswith(b"PK") or first[:2] == b"\x1f\x8b"
+                or first[:3] == b"BZh" or _magic_zlib(first) or b"\\" in first[:512]):
+            return "不是有效的 PMLZ 文件（缺少 ZIP/GZIP/BZ2/ZLIB 文件头或 PML 标记）"
     elif ext == "wps":
         if not (first.startswith(b"PK") or first[:8] == b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1"):
             return "不是有效的 WPS 文件（缺少 ZIP/OLE 文件头）"

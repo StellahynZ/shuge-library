@@ -1027,7 +1027,7 @@ function renderSetup(changing) {
     '<div class="setup-row"><input id="setup-path" placeholder="例如：D:\\小说" value="' + esc(cur) + '" autocomplete="off"><button class="setup-btn" data-act="pick-folder">浏览…</button></div>' +
     '<div class="setup-row"><button class="setup-btn primary" data-act="do-setup" style="flex:1">' + (changing ? '使用这个文件夹' : '开始整理我的书架') + '</button></div>' +
     '<div class="setup-msg" id="setup-msg"></div>' +
-    '<div class="setup-tips"><b>支持</b>：EPUB · PDF · TXT/MD · FB2/FBZ · HTML/HTMLZ · DOCX · ODT · RTF · UMD · MOBI/AZW/AZW3/AZW4/KFX · LIT · LRF · TCR · SNB · PML/PMLZ · RB · CHM · DjVu · PDB · OEB · XPS/OXPS · 漫画 CBZ/CBR/CB7/CBT，以及 ZIP/RAR/7Z/TAR/GZ/BZ2/XZ 压缩包（解压入库）<br><b>整理</b>：解压、修复 EPUB、TXT 转 EPUB、合并/拆分、去重、批量替换、全文搜索<br><b>隐私</b>：默认只监听本机 127.0.0.1，不联网；进度、标签、书签、批注都存在 data\\library.db</div>' +
+    '<div class="setup-tips"><b>支持</b>：EPUB · KEPUB · PDF · TXT/TXTZ/MD · FB2/FBZ · HTML/HTMLZ · DOCX · ODT · RTF · UMD · MOBI/AZW/AZW3/AZW8/KF8/KFX · LIT · LRF · TCR · SNB · PML/PMLZ · RB · CHM · DjVu · PDB · OEB · LRS · XPS/OXPS · 漫画 CBZ/CBR/CB7/CBT，以及 ZIP/RAR/7Z/TAR/GZ/BZ2/XZ 压缩包（解压入库）<br><b>整理</b>：解压、修复 EPUB、TXT 转 EPUB、合并/拆分、去重、批量替换、全文搜索<br><b>隐私</b>：默认只监听本机 127.0.0.1，不联网；进度、标签、书签、批注都存在 data\\library.db</div>' +
     '</div>';
   const el = $('#setup-path'); if (el) el.focus();
 }
@@ -1215,7 +1215,7 @@ const FMT_LABELS = {
 };
 const COMIC_EXT_LIST = ['cbz', 'cbr', 'cb7', 'cbt'];
 const TEXT_EXT_LIST = ['txt', 'fb2', 'fbz', 'html', 'htm', 'xhtml', 'htmlz', 'txtz', 'docx', 'docm', 'odt', 'rtf', 'md', 'markdown', 'umd', 'mobi', 'prc', 'pdb', 'azw', 'azw3', 'azw8', 'kf8', 'mobi8', 'azw4', 'kfx', 'doc', 'lit', 'lrf', 'tcr', 'snb', 'pml', 'pmlz', 'rb', 'oeb', 'lrs', 'chm', 'djvu', 'djv', 'xps', 'oxps'];
-// 现在冷门旧格式也由随包引擎直接读取；保留空列表兼容旧逻辑。
+// 冷门文档格式（PML/PMLZ、FBZ、TXTZ、HTMLZ、OEB、LRS、TCR 等）由内置标准库解析；保留空列表兼容旧逻辑。
 const UNSUPPORTED_TEXT_EXT_LIST = [];
 function fmtLabel(f) { return FMT_LABELS[f] || String(f || '').toUpperCase(); }
 
@@ -6504,7 +6504,7 @@ function openExtReader(b, msg) {
   const reason = msg ? esc(msg) : ('浏览器无法直接渲染 ' + b.ext.toUpperCase() + ' 格式。');
   $('#r-content').innerHTML = '<div class="r-ext"><h3>' + esc(b.title || b.name) + '</h3>' +
     '<p>' + reason + '</p>' +
-    '<p style="opacity:.75;font-size:13px">星流书阁全部工具随包自带：EPUB / TXT / PDF / 漫画（CBZ/CBR/CB7/CBT，含加密压缩包）/ FB2 / DOCX / ODT / RTF / HTML / UMD / MOBI / AZW3 等由内置解析器与随包 7-Zip 引擎直接处理；LIT / LRF / TCR / SNB / PML / PMLZ / RB / CHM / DjVu 文字层 / PDB 等冷门旧格式由随包 Eruditio、ebook-rs 引擎直接解析（源码级开源，离线运行）。不依赖本机安装 WinRAR、7-Zip、Calibre 或 LibreOffice。</p>' +
+    '<p style="opacity:.75;font-size:13px">星流书阁全部工具随包自带：EPUB / KEPUB / TXT / TXTZ / PDF / 漫画（CBZ/CBR/CB7/CBT，含加密压缩包）/ FB2 / FBZ / DOCX / ODT / RTF / HTML / HTMLZ / UMD / MOBI / AZW3 / AZW8 / KF8 等由内置解析器与随包 7-Zip 引擎直接处理；PML / PMLZ / OEB / LRS / TCR / XPS / OXPS 及部分旧格式由内置标准库原生解析；LIT / LRF / SNB / RB / CHM / DjVu 文字层 / PDB 等冷门旧格式由随包 Eruditio、ebook-rs 引擎解析（源码级开源，离线运行）。不依赖本机安装 WinRAR、7-Zip、Calibre 或 LibreOffice。</p>' +
     '<button class="btn" id="r-ext-open">用系统程序打开</button><button class="btn" id="r-ext-reveal">在文件夹中显示</button></div>';
   const o = $('#r-ext-open'), rv = $('#r-ext-reveal');
   if (o) o.onclick = () => post('/api/book/' + b.id + '/open', {}).then(r => { if (r.error) toast(r.error); else toast('已交给系统打开'); }).catch(() => {});
