@@ -14,6 +14,7 @@ import re
 import io
 import sys
 import json
+import posixpath
 import gzip
 import bz2
 import lzma
@@ -30,6 +31,7 @@ import html as htmlmod
 import xml.etree.ElementTree as ET
 from html.parser import HTMLParser
 from email import policy as _email_policy
+from urllib.parse import unquote
 from shuge_safety import xml_fromstring as _sx, xml_iterparse as _si
 import shuge_engines as ENGINES
 
@@ -40,15 +42,17 @@ TEXT_EXTS = {
     "fb2", "fbz", "html", "htm", "xhtml", "htmlz", "txtz",
     "docx", "docm", "odt", "rtf", "doc",
     "umd", "mobi", "prc", "pdb", "azw", "azw3", "azw4", "kfx",
-    "lit", "lrf", "tcr", "snb", "pml", "pmlz", "rb", "oeb",
+    "lit", "lrf", "tcr", "snb", "pml", "pmlz", "rb", "oeb", "lrs",
     "chm", "djvu", "djv", "xps", "oxps",
     # 第5波格式扩展：网页存档 / 旧手机小说 / WPS / 旧 JAR 小说
     "mht", "mhtml", "webarchive", "jad", "wps", "jar",
+    # 第6波：Kindle 常见同族别名（KF8/MOBI8 实际结构仍按 MOBI 解析）
+    "azw8", "kf8", "mobi8",
 }
 COMIC_EXTS = {"cbz", "cbr", "cb7", "cbt", "cba"}
 # EPUB 容器变体：结构与 EPUB 一致（ZIP + container.xml/OPF），仅扩展名不同。
-# ibooks（Apple iBooks）、oebzip（OEB 打包）复用现有 EPUB 阅读/封面/转换链路。
-EPUB_CONTAINER_EXTS = {"ibooks", "oebzip"}
+# ibooks（Apple iBooks）、oebzip（OEB 打包）、kepub（Kobo 常见扩展名，通常为 .kepub.epub）复用现有 EPUB 阅读/封面/转换链路。
+EPUB_CONTAINER_EXTS = {"ibooks", "oebzip", "kepub"}
 # 复合扩展名（点号多级）：文件名以这些结尾时按书籍格式识别，不当普通归档。
 COMPOSITE_BOOK_EXTS = {"fb2.zip": "fb2.zip"}
 NATIVE_TEXT_EXTS = set(TEXT_EXTS) - {"txt"}
@@ -60,8 +64,9 @@ CONVERT_ONLY_EXTS = set()
 _ARCHIVE_BOOK_EXTS = {
     "txt", "md", "markdown", "fb2", "fbz", "html", "htm", "xhtml", "htmlz", "txtz",
     "docx", "docm", "odt", "rtf", "doc", "umd", "mobi", "prc", "pdb", "azw", "azw3",
-    "azw4", "kfx", "lit", "lrf", "tcr", "snb", "pml", "pmlz", "rb", "oeb", "chm",
-    "djvu", "djv", "xps", "oxps", "mht", "mhtml", "webarchive", "jad", "wps",
+    "azw4", "kfx", "lit", "lrf", "tcr", "snb", "pml", "pmlz", "rb", "oeb", "lrs",
+    "chm", "djvu", "djv", "xps", "oxps", "mht", "mhtml", "webarchive", "jad", "wps",
+    "azw8", "kf8", "mobi8", "kepub",
     "epub", "ibooks", "oebzip", "fb2.zip",
 }
 # 归档内需要忽略的说明/系统文件
@@ -357,9 +362,8 @@ def html_to_text(s):
     return p.result(), p.title.strip()
 
 
-def _html_text(path):
-    with open(path, "rb") as f:
-        raw = f.read(MAX_TEXT_CHARS * 4 + 1024 * 1024)
+def _html_bytes_text(raw):
+    """把 HTML/XHTML 字节串解码为 (正文, 标题)；HTML 文档与 HTMLZ/OEB 容器共用。"""
     # 从 meta charset 里嗅探编码
     prefer = None
     head = raw[:4096].decode("latin-1", "ignore").lower()
@@ -381,7 +385,13 @@ def _html_text(path):
             s = None
     if s is None:
         s, enc = decode_bytes(raw)
-    text, title = html_to_text(s)
+    return html_to_text(s)
+
+
+def _html_text(path):
+    with open(path, "rb") as f:
+        raw = f.read(MAX_TEXT_CHARS * 4 + 1024 * 1024)
+    text, title = _html_bytes_text(raw)
     if len(text) < 10:
         raise FormatError("HTML 中几乎没有可读正文")
     return {"text": text, "title": title, "warnings": []}
@@ -1638,6 +1648,404 @@ def _fb2zip_text(path):
     return res
 
 
+# ---------------------------------------------------------------------------
+# 第6波：冷门格式原生解析（PML/PMLZ/FBZ/TXTZ/HTMLZ/OEB/LRS）
+# 全部纯标准库；PMLZ 若只含 PDB 副本等特殊变体，仍可回退随包引擎。
+# ---------------------------------------------------------------------------
+_PML_QUOTED_RE = re.compile(r'\\[CmqQTwW](?:[0-4])?="[^"]*"')
+
+
+def _decompress_maybe(raw, limit=MAX_TEXT_CHARS * 4):
+    """解 gzip/BZ2/zlib 单层压缩字节；解压结果超过上限时截断。"""
+    if raw[:2] == b"\x1f\x8b":
+        with gzip.GzipFile(fileobj=io.BytesIO(raw)) as f:
+            data = f.read(limit + 1)
+    elif raw[:3] == b"BZh":
+        data = bz2.BZ2Decompressor().decompress(raw, max_length=limit + 1)
+    else:
+        data = zlib.decompressobj().decompress(raw, limit + 1)
+    return data[:limit] if len(data) > limit else data
+
+
+def _zip_pick(names, preferred=(), suffixes=()):
+    """从 ZIP 条目里挑一个正文：先按文件名（basename 精确）再按后缀。"""
+    clean = []
+    for n in names:
+        norm = n.replace("\\", "/")
+        if norm.endswith("/"):
+            continue
+        parts = norm.split("/")
+        if any(seg in _ARCHIVE_IGNORE_NAMES for seg in parts):
+            continue
+        clean.append(n)
+    for want in preferred:
+        w = want.lower()
+        for n in clean:
+            if n.replace("\\", "/").rsplit("/", 1)[-1].lower() == w:
+                return n
+    for suf in suffixes:
+        for n in sorted(clean, key=_natural_key):
+            if n.lower().endswith(suf):
+                return n
+    return ""
+
+
+def _pml_to_text(s):
+    """把 Palm Markup Language 文本转成可读纯文本。
+
+    PML 是 Peanut Press / eReader 的标记语言：\\p 分页，\\x 章节，\\Uxxxx 为
+    Unicode 码点，\\v...\\v 为不可见注释，其余 \\b/\\i/\\c/\\q/\\m 等只影响样式或插图。
+    只保留正文与段落/章节边界，不执行任何内容。
+    """
+    out = []
+    i = 0
+    n = len(s)
+    hidden = False
+    while i < n:
+        ch = s[i]
+        if ch != "\\":
+            if not hidden:
+                out.append(ch)
+            i += 1
+            continue
+        if i + 1 >= n:
+            break
+        m = _PML_QUOTED_RE.match(s, i)
+        if m:
+            i = m.end()
+            continue
+        nxt = s[i + 1]
+        if nxt == "U":
+            m = re.match(r"000[0-9A-Fa-f]{5}|[0-9A-Fa-f]{4}", s[i + 2:])
+            if m:
+                try:
+                    cp = int(m.group(0), 16)
+                    if 0 <= cp <= 0x10FFFF and not (0xD800 <= cp <= 0xDFFF) and not hidden:
+                        out.append(chr(cp))
+                except ValueError:
+                    pass
+                i += 2 + len(m.group(0))
+                continue
+            i += 2
+            continue
+        if nxt == "a":
+            m = re.match(r"\d{1,3}", s[i + 2:])
+            if m:
+                try:
+                    cp = int(m.group(0))
+                    if 0 <= cp <= 0x10FFFF and not hidden:
+                        out.append(chr(cp))
+                except ValueError:
+                    pass
+                i += 2 + len(m.group(0))
+                continue
+        if nxt in ("x", "p"):
+            out.append("\n\n")
+            i += 2
+            continue
+        if nxt == "X":
+            m = re.match(r"[0-4]?", s[i + 2:])
+            i += 2 + (len(m.group(0)) if m else 0)
+            out.append("\n")
+            continue
+        if nxt == "v":
+            hidden = not hidden
+            i += 2
+            continue
+        if nxt == "S" and s[i + 2:i + 3] == "p":
+            i += 3
+            continue
+        if nxt == "-":
+            i += 2
+            continue
+        if nxt == "\\":
+            if not hidden:
+                out.append("\\")
+            i += 2
+            continue
+        if nxt.isalpha():
+            # 其余字体/对齐/链接/缩进命令只影响样式：\b \B \i \u \o \c \r \t \n \s \l \q ...
+            i += 2
+            continue
+        if not hidden:
+            out.append(nxt)
+        i += 2
+    return _clean_text(htmlmod.unescape("".join(out)))
+
+
+def _pml_result(raw):
+    s, _enc = decode_bytes(raw)
+    text = _pml_to_text(s)
+    if len(text) < 1:
+        raise FormatError("PML 中没有找到可读正文")
+    return {"text": _cap(text), "warnings": ["PML 为旧版 Palm 标记语言，已由内置解析器提取纯文本；图片与精细版式不保留"],
+            "engine": "内置"}
+
+
+def _pml_text(path, ext="pml"):
+    with open(path, "rb") as f:
+        raw = f.read(64 * 1024 * 1024)
+    if raw[:2] == b"PK":
+        try:
+            zf = zipfile.ZipFile(path)
+        except zipfile.BadZipFile:
+            raise FormatError("PMLZ 不是有效的 ZIP 包")
+        with zf:
+            names = zf.namelist()
+            if len(names) > ARCHIVE_MAX_ENTRIES:
+                raise FormatError("PMLZ 内条目过多，超过安全上限，暂不处理")
+            entry = _zip_pick(names, ("content.pml", "index.pml"), (".pml",))
+            if not entry:
+                raise FormatError("PMLZ 压缩包内没有 .pml 正文（可能是只含 PDB 副本的变体）")
+            raw = zf.read(entry)
+    elif ext == "pmlz":
+        try:
+            raw = _decompress_maybe(raw)
+        except Exception:
+            pass  # 少数 PMLZ 实际是未压缩 PML 文本，直接按文本读取
+    return _pml_result(raw)
+
+
+def _fbz_text(path):
+    """FBZ 通常是 ZIP 压缩的 FB2；兼容 gzip/bz2/zlib 与误用扩展名的裸 FB2。"""
+    with open(path, "rb") as f:
+        raw = f.read(MAX_TEXT_CHARS * 4 + 16 * 1024 * 1024)
+    if raw[:2] == b"PK":
+        try:
+            zf = zipfile.ZipFile(path)
+        except zipfile.BadZipFile:
+            raise FormatError("FBZ 不是有效的 ZIP 包")
+        with zf:
+            names = zf.namelist()
+            if len(names) > ARCHIVE_MAX_ENTRIES:
+                raise FormatError("FBZ 内条目过多，超过安全上限，暂不处理")
+            entry = _zip_pick(names, (), (".fb2",))
+            if not entry:
+                raise FormatError("FBZ 内没有找到 .fb2 正文文件")
+            body = zf.read(entry)
+    elif raw[:2] == b"\x1f\x8b" or raw[:3] == b"BZh" or raw[:1] == b"\x78":
+        try:
+            body = _decompress_maybe(raw)
+        except Exception:
+            raise FormatError("FBZ 压缩数据损坏，无法解压")
+    else:
+        if b"<fictionbook" not in raw[:4096].lower():
+            raise FormatError("FBZ 不是有效的 ZIP/GZIP/BZ2 压缩包，也不是 FB2 XML")
+        body = raw
+    return _fb2_result(body)
+
+
+def _txtz_text(path):
+    with open(path, "rb") as f:
+        raw = f.read(MAX_TEXT_CHARS * 4 + 16 * 1024 * 1024)
+    if raw[:2] == b"PK":
+        try:
+            zf = zipfile.ZipFile(path)
+        except zipfile.BadZipFile:
+            raise FormatError("TXTZ 不是有效的 ZIP 包")
+        with zf:
+            names = zf.namelist()
+            if len(names) > ARCHIVE_MAX_ENTRIES:
+                raise FormatError("TXTZ 内条目过多，超过安全上限，暂不处理")
+            entry = _zip_pick(names, ("content.txt", "index.txt", "txtz.txt"), (".txt",))
+            if not entry:
+                raise FormatError("TXTZ 压缩包内没有 .txt 正文")
+            body = zf.read(entry)
+    else:
+        try:
+            body = _decompress_maybe(raw)
+        except Exception:
+            raise FormatError("TXTZ 不是有效的 ZIP/GZ/BZ2/ZLIB 压缩包")
+    text, enc = decode_bytes(body)
+    text = _clean_text(text.replace("\r\n", "\n").replace("\r", "\n"))
+    if len(text) < 1:
+        raise FormatError("TXTZ 中没有可读正文")
+    return {"text": _cap(text), "warnings": [], "encoding": enc, "engine": "内置"}
+
+
+def _opf_info(raw):
+    """解析 OEB/OPF 的书名、作者、manifest 与 spine（只取所需字段）。"""
+    info = {"title": "", "author": "", "manifest": {}, "spine": []}
+    try:
+        root = _sx(raw)
+    except Exception:
+        return info
+    for el in root.iter():
+        tag = _ln(el.tag).lower()
+        if tag == "title" and not info["title"]:
+            info["title"] = " ".join("".join(el.itertext()).split())
+        elif tag == "creator" and not info["author"]:
+            info["author"] = " ".join("".join(el.itertext()).split())
+        elif tag == "item":
+            mid = (el.attrib.get("id") or "").strip()
+            href = (el.attrib.get("href") or "").strip().split("#", 1)[0]
+            if mid and href:
+                info["manifest"][mid] = href
+        elif tag == "itemref":
+            idref = (el.attrib.get("idref") or "").strip()
+            if idref:
+                info["spine"].append(idref)
+    return info
+
+
+def _norm_zip_path(name):
+    p = (name or "").replace("\\", "/")
+    while p.startswith("./"):
+        p = p[2:]
+    return posixpath.normpath(p)
+
+
+def _htmlz_text(path):
+    try:
+        zf = zipfile.ZipFile(path)
+    except zipfile.BadZipFile:
+        raise FormatError("HTMLZ 不是有效的 ZIP 包")
+    title = author = ""
+    with zf:
+        names = zf.namelist()
+        if len(names) > ARCHIVE_MAX_ENTRIES:
+            raise FormatError("HTMLZ 内条目过多，超过安全上限，暂不处理")
+        entry = _zip_pick(names, ("index.html", "index.htm"), (".html", ".htm", ".xhtml"))
+        if not entry:
+            raise FormatError("HTMLZ 压缩包内没有 .html 正文")
+        body = zf.read(entry)
+        meta_entry = _zip_pick(names, ("metadata.opf",), (".opf",))
+        if meta_entry:
+            info = _opf_info(zf.read(meta_entry))
+            title, author = info["title"], info["author"]
+    text, html_title = _html_bytes_text(body)
+    if len(text) < 10:
+        raise FormatError("HTMLZ 中几乎没有可读正文")
+    return {"text": _cap(text), "title": title or html_title, "author": author, "warnings": [], "engine": "内置"}
+
+
+def _oeb_text(path):
+    try:
+        zf = zipfile.ZipFile(path)
+    except zipfile.BadZipFile:
+        raise FormatError("OEB 不是有效的 ZIP 包")
+    warnings = []
+    with zf:
+        names = zf.namelist()
+        if len(names) > ARCHIVE_MAX_ENTRIES:
+            raise FormatError("OEB 内条目过多，超过安全上限，暂不处理")
+        lookup = {}
+        lower = {}
+        for n in names:
+            if n.endswith("/"):
+                continue
+            key = _norm_zip_path(n)
+            lookup[key] = n
+            lower[key.lower()] = n
+        opf_entry = ""
+        for n in names:
+            if n.replace("\\", "/").rsplit("/", 1)[-1].lower() == "content.opf":
+                opf_entry = n
+                break
+        if not opf_entry:
+            opf_entry = _zip_pick(names, (), (".opf",))
+        title = author = ""
+        pages = []
+        if opf_entry:
+            info = _opf_info(zf.read(opf_entry))
+            title, author = info["title"], info["author"]
+            base = posixpath.dirname(_norm_zip_path(opf_entry))
+            for idref in info["spine"]:
+                href = info["manifest"].get(idref) or ""
+                if not href:
+                    continue
+                key = posixpath.normpath(posixpath.join(base, unquote(href)))
+                orig = lookup.get(key) or lower.get(key.lower())
+                if orig and orig not in pages:
+                    pages.append(orig)
+        if not pages:
+            pages = sorted([n for n in names if not n.endswith("/")
+                            and n.lower().endswith((".html", ".htm", ".xhtml"))],
+                           key=_natural_key)
+            warnings.append("OEB 未找到可用的 OPF spine 顺序，已按文件名顺序提取 HTML 正文")
+        blocks = []
+        total = 0
+        for n in pages:
+            if total >= MAX_TEXT_CHARS:
+                break
+            try:
+                body = zf.read(n)
+            except Exception:
+                continue
+            text, _t = _html_bytes_text(body)
+            text = _clean_text(text)
+            if text:
+                blocks.append(text)
+                total += len(text)
+    text = "\n\n".join(blocks)
+    if len(text.strip()) < 10:
+        raise FormatError("OEB 中没有找到可读的 HTML/XHTML 正文")
+    return {"text": _cap(text), "title": title, "author": author, "warnings": warnings, "engine": "内置"}
+
+
+def _lrs_text(path):
+    """Sony BBeB Xylog XML（.lrs）源格式：提取 BookInformation 元数据与段落文本。"""
+    with open(path, "rb") as f:
+        raw = f.read(40 * 1024 * 1024)
+    title = author = ""
+    lines = []
+    skip = {"bookinformation", "metadata", "head", "style", "booksetting"}
+    para_tags = {"paragraph", "par", "p", "line", "subtitle", "title", "author", "date",
+                 "verse", "text-author", "td"}
+    try:
+        root = _sx(raw)
+        for el in root.iter():
+            tag = _ln(el.tag).lower()
+            if tag in ("title", "book-title", "booktitle", "book_title") and not title:
+                title = " ".join("".join(el.itertext()).split())
+            elif tag in ("author", "creator") and not author:
+                author = " ".join("".join(el.itertext()).split())
+
+        def walk(el):
+            tag = _ln(el.tag).lower()
+            if tag in skip:
+                return
+            if tag in para_tags:
+                t = " ".join("".join(el.itertext()).split())
+                if t:
+                    lines.append(t)
+                return
+            for c in el:
+                walk(c)
+
+        walk(root)
+        text = _clean_text("\n".join(lines))
+        if len(text) < 10:
+            # 结构特殊的 LRS 兜底：按标签剥离方式读取全部文本
+            s, _enc = decode_bytes(raw)
+            text, t = html_to_text(s)
+            if not title and t:
+                title = t
+            if len(text) < 10:
+                raise FormatError("LRS 中没有找到可读正文")
+            return {"text": _cap(text), "title": title, "author": author,
+                    "warnings": ["LRS 结构特殊，已按通用 XML 文本方式提取；版式不保留"], "engine": "内置"}
+    except FormatError:
+        raise
+    except Exception as e:
+        raise FormatError("LRS（BBeB Xylog XML）解析失败：%s" % str(e)[:80])
+    return {"text": _cap(text), "title": title, "author": author,
+            "warnings": ["LRS 为索尼 BBeB 源格式，已由内置解析器提取纯文本；版式与图片不保留"], "engine": "内置"}
+
+
+def _prefer_native(native, path, ext, engines=("eruditio",)):
+    """优先走原生解析；原生失败且随包引擎在场时用引擎兜底，避免误伤特殊变体。"""
+    try:
+        return native()
+    except FormatError as first_err:
+        if not any(ENGINES.engine_path(e) for e in engines):
+            raise
+        try:
+            return _text_with_engines(path, ext, list(engines))
+        except FormatError:
+            raise first_err
+
+
 def _archive_inner_ext(name):
     n = name.replace("\\", "/")
     ext = composite_book_ext(n)
@@ -1729,7 +2137,7 @@ def extract_book_text(path, ext=None, converter=True):
             res = _rtf_text(path)
         elif ext == "umd":
             res = _umd_text(path)
-        elif ext in ("mobi", "prc", "pdb", "azw", "azw3"):
+        elif ext in ("mobi", "prc", "pdb", "azw", "azw3", "azw8", "kf8", "mobi8"):
             try:
                 res = _mobi_text(path)
             except FormatError:
@@ -1744,7 +2152,19 @@ def extract_book_text(path, ext=None, converter=True):
             res = _text_with_engines(path, ext, ["ebook-rs", "eruditio"])
         elif ext == "lit":
             res = _text_with_engines(path, ext, ["ebook-rs", "eruditio"], strip_ebook_header=True, pick_longest=True)
-        elif ext in ("lrf", "snb", "pml", "pmlz", "chm", "djvu", "djv", "txtz", "htmlz", "oeb", "fbz"):
+        elif ext in ("pml", "pmlz"):
+            res = _prefer_native(lambda: _pml_text(path, ext), path, ext)
+        elif ext == "fbz":
+            res = _prefer_native(lambda: _fbz_text(path), path, ext)
+        elif ext == "txtz":
+            res = _prefer_native(lambda: _txtz_text(path), path, ext)
+        elif ext == "htmlz":
+            res = _prefer_native(lambda: _htmlz_text(path), path, ext)
+        elif ext == "oeb":
+            res = _prefer_native(lambda: _oeb_text(path), path, ext)
+        elif ext == "lrs":
+            res = _lrs_text(path)
+        elif ext in ("lrf", "snb", "chm", "djvu", "djv"):
             res = _text_with_engines(path, ext, ["eruditio"], timeout=240 if ext in ("chm", "djvu", "djv") else 180)
         elif ext == "kfx":
             res = _text_with_engines(path, ext, ["ebook-rs"])

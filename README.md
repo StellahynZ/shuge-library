@@ -41,7 +41,8 @@ This program will not transfer any information to other networked systems unless
 - **本地 StarDict 词典**：阅读时选中词句 → 点「词典」，查询 `data/dicts/` 里的本地 StarDict 词典（`.ifo/.idx/.dict` 或压缩 `.idx.gz/.dict.dz`）；支持多本词典、精确/前缀查询与 HTML 释义清洗，完全离线，不访问网络、不改词典原文件。词典文件夹可在弹窗里一键打开，放入词典后点「重新扫描」即可。
 
 **书架与阅读**
-- 支持 **EPUB / PDF / 全部内置文本文档类**（TXT、MD、FB2、HTML、DOCX/DOCM、ODT、RTF、UMD、MOBI/PRC/PDB/AZW/AZW3、DOC 尽力）、**漫画**（CBZ / CBR / CB7 / CBT / CBA，CBR/CB7 由随包 7-Zip 引擎读取）以及 **ZIP / RAR / 7Z / TAR / TAR.GZ / TGZ / TAR.BZ2 / TBZ2 / TAR.XZ / TXZ / GZ / BZ2 / XZ** 压缩包；LIT/LRF/TCR/SNB/PML/PMLZ/RB/CHM/DjVu/TXTZ/HTMLZ/OEB/FBZ/KFX/AZW4/XPS/OXPS 等冷门旧格式由随包 Eruditio / ebook-rs 引擎处理，不要求安装 Calibre/LibreOffice
+- 支持 **EPUB / PDF / 全部内置文本文档类**（TXT、MD、FB2、HTML、DOCX/DOCM、ODT、RTF、UMD、MOBI/PRC/PDB/AZW/AZW3、DOC 尽力）、**漫画**（CBZ / CBR / CB7 / CBT / CBA，CBR/CB7 由随包 7-Zip 引擎读取）以及 **ZIP / RAR / 7Z / TAR / TAR.GZ / TGZ / TAR.BZ2 / TBZ2 / TAR.XZ / TXZ / GZ / BZ2 / XZ** 压缩包；**PML/PMLZ/TXTZ/HTMLZ/OEB/FBZ/LRS** 与 TCR/XPS/AZW4 等冷门格式由内置纯标准库解析（不依赖随包引擎），LIT/LRF/SNB/RB/CHM/DjVu/KFX 由随包 Eruditio / ebook-rs 引擎处理，不要求安装 Calibre/LibreOffice
+- 第6波冷门格式：新增 **LRS（Sony BBeB 源 XML）**、**KEPUB（Kobo EPUB 容器扩展）**、Kindle 同族别名 **AZW8/KF8/MOBI8**；PML 支持 Unicode 转义、隐藏注释与分页/章节标记，OEB 按 OPF spine 顺序提取，FBZ 兼容 ZIP/GZIP 变体；这些格式与既有冷门格式一并支持转 EPUB、全文检索与章节统计
 - 第5波格式扩展：网页存档 **MHT / MHTML / WebArchive**（只读正文文字，不加载外链图片/脚本）；旧手机小说 **JAD（配对 JAR）/ JAR**；旧版 **WPS**；复合包 **FB2.ZIP**；EPUB 容器变体 **iBooks（.ibooks）/ OEBZip（.oebzip）** 复用 EPUB 目录/封面/转换链路；**CBA（ACE）** 探测随包引擎是否支持，不支持时给出中文原因，不新增外部程序；归档内只含一本电子书时可单本直入
 - EPUB：目录、插图、字体、行距、版心、底色；书内搜索；双页模式；书内安全内链与脚注/尾注浮层（外链不跳转不加载，脚注可返回原位）
 - TXT：自动识别编码（UTF-8 / GBK / GB18030 / Big5 / UTF-16 / Shift_JIS / CP932 / EUC-JP / EUC-KR / CP949），也可手动切换编码并按本书保存；分章规则可自定义 + 预览

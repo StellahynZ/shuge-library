@@ -667,7 +667,7 @@
         '<section class="ib-m-card"><div class="ib-m-list" id="ib-m-list"></div></section>' +
         '<p class="ib-m-hint">文件先暂存到电脑待处理队列，由电脑确认后再入库；同一 Wi-Fi / 局域网内可用，不经过互联网。</p>' +
       '</div>' +
-      '<input type="file" id="ib-m-file" multiple accept=".epub,.txt,.pdf,.mobi,.azw,.azw3,.azw4,.kfx,.prc,.pdb,.fb2,.fbz,.html,.htm,.xhtml,.docx,.doc,.odt,.rtf,.md,.cbz,.cbr,.cb7,.cbt,.zip,.rar,.7z,.tar,.tgz,.gz,.bz2,.xz" style="display:none">' +
+      '<input type="file" id="ib-m-file" multiple accept=".epub,.ibooks,.oebzip,.kepub,.txt,.pdf,.mobi,.azw,.azw3,.azw8,.kf8,.mobi8,.azw4,.kfx,.prc,.pdb,.fb2,.fbz,.html,.htm,.xhtml,.htmlz,.txtz,.docx,.docm,.doc,.odt,.rtf,.md,.markdown,.lrs,.pml,.pmlz,.umd,.lit,.lrf,.tcr,.snb,.rb,.oeb,.chm,.cbz,.cbr,.cb7,.cbt,.zip,.rar,.7z,.tar,.tgz,.gz,.bz2,.xz" style="display:none">' +
       '<input type="file" id="ib-m-cam-input" accept="image/*" capture="environment" style="display:none">';
   }
 

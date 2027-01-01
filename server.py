@@ -163,8 +163,8 @@ META_TEXT_LIMITS = {"author": 100, "series": 120, "publisher": 120}
 META_TAGS_MAX = 30
 META_TAG_LEN = 40
 META_ID_RE = re.compile(r"^[0-9a-fA-F]{6,16}$")
-CALIBRE_FORMAT_RANK = {"epub": 0, "azw3": 1, "azw": 1, "mobi": 2, "pdf": 3, "txt": 4,
-                       "fb2": 5, "docx": 6, "rtf": 7, "html": 8, "htm": 8, "xhtml": 8, "umd": 9}
+CALIBRE_FORMAT_RANK = {"epub": 0, "kepub": 0, "azw3": 1, "azw8": 1, "kf8": 1, "azw": 1, "mobi": 2, "mobi8": 2,
+                       "pdf": 3, "txt": 4, "fb2": 5, "docx": 6, "rtf": 7, "html": 8, "htm": 8, "xhtml": 8, "umd": 9, "lrs": 9}
 # 封面魔数（用于拒绝 HTML/脚本伪装的图片）
 _COVER_MAGIC = ((b"\xff\xd8\xff", "jpg"), (b"\x89PNG\r\n\x1a\n", "png"),
                 (b"GIF87a", "gif"), (b"GIF89a", "gif"),
@@ -2736,9 +2736,14 @@ def expected_kind(name):
 def magic_check(ext, first, path=""):
     """新增格式魔数/结构校验；通过返回 None，否则返回中文拒绝原因。"""
     ext = (ext or "").lower()
-    if ext in ("epub", "zip", "docx", "docm", "odt", "cbz", "ibooks", "oebzip", "jar", "fb2.zip"):
+    if ext in ("epub", "zip", "docx", "docm", "odt", "cbz", "ibooks", "oebzip", "kepub",
+               "jar", "fb2.zip", "txtz", "htmlz", "oeb"):
         if not first.startswith(b"PK"):
             return "不是有效的 %s 文件（缺少 ZIP 包文件头）" % ext.upper()
+    elif ext == "fbz":
+        # FBZ 通常为 ZIP 压缩的 FB2，也有 gzip/BZ2 变体
+        if not (first.startswith(b"PK") or first[:2] == b"\x1f\x8b" or first[:3] == b"BZh"):
+            return "不是有效的 FBZ 文件（缺少 ZIP/GZIP/BZ2 文件头）"
     elif ext == "wps":
         if not (first.startswith(b"PK") or first[:8] == b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1"):
             return "不是有效的 WPS 文件（缺少 ZIP/OLE 文件头）"
@@ -9767,7 +9772,7 @@ class Handler(BaseHTTPRequestHandler):
                 except Exception as e:
                     item["error"] = "TXT 净化失败：%s" % str(e)[:100]
                     errors.append("%s：%s" % (display, item["error"])); items.append(item); continue
-            if opts["txt2epub"] and (cur_ext == "txt" or ext in ("mobi", "prc", "pdb", "azw", "azw3", "fb2", "docx", "docm", "odt", "rtf", "html", "htm", "xhtml", "umd", "md", "markdown")):
+            if opts["txt2epub"] and cur_ext in TEXT_READ_EXTS:
                 target = os.path.join(work_dir, "m%03d.epub" % idx)
                 try:
                     used, warns = convert_file_to_epub(cur_path, target, cur_ext, title, author)
@@ -12284,10 +12289,11 @@ def _dup_author(b):
 
 
 def _dup_ext_rank(ext):
-    return {"epub": 12, "azw3": 11, "mobi": 10, "fb2": 9, "docx": 9, "odt": 8, "txt": 8, "doc": 7,
+    return {"epub": 12, "kepub": 12, "ibooks": 12, "oebzip": 12, "azw3": 11, "azw8": 11, "kf8": 11,
+            "mobi": 10, "mobi8": 10, "fb2": 9, "docx": 9, "odt": 8, "txt": 8, "doc": 7,
             "html": 6, "htm": 6, "xhtml": 6, "rtf": 5, "md": 4, "markdown": 4, "umd": 4,
             "cbz": 4, "cbr": 4, "cb7": 4, "cbt": 4, "pdf": 2, "prc": 3, "pdb": 3, "azw": 3,
-            "pml": 3, "pmlz": 3, "rb": 3, "lrf": 2, "tcr": 2, "snb": 2, "chm": 3, "djvu": 2, "djv": 2,
+            "pml": 3, "pmlz": 3, "rb": 3, "lrf": 2, "lrs": 3, "tcr": 2, "snb": 2, "chm": 3, "djvu": 2, "djv": 2,
             "lit": 2, "kfx": 3, "azw4": 2, "txtz": 4, "htmlz": 5, "oeb": 5, "fbz": 6, "xps": 3, "oxps": 3}.get(ext or "", 1)
 
 

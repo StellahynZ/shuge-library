@@ -1210,17 +1210,18 @@ const FMT_LABELS = {
   umd: 'UMD', lit: 'LIT', lrf: 'LRF', tcr: 'TCR', snb: 'SNB', pml: 'PML', pmlz: 'PMLZ',
   rb: 'RB', chm: 'CHM', djvu: 'DJVU', djv: 'DJVU', txtz: 'TXTZ', htmlz: 'HTMLZ', oeb: 'OEB',
   fbz: 'FBZ', kfx: 'KFX', azw4: 'AZW4', xps: 'XPS', oxps: 'OXPS',
+  lrs: 'LRS', kepub: 'KEPUB', azw8: 'AZW8', kf8: 'KF8', mobi8: 'MOBI8', ibooks: 'IBOOKS', oebzip: 'OEBZIP',
   cbz: 'CBZ', cbr: 'CBR', cb7: 'CB7', cbt: 'CBT',
 };
 const COMIC_EXT_LIST = ['cbz', 'cbr', 'cb7', 'cbt'];
-const TEXT_EXT_LIST = ['txt', 'fb2', 'fbz', 'html', 'htm', 'xhtml', 'htmlz', 'txtz', 'docx', 'docm', 'odt', 'rtf', 'md', 'markdown', 'umd', 'mobi', 'prc', 'pdb', 'azw', 'azw3', 'azw4', 'kfx', 'doc', 'lit', 'lrf', 'tcr', 'snb', 'pml', 'pmlz', 'rb', 'oeb', 'chm', 'djvu', 'djv', 'xps', 'oxps'];
+const TEXT_EXT_LIST = ['txt', 'fb2', 'fbz', 'html', 'htm', 'xhtml', 'htmlz', 'txtz', 'docx', 'docm', 'odt', 'rtf', 'md', 'markdown', 'umd', 'mobi', 'prc', 'pdb', 'azw', 'azw3', 'azw8', 'kf8', 'mobi8', 'azw4', 'kfx', 'doc', 'lit', 'lrf', 'tcr', 'snb', 'pml', 'pmlz', 'rb', 'oeb', 'lrs', 'chm', 'djvu', 'djv', 'xps', 'oxps'];
 // 现在冷门旧格式也由随包引擎直接读取；保留空列表兼容旧逻辑。
 const UNSUPPORTED_TEXT_EXT_LIST = [];
 function fmtLabel(f) { return FMT_LABELS[f] || String(f || '').toUpperCase(); }
 
 // 大类 → 小类（格式）关系：书库分类总览与筛选共用，避免数字口径不一致。
 const FMT_GROUP_DEFS = [
-  { key: 'ebook', label: '电子书', exts: ['epub', 'mobi', 'azw', 'azw3', 'azw4', 'kfx', 'prc', 'pdb', 'fb2', 'fbz', 'umd', 'lit', 'lrf', 'tcr', 'snb', 'pml', 'pmlz', 'rb', 'oeb', 'chm', 'djvu', 'djv'] },
+  { key: 'ebook', label: '电子书', exts: ['epub', 'ibooks', 'oebzip', 'kepub', 'mobi', 'azw', 'azw3', 'azw4', 'azw8', 'kf8', 'mobi8', 'kfx', 'prc', 'pdb', 'fb2', 'fbz', 'umd', 'lit', 'lrf', 'lrs', 'tcr', 'snb', 'pml', 'pmlz', 'rb', 'oeb', 'chm', 'djvu', 'djv'] },
   { key: 'pdf', label: 'PDF 文档', exts: ['pdf'] },
   { key: 'doc', label: '文档 / 文本', exts: ['txt', 'txtz', 'md', 'markdown', 'html', 'htm', 'xhtml', 'htmlz', 'docx', 'docm', 'odt', 'rtf', 'doc', 'xps', 'oxps'] },
   { key: 'comic', label: '漫画', exts: ['cbz', 'cbr', 'cb7', 'cbt'] },
@@ -1229,11 +1230,12 @@ const FMT_COLORS = {
   epub: '#c9a15f', mobi: '#d5b273', azw: '#b88f57', azw3: '#c49a5e', pdf: '#c9715c',
   txt: '#7f9bb3', docx: '#93aac2', doc: '#93aac2', odt: '#93aac2', rtf: '#93aac2',
   html: '#86a7be', htm: '#86a7be', xhtml: '#86a7be', md: '#9fb3c6', markdown: '#9fb3c6',
-  fb2: '#b08fb0', fbz: '#b08fb0', umd: '#a58bb8', lit: '#a58bb8', lrf: '#a58bb8', snb: '#a58bb8', pml: '#a58bb8', pmlz: '#a58bb8', rb: '#a58bb8', chm: '#b08fb0', djvu: '#b08fb0', djv: '#b08fb0', cbz: '#8aa791', cbr: '#79a08a', cb7: '#88a58f', cbt: '#88a58f',
+  fb2: '#b08fb0', fbz: '#b08fb0', umd: '#a58bb8', lit: '#a58bb8', lrf: '#a58bb8', lrs: '#a58bb8', snb: '#a58bb8', pml: '#a58bb8', pmlz: '#a58bb8', rb: '#a58bb8', chm: '#b08fb0', djvu: '#b08fb0', djv: '#b08fb0', cbz: '#8aa791', cbr: '#79a08a', cb7: '#88a58f', cbt: '#88a58f',
+  kepub: '#c9a15f', ibooks: '#c9a15f', oebzip: '#c9a15f', azw8: '#c49a5e', kf8: '#c49a5e', mobi8: '#d5b273',
 };
 function fmtColor(f) { return FMT_COLORS[String(f || '').toLowerCase()] || '#a89b84'; }
 function fmtPriority(a, b, counts) {
-  const priority = ['epub', 'txt', 'pdf', 'mobi', 'azw3', 'azw', 'kfx', 'azw4', 'fb2', 'fbz', 'docx', 'doc', 'umd', 'html', 'rtf', 'md', 'lit', 'lrf', 'snb', 'pml', 'pmlz', 'rb', 'chm', 'djvu', 'djv', 'cbz', 'cbr', 'cb7', 'cbt', 'txtz', 'htmlz', 'oeb', 'xps', 'oxps'];
+  const priority = ['epub', 'kepub', 'ibooks', 'oebzip', 'txt', 'pdf', 'mobi', 'azw3', 'azw8', 'kf8', 'mobi8', 'azw', 'kfx', 'azw4', 'fb2', 'fbz', 'docx', 'doc', 'umd', 'html', 'rtf', 'md', 'lit', 'lrf', 'lrs', 'snb', 'pml', 'pmlz', 'rb', 'chm', 'djvu', 'djv', 'cbz', 'cbr', 'cb7', 'cbt', 'txtz', 'htmlz', 'oeb', 'xps', 'oxps'];
   const ia = priority.indexOf(a), ib = priority.indexOf(b);
   if (ia !== ib) return (ia < 0 ? 99 : ia) - (ib < 0 ? 99 : ib);
   return (counts[b] || 0) - (counts[a] || 0);
