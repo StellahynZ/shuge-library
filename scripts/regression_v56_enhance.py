@@ -263,9 +263,9 @@ def main():
             pg.evaluate("() => XL.__testAuto()")
             pg.wait_for_function("() => XL.state().veil === 'auto'", timeout=3000)
             ok("开启 autoMask 后失焦判定触发 auto 遮罩", pg.evaluate("() => XL.state().veil === 'auto'"))
-            pg.evaluate("() => document.getElementById('xl-veil').click()")
+            pg.evaluate("() => window.dispatchEvent(new Event('focus'))")
             pg.wait_for_timeout(150)
-            ok("auto 遮罩可点击解除", pg.evaluate("() => XL.state().veil === ''"))
+            ok("auto 遮罩回到窗口后解除", pg.evaluate("() => XL.state().veil === ''"))
             pg.evaluate("""() => { const p = JSON.parse(localStorage.getItem('shuge_xl') || '{}'); p.autoMask = false; localStorage.setItem('shuge_xl', JSON.stringify(p)); }""")
 
             # 4) 沉浸全屏按钮（D10）
@@ -277,32 +277,29 @@ def main():
             pg.wait_for_timeout(100)
             ok("再次点击退出沉浸全屏", pg.evaluate("() => !document.getElementById('reader').classList.contains('xl-immersive')"))
 
-            # 5) 轮盘：长按触发、Esc 取消、开启时 Ctrl+Alt+B 不吞（D11）
+            # 5) 轮盘：长按触发、松手执行前可取消、开启时 Ctrl+Alt+B 先收轮盘
             pg.evaluate("() => window.focus()")
             pg.keyboard.down("Backquote")
             pg.wait_for_timeout(320)
-            pg.keyboard.up("Backquote")
-            pg.wait_for_timeout(120)
             ok("长按 ` 打开屏幕中央轮盘", pg.evaluate("() => XL.state().wheelOpen === true && !!document.querySelector('#xl-wheel.on')"))
             pg.keyboard.press("Control+Alt+B")
             pg.wait_for_timeout(180)
             ok("轮盘开启时 Ctrl+Alt+B 先收轮盘再遮罩（D11）",
                pg.evaluate("() => XL.state().wheelOpen === false && XL.state().veil === 'manual' && document.getElementById('xl-veil').classList.contains('on')"))
+            pg.keyboard.up("Backquote")
             pg.keyboard.press("Escape")
             pg.wait_for_timeout(120)
+            ok("Esc 解除毛玻璃遮罩（接管后）", pg.evaluate("() => XL.state().veil === ''"))
             pg.evaluate("() => window.focus()")
             pg.keyboard.down("Backquote")
             pg.wait_for_timeout(320)
-            pg.keyboard.up("Backquote")
-            pg.wait_for_timeout(100)
             pg.keyboard.press("Escape")
+            pg.keyboard.up("Backquote")
             pg.wait_for_timeout(120)
             ok("轮盘 Esc 可关闭", pg.evaluate("() => XL.state().wheelOpen === false"))
             pg.evaluate("() => window.focus()")
             pg.keyboard.down("Backquote")
             pg.wait_for_timeout(320)
-            pg.keyboard.up("Backquote")
-            pg.wait_for_timeout(100)
             has_seg = pg.locator("#xl-wheel [data-wi]").count()
             if has_seg >= 8:
                 pg.evaluate("() => { const e = document.querySelector('#xl-wheel [data-wi=\"0\"]'); if (e) e.dispatchEvent(new MouseEvent('click', {bubbles: true})); }")
@@ -312,15 +309,20 @@ def main():
                 pg.evaluate("() => { try { closeModal(); } catch(e){}; try { if (typeof closeDrawer === 'function') closeDrawer(); } catch(e){}; }")
             else:
                 ok("轮盘渲染 8 个扇区", False, has_seg)
+            pg.keyboard.up("Backquote")
 
-            # 6) 返回栈：push / history / back
+            # 6) 返回栈：切换章节后用 back 回到上一落点并出栈
+            base_idx = pg.evaluate("() => R.idx")
+            next_idx = pg.evaluate("(i) => (i + 1) % R.total", base_idx)
             base_hist = pg.evaluate("() => XL.history().length")
-            pg.evaluate("() => { XL.pushPos(); }")
-            pg.wait_for_timeout(80)
+            pg.evaluate("(i) => loadChapter(i, 0, false)", next_idx)
+            pg.wait_for_function("(i) => R.idx === i", arg=next_idx, timeout=10000)
+            pg.wait_for_timeout(120)
             ok("返回栈 pushPos 记录落点", pg.evaluate("(n) => XL.history().length === n + 1", base_hist))
             pg.evaluate("() => XL.back()")
-            pg.wait_for_timeout(400)
-            ok("返回栈 back 后条目出栈", pg.evaluate("(n) => XL.history().length <= n", base_hist))
+            pg.wait_for_function("(i) => R.idx === i", arg=base_idx, timeout=10000)
+            pg.wait_for_timeout(200)
+            ok("返回栈 back 恢复上一落点并出栈", pg.evaluate("(n) => XL.history().length <= n", base_hist))
 
             # 7) 安全封面：neutral class + .ecover CSS；custom 无图回退 neutral
             pg.evaluate("""() => { const p = JSON.parse(localStorage.getItem('shuge_xl') || '{}'); p.coverMode = 'neutral'; localStorage.setItem('shuge_xl', JSON.stringify(p)); }""")
