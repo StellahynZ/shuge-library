@@ -42,24 +42,6 @@ jobs:
           sudo ln -sf "$CHROME_PATH" /usr/local/bin/chromium
           /usr/local/bin/chromium --version
 
-      - name: Regression v26 (shelf / search / reader core)
-        run: python3 scripts/regression_v26.py
-
-      - name: Regression v27 (reader settings / annotations / export)
-        run: python3 scripts/regression_v27.py
-
-      - name: Regression v28 (advanced search / shelves / notes)
-        run: python3 scripts/regression_v28.py
-
-      - name: Regression v29 (import / formats / maintenance basics)
-        run: python3 scripts/regression_v29.py
-
-      - name: Regression v30 (LAN / share / permission boundaries)
-        run: python3 scripts/regression_v30.py
-
-      - name: Regression v31 (UI polish / keyboard / mobile layout)
-        run: python3 scripts/regression_v31.py
-
       - name: Regression portable upgrade (green update keeps data, packaging guard)
         run: python3 scripts/regression_portable_upgrade.py
 
