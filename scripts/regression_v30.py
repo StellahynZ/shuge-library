@@ -187,7 +187,8 @@ ok("Windows 路径脱敏", "Users" not in san_win, san_win)
 src = open(os.path.join(ROOT, "server.py"), encoding="utf-8", errors="ignore").read()
 resolver_block = src[src.index("def resolver(src)"):src.index("def resolver(src)") + 900]
 ok("resolver 先把 \\ 归一为 /", 'replace("\\\\", "/")' in resolver_block)
-blocked_block = src[src.index("def _is_blocked_resource"):src.index("def _is_blocked_resource") + 900]
+blocked_src = open(os.path.join(ROOT, "shuge_epub_render.py"), encoding="utf-8", errors="ignore").read()
+blocked_block = blocked_src[blocked_src.index("def is_blocked_resource"):blocked_src.index("def is_blocked_resource") + 900]
 ok("非 data: 协议一律拦截（共享守卫）", "_URL_SCHEME_RE" in blocked_block and "data:" in blocked_block)
 opf_block = src[src.index("def _load(self):"):src.index("def _load(self):") + 1200]
 ok("OPF 安全解析异常即判 broken（不回退正则）", "_parse_regex" not in opf_block)

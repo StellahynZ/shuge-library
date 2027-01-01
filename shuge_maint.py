@@ -752,24 +752,48 @@ def _extract_cover_to_cache(b):
     return False, ""
 
 
+def _write_placeholder_png(path):
+    """用标准库 zlib/struct 写一张 600×800 的浅紫占位封面（不依赖 Pillow/字体）。"""
+    import struct
+    import zlib
+    w, h = 600, 800
+    bg = bytes((238, 230, 250))
+    border = bytes((180, 160, 220))
+    accent = bytes((199, 181, 255))
+    raw = bytearray()
+    for y in range(h):
+        raw.append(0)  # PNG 过滤类型：None
+        if y < 40 or y >= h - 40:
+            raw.extend(border * w)
+            continue
+        row = bytearray(bg * w)
+        row[0:40 * 3] = border * 40
+        row[(w - 40) * 3:w * 3] = border * 40
+        if 320 <= y < 480:
+            row[260 * 3:340 * 3] = accent * 80
+        raw.extend(row)
+
+    def chunk(tag, data):
+        return (struct.pack(">I", len(data)) + tag + data
+                + struct.pack(">I", zlib.crc32(tag + data) & 0xffffffff))
+
+    png = (b"\x89PNG\r\n\x1a\n"
+           + chunk(b"IHDR", struct.pack(">IIBBBBB", w, h, 8, 2, 0, 0, 0))
+           + chunk(b"IDAT", zlib.compress(bytes(raw), 9))
+           + chunk(b"IEND", b""))
+    tmp = path + ".tmp"
+    with open(tmp, "wb") as f:
+        f.write(png)
+    os.replace(tmp, path)
+    return path
+
+
 def _placeholder_cover(bid, title):
-    """生成朴素占位封面（不联网）；返回路径或 None。"""
+    """生成朴素占位封面（纯标准库、不联网）；返回路径或 None。"""
     try:
-        from PIL import Image, ImageDraw, ImageFont
-        img = Image.new("RGB", (600, 800), (238, 230, 250))
-        dr = ImageDraw.Draw(img)
-        try:
-            font = ImageFont.truetype("DejaVuSans.ttf", 34)
-        except Exception:
-            font = ImageFont.load_default()
-        text = (title or "未命名")[:18]
-        # 简单居中换行
-        line = text
-        dr.text((60, 360), line, fill=(90, 70, 130), font=font)
-        dr.rectangle([40, 40, 560, 760], outline=(180, 160, 220), width=4)
+        os.makedirs(CORE.COVERS_DIR, exist_ok=True)
         fp = os.path.join(CORE.COVERS_DIR, bid + ".png")
-        img.save(fp, "PNG")
-        return fp
+        return _write_placeholder_png(fp)
     except Exception:
         return None
 
@@ -789,7 +813,7 @@ def _exec_cover(task):
         if not ok:
             ph = _placeholder_cover(bid, b.get("title") or b.get("name") or "")
             if not ph:
-                _item_done(task, bid, "failed", "无法生成占位封面（缺少绘图库）", retryable=True)
+                _item_done(task, bid, "failed", "无法生成占位封面", retryable=True)
                 continue
         _item_done(task, bid, "done", out="cover")
 

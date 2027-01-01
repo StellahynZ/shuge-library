@@ -79,6 +79,7 @@ def main():
         '.danger{background:url(https://evil.example/x.png);width:expression(alert(1));position:fixed}'
         '@font-face{font-family:"Book Serif";src:url("../fonts/book.woff2") format("woff2")}'
         '@media (max-width: 600px){p.big{font-size:1.0em}}'
+        '.dropcap-path{stroke:rgb(10, 20, 30)}'
     )
     css_extra = (
         'aside.epub-note{border-left:3px solid #999;padding-left:0.6em}'
@@ -99,6 +100,18 @@ def main():
         '<aside class="epub-note" id="note1" epub:type="footnote">注释</aside>'
         '<img src="../images/pic.png" alt="图" style="width:60%">'
         '<img src="https://evil.example/a.png" alt="bad">'
+        '<svg xmlns="http://www.w3.org/2000/svg" class="front-svg" viewBox="0 0 120 40">'
+        '<defs><linearGradient id="g" x1="0" y1="0" x2="120" y2="0">'
+        '<stop offset="0" stop-color="#111"/><stop offset="1" stop-color="#eee"/>'
+        '</linearGradient></defs>'
+        '<path class="dropcap-path" d="M2 2H40V38H2Z" fill="url(#g)" stroke="rgb(10, 20, 30)"/>'
+        '<image xlink:href="../images/pic.png" x="80" y="5" width="30" height="30"/>'
+        '<text x="8" y="24" font-size="12">SVG</text></svg>'
+        '<math><mrow><mi>x</mi><mo>=</mo><mfrac><mn>1</mn><mn>2</mn></mfrac></mrow></math>'
+        '<svg><script>window.__svxxss=1</script><foreignObject><div>bad</div></foreignObject>'
+        '<a xlink:href="javascript:alert(1)"><text>badlink</text></a>'
+        '<image href="https://evil.example/x.png"/><use href="https://evil.example/s.svg#x"/>'
+        '<animate attributeName="href" to="javascript:alert(1)"/></svg>'
         '<a class="outside" href="https://evil.example/link">外链</a>'
         '<p><a href="ch2.xhtml#anchor">第二章</a></p>'
         '<script>window.__xss=1</script></section></body></html>'
@@ -203,7 +216,17 @@ def main():
         ok("HTML 保留 epub:type→data-epub-type", 'data-epub-type="footnote"' in html, html[:500])
         ok("HTML 保留内部链接 data-epub-href", 'data-epub-href="ch2.xhtml#anchor"' in html, html[:700])
         ok("HTML 无 script / 外链 / xss", '<script' not in html and 'evil.example' not in html
-           and 'window.__xss' not in html, html[:500])
+           and 'window.__xss' not in html and 'window.__svxxss' not in html
+           and 'javascript:' not in html, html[:500])
+        ok("HTML 保留安全内联 SVG 与本地图片",
+           '<svg' in html and 'viewBox="0 0 120 40"' in html
+           and '<linearGradient' in html and 'fill="url(#g)"' in html
+           and ('<image href="/api/book/%s/asset?p=OEBPS/images/pic.png"' % bid) in html, html[:900])
+        ok("HTML 清除 SVG 危险元素/外链",
+           'foreignobject' not in html.lower() and '<animate' not in html.lower()
+           and '<use' not in html.lower() and 'badlink' in html, html[:900])
+        ok("HTML 保留 MathML 结构",
+           '<math>' in html and '<mfrac>' in html and '<mi>x</mi>' in html, html[:900])
         ok("CSS 选择器作用域化", '#r-content section.chapter h1' in css and '#r-content p.big' in css, css[:300])
         ok("CSS @import 本地展开", '#r-content aside.epub-note' in css and '@import' not in css, css[:400])
         ok("CSS 字体/背景 url 改写为本地 asset",
@@ -268,7 +291,17 @@ def main():
                 nbl: getComputedStyle(note).borderLeftWidth,
                 dtp: note.getAttribute('data-epub-type'),
                 imgOk: img ? img.complete && img.naturalWidth > 0 : false,
-                extImgs: rc.querySelectorAll('img[src*="evil"], a[href^="http"]').length
+                extImgs: rc.querySelectorAll('img[src*="evil"], a[href^="http"], svg image[href*="evil"]').length,
+                svgOk: !!rc.querySelector('svg.front-svg path.dropcap-path'),
+                svgVb: (rc.querySelector('svg.front-svg') || {}).getAttribute
+                  ? rc.querySelector('svg.front-svg').getAttribute('viewBox') : '',
+                svgStroke: rc.querySelector('svg.front-svg path')
+                  ? getComputedStyle(rc.querySelector('svg.front-svg path')).stroke : '',
+                svgImg: (rc.querySelector('svg.front-svg image') || {}).getAttribute
+                  ? rc.querySelector('svg.front-svg image').getAttribute('href') : '',
+                mathOk: !!rc.querySelector('math mfrac') && !!rc.querySelector('math mi'),
+                mathTxt: rc.querySelector('math mi') ? rc.querySelector('math mi').textContent : '',
+                badVectors: rc.querySelectorAll('script, foreignObject, animate, svg use').length
               };
             }""")
             ok("阅读器注入 #r-epub-css", vals["hasStyle"], vals)
@@ -279,6 +312,12 @@ def main():
                vals["hls"] == "2.2px" and vals["h1c"] == "rgb(12, 34, 56)"
                and vals["rtfs"] == "13.2px" and vals["tdb"] == "1px" and vals["nbl"] == "3px", vals)
             ok("脚注属性与本地图片正常", vals["dtp"] == "footnote" and vals["imgOk"] and vals["extImgs"] == 0, vals)
+            ok("内联 SVG 渲染且原书 CSS 可命中",
+               vals["svgOk"] and vals["svgVb"] == "0 0 120 40"
+               and vals["svgStroke"] == "rgb(10, 20, 30)"
+               and ("/api/book/%s/asset?p=OEBPS/images/pic.png" % bid) == vals["svgImg"], vals)
+            ok("MathML 章节结构保留并渲染", vals["mathOk"] and vals["mathTxt"] == "x"
+               and vals["badVectors"] == 0, vals)
             ok("未产生外联请求", not outbound, outbound[:5])
             ok("无 JS 报错", not perr, perr[:3])
 

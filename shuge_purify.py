@@ -676,32 +676,53 @@ def _load_ops():
         return None
 
 
+_COMMON_CJK = set(
+    "的一是在不了有和人这中大为上个国我以要他时来用们生到作地于出就分对成会可主发年动同工也能下过子说产种面而方后多定行学法所民得经十三之进着等部度家电力里如水化高自二理起小物现实加量都两体制机当使点从业本去把性好应开它合还因由其些然前外天政四日那社义事平形相全表间样与关各重新线内数正心反你明看原又么利比或但质气第向道命此变条只没结解问意建月公无系军很情者最立代想已通并提直题党程展五果料象员革位入常文总次品式活设及管特件长求老头基资边流路级少图山统接知较将组见计别她手角期根论运农指几九区强放决西被干做必战先回则任取据处队南给色光门即保治北造百规热领七海口东导器压志世金增争济阶油思术极交受联什认六共权收证改清己美再采转更单风切打白教速花带安场身车例真务具万每目至达走积示议声报斗完类八离华名确才科张信马节话米整空元况今集温传土许步群广石记需段研界拉林律叫且究观越织装影算低持音众书布复容儿须际商非验连断深难近矿千周委素技备半办青省列习响约支般史感劳便团往酸历市克何除消构府称太准精值号率族维划选标写存候毛亲快效斯院查江型眼王按格养易置派层片始却专状育厂京识适属圆包火住调满县局照参红细引听该铁价严龙飞"
+)
+
+
+def _encoding_score(text, enc):
+    """对一次严格解码结果打分：替换符/控制符越少、常用字与目标文字越匹配越高。"""
+    if not text:
+        return 0.1
+    n = float(len(text))
+    bad = sum(1 for ch in text if ch == "\ufffd" or (ord(ch) < 32 and ch not in "\n\r\t"))
+    cjk = sum(1 for ch in text if "\u4e00" <= ch <= "\u9fff")
+    common = sum(1 for ch in text if ch in _COMMON_CJK)
+    kana = sum(1 for ch in text if "\u3040" <= ch <= "\u30ff")
+    hangul = sum(1 for ch in text if "\uac00" <= ch <= "\ud7af")
+    latin = sum(1 for ch in text if " " <= ch <= "~")
+    if enc in ("shift_jis", "euc_jp", "cp932"):
+        good = kana * 1.2 + cjk * 0.1 + latin * 0.25
+    elif enc in ("euc_kr", "cp949"):
+        good = hangul * 1.2 + cjk * 0.08 + latin * 0.2
+    elif enc in ("gb18030", "big5"):
+        good = common * 1.0 + cjk * 0.08 + latin * 0.2
+    else:
+        good = latin + common + cjk * 0.5
+    return round(max(0.0, min(0.99, (good / n) - (bad / n) * 5.0)), 3)
+
+
 def detect_encoding_candidates(data):
-    """编码候选评分增强：环境装有 charset_normalizer（MIT，纯 Python）时用其评分；
-    缺失时回退自研启发式。不复制第三方源码、不联网；data 为原始字节。"""
+    """纯标准库编码候选评分：BOM 优先，其余按严格解码 + 语言字符分布打分；不依赖第三方库。"""
     candidates = []
     raw = data if isinstance(data, (bytes, bytearray)) else None
     if raw:
-        try:
-            import charset_normalizer as _cn  # type: ignore
-            res = _cn.from_bytes(bytes(raw))
-            if res:
-                for m in res[:3]:
-                    candidates.append({"encoding": getattr(m, "encoding", None) or "unknown",
-                                       "confidence": round(float(getattr(m, "confidence", 0) or 0), 3)})
-                return {"engine": "charset_normalizer", "candidates": candidates}
-        except Exception:
-            candidates = []
-    # 自研回退：依据 BOM / 常见字节分布粗评
-    if raw:
+        raw = bytes(raw[:200000])
         if raw[:3] == b"\xef\xbb\xbf":
             candidates = [{"encoding": "utf-8-sig", "confidence": 0.99}]
         elif raw[:2] in (b"\xff\xfe", b"\xfe\xff"):
             candidates = [{"encoding": "utf-16", "confidence": 0.95}]
         else:
-            candidates = [{"encoding": "utf-8", "confidence": 0.5},
-                          {"encoding": "gb18030", "confidence": 0.3},
-                          {"encoding": "big5", "confidence": 0.2}]
+            for enc in ("utf-8", "gb18030", "big5", "shift_jis", "euc_jp", "euc_kr", "cp949", "cp932"):
+                try:
+                    text = raw.decode(enc)
+                except (UnicodeDecodeError, LookupError):
+                    continue
+                candidates.append({"encoding": enc, "confidence": _encoding_score(text, enc)})
+            candidates.sort(key=lambda c: -c["confidence"])
+            # UTF-8 成功且无替换符时优先保留；其余仅留前 4 个候选
+            candidates = candidates[:4]
     return {"engine": "heuristic", "candidates": candidates}
 
 

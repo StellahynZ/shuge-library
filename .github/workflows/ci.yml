@@ -35,6 +35,10 @@ jobs:
         shell: pwsh
         run: python scripts/audit_no_outbound.py
 
+      - name: Dependency audit (stdlib + bundled assets only)
+        shell: pwsh
+        run: python scripts/audit_dependencies.py
+
       - name: Check generated offline manual (help-data.js) is up to date
         shell: pwsh
         run: |

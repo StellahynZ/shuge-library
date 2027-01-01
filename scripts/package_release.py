@@ -22,8 +22,8 @@ FORBIDDEN_DIRS = {"data", "backups", "_上传", "_已解压", "_书阁回收站"
 FORBIDDEN_SUFFIXES = (".db", ".sqlite", ".sqlite3", ".db-wal", ".db-shm", ".db-journal", ".bak")
 REQUIRED_FILES = ("server.py", "shuge_archive.py", "shuge_auth.py", "shuge_backupx.py",
                   "shuge_books.py", "shuge_engines.py", "shuge_errors.py", "shuge_exports.py",
-                  "shuge_authors.py", "shuge_dict.py", "shuge_ext.py", "shuge_extapi.py", "shuge_formats.py", "shuge_fts.py", "shuge_gather.py",
-                  "shuge_inbox.py", "shuge_isbn.py", "shuge_lab.py", "shuge_maint.py",
+                  "shuge_authors.py", "shuge_dict.py", "shuge_epub_render.py", "shuge_ext.py", "shuge_extapi.py", "shuge_formats.py", "shuge_fts.py", "shuge_gather.py",
+                  "shuge_inbox.py", "shuge_iteration.py", "shuge_isbn.py", "shuge_lab.py", "shuge_maint.py",
                   "shuge_merge.py", "shuge_multidevice.py", "shuge_offline.py", "shuge_ops.py",
                   "shuge_overview.py", "shuge_purify.py", "shuge_qr.py", "shuge_readq.py",
                   "shuge_remote.py", "shuge_safety.py", "shuge_undo.py", "shuge_vaccine.py",

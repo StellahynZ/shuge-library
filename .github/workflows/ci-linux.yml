@@ -33,6 +33,9 @@ jobs:
       - name: Outbound audit (no external network clients)
         run: python3 scripts/audit_no_outbound.py
 
+      - name: Dependency audit (stdlib + bundled assets only)
+        run: python3 scripts/audit_dependencies.py
+
       - name: Install Playwright Chromium
         run: |
           python3 -m pip install --quiet playwright
